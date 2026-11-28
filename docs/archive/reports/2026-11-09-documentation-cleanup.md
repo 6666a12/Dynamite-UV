@@ -16,7 +16,7 @@
 | verification 中10月记录 | [游戏与结构历史](2026-10-verification.md)；旧测试包身份留在当前验证页并标明历史 |
 | editor-debug-review-2026-11-07.md | [一次性审查](2026-11-07-editor-debug-review.md)，不再放当前说明表 |
 | modularity-review-2026-10-26.md | [结构审查](2026-10-26-modularity-review.md)，历史源码位置失效的链接改为历史路径文字，不伪装当前可跳转代码 |
-| editor-ui-regression-2026-11-07.md | 活跃覆盖清单改名 [editor-ui-regression.md](../../editor-ui-regression.md)；实现流水归入 [实施切片](2026-11-07-editor-ui-implementation.md) |
+| editor-ui-regression-2026-11-07.md | 活跃覆盖清单改名 [editor-ui-regression.md](../../verification.md#制谱器-ui-回归覆盖)；实现流水归入 [实施切片](2026-11-07-editor-ui-implementation.md) |
 | editor-ui-design 旧 Editor 板、字体/缩放、交互目标 | [旧设计](../art/2026-10-editor-ui-design.md)；保留当前游戏板位、规范、MCP 安全规则 |
 | ui-motion §9.1–§9.4 旧编辑器目标 | [旧动效目标](../art/2026-10-editor-motion-targets.md)；粒子 §9.5 保留兼容锚点并明确 Auto 预览已复用 |
 

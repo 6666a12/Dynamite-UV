@@ -1,6 +1,8 @@
 # 高刷新率游玩、Storyboard 视频与预算试验
 
-本轮以 [Twin Bloom 1440p 对照](<storyboard-twin-bloom-profile.md>) 为基线。这里的 FPS 是实时游戏循环吞吐，不是显示器实际送达的帧。目标帧时：低端 60 Hz **16.67 ms**；120 Hz **8.33 ms**；144 Hz **6.94 ms**。按设备实际可用刷新率设目标；[M5 iPad Pro](https://support.apple.com/en-us/125406) 的 ProMotion 上限是 120 Hz。以 P95、P99、错过刷新次数、尾延迟、实机热稳与触控共同验收，平均 FPS 过线不算。尚无 iPad/Android 高刷新率验收。
+> 归档：历史记录，保留当时的范围、条件及结论；不作为当前待办、验收或实施授权。
+
+本轮以 [Twin Bloom 1440p 对照](<2026-11-storyboard-twin-bloom.md>) 为基线。这里的 FPS 是实时游戏循环吞吐，不是显示器实际送达的帧。目标帧时：低端 60 Hz **16.67 ms**；120 Hz **8.33 ms**；144 Hz **6.94 ms**。按设备实际可用刷新率设目标；[M5 iPad Pro](https://support.apple.com/en-us/125406) 的 ProMotion 上限是 120 Hz。以 P95、P99、错过刷新次数、尾延迟、实机热稳与触控共同验收，平均 FPS 过线不算。尚无 iPad/Android 高刷新率验收。
 
 ## 命中与批绘
 
@@ -33,9 +35,9 @@ Windows Ryzen 9 7940HX / RTX 4060 Laptop，Godot 4.7.1 Mono Debug，Forward Mobi
 
 ## 预算
 
-此前 eager 版为默认 64 MiB／本地显式 96 MiB；`DUV_STORYBOARD_PREVIEW_BUDGET` 不再是运行时入口。原尺寸高叠层片段是 16 张图、20,546,073 像素（约 78.38 MiB 的整集 RGBA8），历史 eager 验证为默认档拒绝、96 MiB 档加载且 Digest 不变。当前 [流式驻留](<storyboard-residency-plan.md>) 已接 128／256 MiB 两档，每档 128 槽，按使用窗口保留，不要求能放下约 783 MiB 的原始全曲。运行时用 `DUV_STORYBOARD_MEMORY_MIB=128|256` 验证；本地转换工具的 `--preview-budget` 仅作旧版兼容审计。当前帧率、内存、视频的验收以[新记录](<verification.md#2026-11-28--storyboard-审查修复与流式驻留>)为准。
+此前 eager 版为默认 64 MiB／本地显式 96 MiB；`DUV_STORYBOARD_PREVIEW_BUDGET` 不再是运行时入口。原尺寸高叠层片段是 16 张图、20,546,073 像素（约 78.38 MiB 的整集 RGBA8），历史 eager 验证为默认档拒绝、96 MiB 档加载且 Digest 不变。当前 [流式驻留](<../../storyboard-runtime.md#流式驻留>) 已接 128／256 MiB 两档，每档 128 槽，按使用窗口保留，不要求能放下约 783 MiB 的原始全曲。运行时用 `DUV_STORYBOARD_MEMORY_MIB=128|256` 验证；本地转换工具的 `--preview-budget` 仅作旧版兼容审计。当前帧率、内存、视频的验收以[新记录](<../../verification.md#2026-11-28--storyboard-审查修复与流式驻留>)为准。
 
 ## 复跑要点
 
-- [Windows 脚本](<../tools/storyboard-demo/profile_windows.py>)：按前一轮 1440p 设置，命中对照加 `--case on --case redraw-hits --render-thread safe --phases`；小图集加 `--case on --case atlas`。视频把经过严格解码的文件放到同黑底验证包的 `storyboard/` 目录，在 `[0.5,8.5)` 取样，`--seek 0 --case flat --case video --case video-low --video-file twin-video.ogv --video-low-file twin-video-low.ogv`。`--phases` 只支持 `safe`，不会误把 separate 的延后回调算成耗时。
+- [Windows 脚本](<../../../tools/storyboard-demo/profile_windows.py>)：按前一轮 1440p 设置，命中对照加 `--case on --case redraw-hits --render-thread safe --phases`；小图集加 `--case on --case atlas`。视频把经过严格解码的文件放到同黑底验证包的 `storyboard/` 目录，在 `[0.5,8.5)` 取样，`--seek 0 --case flat --case video --case video-low --video-file twin-video.ogv --video-low-file twin-video-low.ogv`。`--phases` 只支持 `safe`，不会误把 separate 的延后回调算成耗时。
 - 转换视频时用源分辨率或显式缩放至 640×360，彩色矩阵按需要转换；本案输入是 BT.709、Godot Theora 使用 BT.601 转换，720p 用 `-an -vf scale=in_color_matrix=bt709:out_color_matrix=bt601,format=yuv420p -c:v libtheora -b:v 3000000 -g 1`，360p 用对应尺寸、`-q:v 5`。每个导出先完整执行 `ffmpeg -v error -xerror -err_detect explode -i <fixture.ogv> -an -f null -`。不要用仅读取元数据的通过替代完整解码；最终仍需看实际舞台画面。所有原素材与生成物留在本地忽略目录。

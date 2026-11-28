@@ -22,13 +22,30 @@ public static class StoryboardLimits
     internal const int MaxCompiledMoments = 250_000;
     internal const int MaxCompiledTextureUses = 250_000;
     internal const int MaxExpandedSequenceSpans = 250_000;
+    internal const int MaxExpandedFragmentNodes = 120_000;
 }
+
+public enum StoryboardDiagnosticSeverity { Error, Warning }
 
 public sealed record StoryboardDiagnostic(
     string Code, string SourceName, int Line, int Column, string? ObjectId, string Message)
 {
-    public override string ToString() => $"{SourceName}:{Line}:{Column}: {Code}: " +
-        (ObjectId is null ? Message : $"{ObjectId} / {Message}");
+    public StoryboardDiagnosticSeverity Severity { get; init; }
+    public string? ChartId { get; init; }
+    public string? JsonPointer { get; init; }
+    public string? FragmentId { get; init; }
+    public string? ClipId { get; init; }
+    /// <summary>Zero-based within the placement; null for errors not specific to a repeat.</summary>
+    public int? RepeatIndex { get; init; }
+
+    public override string ToString()
+    {
+        var definition = FragmentId is null ? "" : $"fragment '{FragmentId}' / ";
+        var placement = ClipId is null ? "" : $"clip '{ClipId}'" +
+            (RepeatIndex is { } iteration ? $" repeat {iteration + 1} / " : " / ");
+        var member = ObjectId is null ? "" : $"{ObjectId} / ";
+        return $"{SourceName}:{Line}:{Column}: {Code}: {definition}{placement}{member}{Message}";
+    }
 }
 
 public sealed class StoryboardResult<T> where T : class
@@ -109,12 +126,19 @@ public sealed class StoryboardGradient
     }
 }
 
+/// <summary>Identity of a placed fragment repetition, paired with the draw item's local Id.</summary>
+public readonly record struct StoryboardInstance(string ClipId, int RepeatIndex);
+
 /// <summary>Transform maps unpivoted local [0,Width] × [0,Height] into storyboard space.
 /// Tint is linear RGB. ClipStart/ClipCount refer to the sampler's current clip list.</summary>
 public readonly record struct StoryboardDrawItem(
     string Id, StoryboardDrawKind Kind, float Width, float Height, Matrix3x2 Transform,
     StoryboardImage? Image, StoryboardGradient? Gradient, float Opacity, Vector3 Tint,
-    StoryboardBlend Blend, StoryboardSampling Sampling, int ClipStart, int ClipCount);
+    StoryboardBlend Blend, StoryboardSampling Sampling, int ClipStart, int ClipCount)
+{
+    // Inline clips keep their original globally unique object IDs and draw-record equality.
+    public StoryboardInstance? Instance { get; init; }
+}
 
 /// <summary>Validated content only; no scripts are executed and no resources are opened.</summary>
 public sealed class StoryboardDocument
@@ -122,14 +146,21 @@ public sealed class StoryboardDocument
     public string SourceName { get; }
     public IReadOnlyDictionary<string, string> Assets { get; }
     public IReadOnlyDictionary<string, StoryboardImage> Regions { get; }
+    public IReadOnlyDictionary<string, StoryboardVideoAsset> VideoAssets { get; }
+    /// <summary>One visual track, sorted by start time. These intervals are not draw items.</summary>
+    public IReadOnlyList<StoryboardVideoClip> VideoClips { get; }
     public StoryboardBackdrop Backdrop { get; }
     public bool UsesBarClock { get; }
     internal AssetDeclaration[] AssetDeclarations { get; }
     internal RegionDeclaration[] RegionDeclarations { get; }
     internal SceneNode[] Roots { get; }
+    internal StoryboardFragment[] Fragments { get; }
+    internal VideoAssetDeclaration[] VideoAssetDeclarations { get; }
+    internal VideoClipDeclaration[] VideoClipDeclarations { get; }
 
     internal StoryboardDocument(string sourceName, AssetDeclaration[] assets, RegionDeclaration[] regions,
-        SceneNode[] roots, StoryboardBackdrop backdrop)
+        SceneNode[] roots, StoryboardFragment[] fragments, StoryboardBackdrop backdrop,
+        VideoAssetDeclaration[] videoAssets, VideoClipDeclaration[] videoClips)
     {
         SourceName = sourceName;
         AssetDeclarations = assets;
@@ -137,10 +168,16 @@ public sealed class StoryboardDocument
         Regions = new ReadOnlyDictionary<string, StoryboardImage>(regions.ToDictionary(
             region => region.Id, region => new StoryboardImage(region.AssetId, region.Crop), StringComparer.Ordinal));
         Roots = roots;
+        Fragments = fragments;
         Backdrop = backdrop;
         UsesBarClock = Array.Exists(roots, root => root.Clock == Clock.Bar);
         Assets = new ReadOnlyDictionary<string, string>(assets.ToDictionary(
             asset => asset.Id, asset => asset.Path, StringComparer.Ordinal));
+        VideoAssetDeclarations = videoAssets;
+        VideoClipDeclarations = videoClips;
+        VideoAssets = new ReadOnlyDictionary<string, StoryboardVideoAsset>(videoAssets.ToDictionary(
+            declaration => declaration.Asset.Id, declaration => declaration.Asset, StringComparer.Ordinal));
+        VideoClips = Array.AsReadOnly(Array.ConvertAll(videoClips, declaration => declaration.Clip));
     }
 
     public static StoryboardResult<StoryboardDocument> Parse(string source, string sourceName)
@@ -164,24 +201,46 @@ internal readonly record struct SourcePoint(int Line, int Column);
 internal sealed class StoryboardError(string code, SourcePoint point, string? objectId, string message)
     : Exception(message)
 {
+    private string? _fragmentId, _clipId;
+    private int? _repeatIndex;
+
+    internal void AddFragmentContext(string fragmentId, string? clipId = null, int? repeatIndex = null)
+    {
+        _fragmentId ??= fragmentId;
+        _clipId ??= clipId;
+        _repeatIndex ??= repeatIndex;
+    }
+
     internal StoryboardDiagnostic Diagnostic(string sourceName) =>
-        new(code, sourceName, point.Line, point.Column, objectId, Message);
+        new(code, sourceName, point.Line, point.Column, objectId, Message)
+        { FragmentId = _fragmentId, ClipId = _clipId, RepeatIndex = _repeatIndex };
 }
 
 internal enum Clock { Media, Bar }
 internal enum NodeKind { Clip, Group, Sprite, Rect, Ellipse }
-internal enum Ease { Step, Linear, SineIn, SineOut, SineInOut, QuadIn, QuadOut, QuadInOut }
 internal enum Property { X, Y, ScaleX, ScaleY, Rotation, Opacity, Tint, Visible, FlipX, FlipY }
+internal enum ClipProperty { X, Y, Width, Height }
 
 internal readonly record struct AssetDeclaration(string Id, string Path, SourcePoint Point);
 internal readonly record struct RegionDeclaration(string Id, string AssetId, StoryboardCrop Crop, SourcePoint Point);
 internal readonly record struct Active(ExactBarTime From, ExactBarTime Until);
 internal readonly record struct Repeat(ExactBarTime At, ExactBarTime Duration, int Count, ExactBarTime Period);
 internal readonly record struct LocalRect(float X, float Y, float Width, float Height);
-internal readonly record struct Key(ExactBarTime At, Vector3 Value, Ease Ease, SourcePoint Point);
-internal readonly record struct PathKey(ExactBarTime At, Vector2 Position, Vector2? C1, Vector2 C2, Ease Ease, SourcePoint Point);
+internal sealed record ClipRect(LocalRect Base, Key[]?[]? Tracks);
+internal readonly record struct Key(ExactBarTime At, Vector3 Value, StoryboardEasing Easing, SourcePoint Point);
+internal readonly record struct PathKey(ExactBarTime At, Vector2 Position, Vector2? C1, Vector2 C2, StoryboardEasing Easing, SourcePoint Point);
 internal readonly record struct Frame(string ImageId, int DurationMilliseconds, SourcePoint Point);
 internal sealed record Sequence(bool Loop, Frame[] Frames);
+
+internal sealed class StoryboardFragment(string id, Clock clock, ExactBarTime duration, int bodyNodeCount)
+{
+    internal string Id { get; } = id;
+    internal Clock Clock { get; } = clock;
+    internal ExactBarTime Duration { get; } = duration;
+    internal int BodyNodeCount { get; } = bodyNodeCount;
+    internal SceneNode[] Children { get; set; } = [];
+    internal int SceneDepth { get; set; }
+}
 
 internal sealed class SceneNode(string id, SourcePoint point, NodeKind kind, Clock clock, int order)
 {
@@ -192,6 +251,7 @@ internal sealed class SceneNode(string id, SourcePoint point, NodeKind kind, Clo
     internal int Order { get; } = order;
     internal Active? Active { get; set; }
     internal Repeat? Repeat { get; set; }
+    internal StoryboardFragment? Fragment { get; init; }
     internal Vector3[] Base { get; } =
         [Vector3.Zero, Vector3.Zero, Vector3.One, Vector3.One, Vector3.Zero,
          Vector3.One, Vector3.One, Vector3.One, Vector3.Zero, Vector3.Zero];
@@ -204,6 +264,6 @@ internal sealed class SceneNode(string id, SourcePoint point, NodeKind kind, Clo
     internal Sequence? Sequence { get; set; }
     internal Vector2 Size { get; set; }
     internal StoryboardGradient? Gradient { get; set; }
-    internal LocalRect? ClipRect { get; set; }
+    internal ClipRect? ClipRect { get; set; }
     internal SceneNode[] Children { get; set; } = [];
 }

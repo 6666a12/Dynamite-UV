@@ -1,5 +1,7 @@
 # 结果前奏、七类结果与正常结束条件
 
+> 归档：历史记录，保留当时的范围、条件及结论；不作为当前待办、验收或实施授权。
+
 > 2026-10-28 接入客户端并完成 Godot 窗口验证；2026-11-07 用户确认结果字标视觉完成，不再列为整体验收待办。Android 结果前奏专项与公开 APK 验包没有对应记录，配套音效与音乐淡出尚未实现。
 > 设计源仍在被 Git 忽略的 `design/result-outcomes/surge/`，发行资产已复制到 `client/assets/results/outcomes/`。
 
@@ -40,7 +42,7 @@
   Hardcore Miss −4、Perfect +0.1、Great/Good 不回血）。
 - 耗尽当帧：本帧判定与 Mixer 收尾完成 → `_playback.Pause()` → 立即 `ShowResults(stageFailure: true)`，
   **不等待**谱末或音频结束，字标为 `STAGE FAILURE`。
-- 仍然复用普通结算页；专用失败结算页与失败音效仍待处理。Bleed 血条已在后续 [HUD v8](<gameplay-hud-v8.md>) 接入本体。
+- 仍然复用普通结算页；专用失败结算页与失败音效仍待处理。Bleed 血条已在后续 [HUD v8](<../../gameplay-hud-v8.md>) 接入本体。
 
 ## 3. 结果字标前奏（已实现）
 
@@ -136,7 +138,7 @@
   跳过/防穿透/只一次；原有 `Result reveal timing / loading / skip` 用例保持不变并通过。
 - `dotnet build client/DynamiteUniverse.csproj`：0 warning / 0 error。
 - `python -B tools/architecture/check.py --report`：结构门禁通过（含新增纯文件与 core-tests 源码链接）。
-- `python -B tools/verify.py --no-restore`：完整非图形验证（见 [验证记录](<verification.md>)）。
+- `python -B tools/verify.py --no-restore`：完整非图形验证（见 [验证记录](<../../verification.md>)）。
 
 - 主代理另以 Godot 4.7.1 Mono 完成真实导入与窗口验收：七张 `.ctex` 实际生成，着色器无编译错误；
   Full / Reduced / Off 的 Hold Recovery Test 全程 AUTO 均为 `P=6 / M=0 / outcome=AllPerfect`，

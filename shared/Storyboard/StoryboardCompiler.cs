@@ -4,17 +4,26 @@ using DynamiteUniverse.Shared.Chart.V2;
 namespace DynamiteUniverse.Shared.Storyboard;
 
 /// <summary>Binds declared images to validated dimensions and builds seekable timing tables.</summary>
-internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
+internal sealed class StoryboardCompiler
 {
-    // Bound world coordinates well before float matrix/vector products could overflow.
-    private const double MaxWorldMagnitude = 1e12;
-    private readonly Dictionary<string, BoundImage> _images = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BoundImage> _images;
     private readonly List<StoryboardGradient> _gradients = [];
-    private readonly StoryboardBarClock? _barClock = timeline is null ? null : new(timeline);
+    private readonly HashSet<StoryboardGradient> _seenGradients = [];
+    private readonly V2BpmTimeline? _timeline;
+    private readonly StoryboardBarClock? _barClock;
     private int _momentCount;
     private int _textureUseCount;
     private int _drawCount;
     private int _clipCapacity;
+
+    internal StoryboardCompiler(V2BpmTimeline? timeline) : this(timeline, new(StringComparer.Ordinal)) { }
+
+    private StoryboardCompiler(V2BpmTimeline? timeline, Dictionary<string, BoundImage> images)
+    {
+        _timeline = timeline;
+        _barClock = timeline is null ? null : new(timeline);
+        _images = images;
+    }
 
     internal StoryboardSampler Compile(StoryboardDocument document, IReadOnlyDictionary<string, StoryboardTextureSize> metadata)
     {
@@ -42,12 +51,18 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             _images.Add(region.Id, new(new(region.AssetId, crop), new(crop.Width, crop.Height)));
         }
 
+        if (document.Fragments.Length > 0) ValidateUnplacedFragments(document, StoryboardScenePreflight.CheckExpansion(document));
+
         var roots = new SamplerRoot[document.Roots.Length];
         for (var i = 0; i < roots.Length; i++)
         {
             var root = document.Roots[i];
-            if (root.Clock == Clock.Bar && timeline is null)
-                throw Error(root.Point, root.Id, "A bar clock requires a strict v2 BPM timeline.", "UVSB052");
+            if (root.Clock == Clock.Bar && _timeline is null)
+            {
+                var error = Error(root.Point, root.Id, "A bar clock requires a strict v2 BPM timeline.", "UVSB052");
+                if (root.Fragment is { } fragment) error.AddFragmentContext(fragment.Id, root.Id);
+                throw error;
+            }
             var table = new MomentBuilder();
             var compiled = BuildNode(root, table, 0, new(1, 0), null);
             _textureUseCount = AddTextureWork(_textureUseCount + (long)compiled.TextureUseCost, root);
@@ -56,17 +71,37 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
         return new(roots, document.Assets, _gradients.AsReadOnly(), _drawCount, _clipCapacity);
     }
 
-    private SamplerNode BuildNode(SceneNode source, MomentBuilder moments, int clipDepth, WorldBounds parent,
+    private void ValidateUnplacedFragments(StoryboardDocument document, HashSet<StoryboardFragment> used)
+    {
+        foreach (var fragment in document.Fragments)
+        {
+            if (used.Contains(fragment)) continue;
+            try
+            {
+                // Validate unplaced geometry and image/sequence bindings without emitting
+                // drawables, gradients, or requiring a timeline for an unused bar clock.
+                var check = new StoryboardCompiler(null, _images);
+                check.BuildChildren(fragment.Children, new MomentBuilder(), 0, new(1, 0), null);
+            }
+            catch (StoryboardError error)
+            {
+                error.AddFragmentContext(fragment.Id);
+                throw;
+            }
+        }
+    }
+
+    private SamplerNode BuildClip(SceneNode source, Repeat repeat, int clipDepth, StoryboardGeometryBounds parent,
         AncestorBoundaries? ancestors)
     {
-        if (source.Repeat is { } repeat)
+        int? repeatIndex = null;
+        try
         {
             var inner = new MomentBuilder();
-            // Include both clip edges in the table, even if a child never authors a key there.
-            // A child using a distinct but rounded-equal time must not be sampled on an edge.
+            // Include both clip edges so a rounded-equal child key cannot slip across a window edge.
             var first = inner.Add(ExactBarTime.Zero, source.Point, source.Id);
             var last = inner.Add(repeat.Duration, source.Point, source.Id);
-            var children = BuildChildren(source, inner, clipDepth, parent, null);
+            var children = BuildChildren(source.Fragment?.Children ?? source.Children, inner, clipDepth, parent, null);
             var childUses = children.Sum(child => (long)child.TextureUseCost);
             var textureUseCost = childUses == 0 ? 0 : AddTextureWork(1 + (1 + childUses) * repeat.Count, source);
             if (_momentCount + (long)repeat.Count * inner.Count > StoryboardLimits.MaxCompiledMoments)
@@ -75,6 +110,7 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             var start = repeat.At;
             for (var i = 0; i < windows.Length; i++)
             {
+                repeatIndex = i;
                 var table = BuildTimeTable(inner, source.Clock, start, ancestors);
                 var startTime = table[first].Seconds;
                 var endTime = table[last].Seconds;
@@ -90,8 +126,19 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
                 TextureChildren = Array.FindAll(children, child => child.TextureUseCost > 0)
             };
         }
+        catch (StoryboardError error) when (source.Fragment is not null)
+        {
+            error.AddFragmentContext(source.Fragment.Id, source.Id, repeatIndex);
+            throw;
+        }
+    }
 
-        var world = BoundTransform(source, parent);
+    private SamplerNode BuildNode(SceneNode source, MomentBuilder moments, int clipDepth, StoryboardGeometryBounds parent,
+        AncestorBoundaries? ancestors)
+    {
+        if (source.Repeat is { } repeat) return BuildClip(source, repeat, clipDepth, parent, ancestors);
+
+        var world = parent.IncludeTransform(source);
         var tracks = source.Tracks;
         var node = new SamplerNode(source)
         {
@@ -107,19 +154,7 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             node.First = moments.Add(active.From, source.Point, source.Id);
             node.Last = moments.Add(active.Until, source.Point, source.Id);
         }
-        for (var i = 0; i < source.Tracks.Length; i++)
-        {
-            if (source.Tracks[i] is not { } track) continue;
-            node.Tracks[i] = new SamplerKey[track.Length];
-            for (var j = 0; j < track.Length; j++)
-            {
-                var key = track[j];
-                var index = moments.Add(key.At, key.Point, source.Id);
-                node.Tracks[i]![j] = new(index, key.Value, key.Ease);
-                if (source.Clock == Clock.Bar && j > 0 && track[j - 1].Ease != Ease.Step)
-                    moments.AddSegment(node.Tracks[i]![j - 1].Index, index);
-            }
-        }
+        BuildTracks(source, source.Tracks, node.Tracks, moments);
         if (source.Path is { } path)
         {
             node.Path = new SamplerPathKey[path.Length];
@@ -127,8 +162,8 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             {
                 var key = path[i];
                 var index = moments.Add(key.At, key.Point, source.Id);
-                node.Path[i] = new(index, key.Position, key.C1, key.C2, key.Ease);
-                if (source.Clock == Clock.Bar && i > 0 && path[i - 1].Ease != Ease.Step)
+                node.Path[i] = new(index, key.Position, key.C1, key.C2, key.Easing);
+                if (source.Clock == Clock.Bar && i > 0 && path[i - 1].Easing.Kind != Ease.Step)
                     moments.AddSegment(node.Path[i - 1].Index, index);
             }
         }
@@ -137,11 +172,19 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             if (source.ClipRect is { } clip)
             {
                 _clipCapacity += ++clipDepth;
-                CheckWorldMagnitude(source, world, Length(Math.Abs(clip.X) + clip.Width, Math.Abs(clip.Y) + clip.Height));
+                world.CheckClip(source, clip);
+                SamplerKey[]?[]? clipTracks = null;
+                if (clip.Tracks is { } tracksToCompile)
+                {
+                    clipTracks = new SamplerKey[tracksToCompile.Length][];
+                    BuildTracks(source, tracksToCompile, clipTracks, moments);
+                }
+                node.ClipRect = new(clip.Base, clipTracks);
             }
-            if (source.Clock == Clock.Bar && (source.Active is not null || tracks[(int)Property.Visible] is not null))
+            if (source.Clock == Clock.Bar && (source.Active is not null || tracks[(int)Property.Visible] is not null ||
+                source.ClipRect?.Tracks is not null))
                 ancestors = new(source, ancestors);
-            node.Children = BuildChildren(source, moments, clipDepth, world, ancestors);
+            node.Children = BuildChildren(source.Children, moments, clipDepth, world, ancestors);
             var uses = node.Children.Sum(child => (long)child.TextureUseCost);
             if (uses > 0)
             {
@@ -151,7 +194,7 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             return node;
         }
         _drawCount++;
-        if (node.Gradient is { } gradient) _gradients.Add(gradient);
+        if (node.Gradient is { } gradient && _seenGradients.Add(gradient)) _gradients.Add(gradient);
         if (source.ImageId is { } id)
         {
             var img = _images[id];
@@ -180,7 +223,7 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             node.Frames = new(sequence.Loop, frames, distinct);
             node.TextureUseCost = distinct.Length;
         }
-        CheckWorldMagnitude(source, world, Length(node.Size.X, node.Size.Y));
+        world.Check(source, node.Size.X, node.Size.Y);
         // Images (including atlas/sequence frames) bind the final local size above.
         node.Origin = -(node.Size * source.Pivot);
         node.HasAnimatedFlip = tracks[(int)Property.FlipX] is not null || tracks[(int)Property.FlipY] is not null;
@@ -189,53 +232,33 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
         return node;
     }
 
-    private SamplerNode[] BuildChildren(SceneNode source, MomentBuilder moments, int clipDepth, WorldBounds parent,
+    private static void BuildTracks(SceneNode source, Key[]?[] authored, SamplerKey[]?[] compiled, MomentBuilder moments)
+    {
+        for (var i = 0; i < authored.Length; i++)
+        {
+            if (authored[i] is not { } track) continue;
+            var keys = compiled[i] = new SamplerKey[track.Length];
+            for (var j = 0; j < track.Length; j++)
+            {
+                var key = track[j];
+                var index = moments.Add(key.At, key.Point, source.Id);
+                keys[j] = new(index, key.Value, key.Easing);
+                if (source.Clock == Clock.Bar && j > 0 && track[j - 1].Easing.Kind != Ease.Step)
+                    moments.AddSegment(keys[j - 1].Index, index);
+            }
+        }
+    }
+
+    private SamplerNode[] BuildChildren(SceneNode[] authored, MomentBuilder moments, int clipDepth, StoryboardGeometryBounds parent,
         AncestorBoundaries? ancestors)
     {
-        var children = new SamplerNode[source.Children.Length];
-        for (var i = 0; i < children.Length; i++) children[i] = BuildNode(source.Children[i], moments, clipDepth, parent, ancestors);
+        var children = new SamplerNode[authored.Length];
+        for (var i = 0; i < children.Length; i++) children[i] = BuildNode(authored[i], moments, clipDepth, parent, ancestors);
         return children;
     }
 
     private static int AddTextureWork(long cost, SceneNode source) => cost <= StoryboardLimits.MaxCompiledTextureUses
         ? (int)cost : throw Error(source.Point, source.Id, "Expanded texture usage table limit exceeded.", "UVSB002");
-
-    private static WorldBounds BoundTransform(SceneNode source, WorldBounds parent)
-    {
-        var x = MaxAxis(source, Property.X);
-        var y = MaxAxis(source, Property.Y);
-        if (source.Path is { } path)
-            foreach (var key in path)
-            {
-                // All easing stays in [0,1], so the whole position path is bounded by
-                // its endpoints and any Bézier controls, even after independent axis scaling.
-                x = Math.Max(x, Math.Abs(key.Position.X));
-                y = Math.Max(y, Math.Abs(key.Position.Y));
-                if (key.C1 is not { } c1) continue;
-                x = Math.Max(x, Math.Max(Math.Abs(c1.X), Math.Abs(key.C2.X)));
-                y = Math.Max(y, Math.Max(Math.Abs(c1.Y), Math.Abs(key.C2.Y)));
-            }
-        var scale = Math.Max(MaxAxis(source, Property.ScaleX), MaxAxis(source, Property.ScaleY));
-        var world = new WorldBounds(parent.Scale * scale, parent.Translation + parent.Scale * Length(x, y));
-        CheckWorldMagnitude(source, world, 1);
-        return world;
-    }
-
-    private static float MaxAxis(SceneNode node, Property property)
-    {
-        var max = Math.Abs(node.Base[(int)property].X);
-        if (node.Tracks[(int)property] is { } keys)
-            foreach (var key in keys) max = Math.Max(max, Math.Abs(key.Value.X));
-        return max;
-    }
-
-    private static double Length(double x, double y) => Math.Sqrt(x * x + y * y);
-
-    private static void CheckWorldMagnitude(SceneNode source, WorldBounds world, double localRadius)
-    {
-        if (world.Translation + world.Scale * localRadius > MaxWorldMagnitude)
-            throw Error(source.Point, source.Id, "Accumulated transform or geometry exceeds the world-space limit.", "UVSB054");
-    }
 
     private SamplerTimeTable BuildTimeTable(MomentBuilder builder, Clock clock, ExactBarTime start,
         AncestorBoundaries? ancestors = null)
@@ -272,7 +295,7 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
             var secondsUntil = result[segment.End].Seconds;
             List<SamplerProgressPoint>? points = null;
             var span = ExactBarTime.Zero;
-            foreach (var change in timeline!.ChangesInside(from, until))
+            foreach (var change in _timeline!.ChangesInside(from, until))
             {
                 CountMoments(1, first);
                 var at = ResolveTime(clock, change, first.Point, first.Id).Seconds;
@@ -301,6 +324,10 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
         }
         if (source.Tracks[(int)Property.Visible] is { } track)
             foreach (var key in track) Add(key.At, key.Point);
+        if (source.ClipRect?.Tracks is { } clipTracks)
+            foreach (var clipTrack in clipTracks)
+                if (clipTrack is not null)
+                    foreach (var key in clipTrack) Add(key.At, key.Point);
         return result;
 
         void Add(ExactBarTime time, SourcePoint point)
@@ -345,7 +372,6 @@ internal sealed class StoryboardCompiler(V2BpmTimeline? timeline)
         new(code, point, id, message);
 
     private readonly record struct BoundImage(StoryboardImage Image, Vector2 Size);
-    private readonly record struct WorldBounds(double Scale, double Translation);
 
     private sealed class MomentBuilder
     {
@@ -392,8 +418,9 @@ internal sealed class SamplerTimeTable(SamplerMoment[] moments, Dictionary<Sampl
     internal SamplerProgressPoint[]? ProgressPoints(int from, int until) =>
         interpolation?.GetValueOrDefault(new(from, until));
 }
-internal readonly record struct SamplerKey(int Index, Vector3 Value, Ease Ease);
-internal readonly record struct SamplerPathKey(int Index, Vector2 Position, Vector2? C1, Vector2 C2, Ease Ease);
+internal readonly record struct SamplerKey(int Index, Vector3 Value, StoryboardEasing Easing);
+internal readonly record struct SamplerPathKey(int Index, Vector2 Position, Vector2? C1, Vector2 C2, StoryboardEasing Easing);
+internal readonly record struct SamplerClipRect(LocalRect Base, SamplerKey[]?[]? Tracks);
 internal readonly record struct SamplerFrame(StoryboardImage Image, int EndMilliseconds);
 internal sealed record SamplerFrames(bool Loop, SamplerFrame[] Frames, StoryboardImage[] DistinctImages);
 
@@ -401,6 +428,7 @@ internal sealed class SamplerNode(SceneNode authored)
 {
     internal string Id { get; } = authored.Id;
     internal NodeKind Kind { get; } = authored.Kind;
+    internal bool PlacesFragment { get; } = authored.Fragment is not null;
     internal Vector3[] Base { get; } = authored.Base;
     internal Matrix3x2 BaseTransform { get; init; }
     internal bool HasAnimatedBasis { get; init; }
@@ -416,7 +444,7 @@ internal sealed class SamplerNode(SceneNode authored)
     };
     internal StoryboardBlend Blend { get; } = authored.Blend;
     internal StoryboardSampling Sampling { get; } = authored.Sampling;
-    internal LocalRect? ClipRect { get; } = authored.ClipRect;
+    internal SamplerClipRect? ClipRect { get; set; }
     internal StoryboardGradient? Gradient { get; } = authored.Gradient;
     internal Vector2 Size { get; set; } = authored.Size;
     internal int First { get; set; } = -1;

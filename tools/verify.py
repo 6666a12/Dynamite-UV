@@ -17,8 +17,10 @@ def main() -> int:
     restore = ["--no-restore"] if args.no_restore else []
     commands = [[sys.executable, "-B", "tools/architecture/check.py"]]
     for project in ("client/DynamiteUniverse.csproj", "editor/DynaMakerUv.Editor.csproj",
-                    "editor/shell/DynaMakerUv.Editor.Shell.csproj"):
+                    "editor/shell/DynaMakerUv.Editor.Shell.csproj", "tools/storyboard-tool/StoryboardTool.csproj",
+                    "tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj"):
         commands.append(["dotnet", "build", project, "--configuration", args.configuration, *restore])
+    commands.append([sys.executable, "-B", "tools/storyboard-tool/smoke_cli.py", "--configuration", args.configuration])
     for project in ("tools/core-tests/CoreTests.csproj", "tools/chart-editor-tests/ChartEditorTests.csproj",
                     "tools/server-tests/ServerTests.csproj", "tools/store-browse-tests/StoreBrowseTests.csproj"):
         commands.append(["dotnet", "run", "--project", project, "--configuration", args.configuration, *restore])

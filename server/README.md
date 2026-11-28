@@ -36,7 +36,7 @@ python server/dev.py test     # 新建独立随机测试数据库，运行后只
 python server/dev.py stop     # 停止数据库；不删卷
 ```
 
-仅在明确要向当前本机开发曲库添加测试内容时运行`python server/dev.py mock-download`：保留一个标记为MOCK的合成谱包，临时新建测试管理员、走HTTP发布/下载/安装和strict加载核对，完成后禁用该测试账号并撤销会话，保留审计。它**会修改现有开发库**，不是默认隔离测试；不改变已有用户权限、不使用client/testdata、不写游戏存档。重复执行复用同packId已发布mock。首轮实测及收尾修复边界见[验证记录](../docs/verification.md#最近验证记录)的“本机 mock 真实下载”。
+仅在明确要向当前本机开发曲库添加测试内容时运行`python server/dev.py mock-download`：保留一个标记为MOCK的合成谱包，临时新建测试管理员、走HTTP发布/下载/安装和strict加载核对，完成后禁用该测试账号并撤销会话，保留审计。它**会修改现有开发库**，不是默认隔离测试；不改变已有用户权限、不使用client/testdata、不写游戏存档。重复执行复用同packId已发布mock。首轮实测及收尾修复边界见[本机 mock 真实下载记录](<../docs/archive/reports/2026-11-09-25-verification.md#local-mock-download>)。
 
 数据库仅绑定`127.0.0.1:55432`。原生模式的数据保留在`server/.local/pgdata`，日志为`server/.local/postgres.log`；Docker备选模式保留在Docker卷。`server/.local/database.json`为忽略的本机开发秘密，脚本不打印；POSIX创建权限0600，Windows新建时移除继承权限，仅授予当前用户和SYSTEM完全控制，不能当生产secret store。首次`up`只生成一次，切勿删除该文件以“重置”密码；已有卷密码不会随文件重建而改变。开发角色是容器初始化管理员，仅限本机；生产应区分迁移角色与低权限运行角色。不要运行`down -v`清除数据。
 
@@ -93,6 +93,6 @@ dotnet run --project tools/server-tests/ServerTests.csproj
 python -B tools/architecture/check.py
 ```
 
-默认测试启动真实Kestrel，仅绑定127.0.0.1随机端口，使用合成身份和HttpClient，不连接数据库/外网，不启动Godot。数据库专项通过`python server/dev.py test`，或设置`DYNA_TEST_POSTGRES`后执行`dotnet run --project tools/server-tests -- --postgres`；必须使用本机专用测试角色（需要CREATEDB），创建唯一随机数据库，测试结束仅删此库，覆盖并发迁移、重复迁移、实例拒绝/回滚、hash不匹配。未配置时专项失败退出而不是假通过；默认仓库verify明确打印数据库专项未执行。既有 PostgreSQL 18.7 专项与停止/重启记录，以及后续账号、安装、幂等上传和双服务隔离的具体覆盖，见[验证记录](../docs/verification.md#最近验证记录)；不据此推断当前进程状态、设备体验或生产部署已验收。原生进程不随开机启动，需要时执行`up`，关闭时执行`stop`。不要在已有原生库和Docker库间自动搬迁数据；它们是独立存储，备份恢复另行操作。
+默认测试启动真实Kestrel，仅绑定127.0.0.1随机端口，使用合成身份和HttpClient，不连接数据库/外网，不启动Godot。数据库专项通过`python server/dev.py test`，或设置`DYNA_TEST_POSTGRES`后执行`dotnet run --project tools/server-tests -- --postgres`；必须使用本机专用测试角色（需要CREATEDB），创建唯一随机数据库，测试结束仅删此库，覆盖并发迁移、重复迁移、实例拒绝/回滚、hash不匹配。未配置时专项失败退出而不是假通过；默认仓库verify明确打印数据库专项未执行。既有 PostgreSQL 18.7 专项与停止/重启记录，以及后续账号、安装、幂等上传和双服务隔离的具体覆盖，见[阶段验证归档](<../docs/archive/reports/2026-11-09-25-verification.md>)；不据此推断当前进程状态、设备体验或生产部署已验收。原生进程不随开机启动，需要时执行`up`，关闭时执行`stop`。不要在已有原生库和Docker库间自动搬迁数据；它们是独立存储，备份恢复另行操作。
 
 项目无项目级LICENSE；自部署目标不自动授予代码/素材再分发许可。

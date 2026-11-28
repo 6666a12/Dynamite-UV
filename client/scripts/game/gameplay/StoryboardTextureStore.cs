@@ -7,8 +7,8 @@ namespace DynamiteUniverse.Game;
 /// <summary>Main-thread deadline scheduler; only independent CPU Image decode/crop runs on the worker.</summary>
 internal sealed class StoryboardTextureStore : IDisposable
 {
-    internal const long MiB = 1024 * 1024;
-    private const long RealtimeUploadBytes = 16 * MiB;
+    internal const long MiB = StoryboardTexturePlan.MiB;
+    private const long RealtimeUploadBytes = StoryboardTexturePlan.RealtimeUploadBytes;
     private readonly StoryboardTexturePlan _plan;
     private readonly Entry[] _entries;
     private readonly long _budget;
@@ -19,6 +19,7 @@ internal sealed class StoryboardTextureStore : IDisposable
     private readonly List<double> _decodeMs = [], _uploadMs = [];
     private readonly double[] _recentDecode = new double[16];
     private DecodeJob? _pending;
+    private Entry? _videoPriority;
     private double _replanAt = double.NegativeInfinity, _lastTime = double.NaN, _lookahead = 1;
     private double _burstUntil = double.NegativeInfinity;
     private bool _pressured, _disposed, _wasWarm;
@@ -26,6 +27,7 @@ internal sealed class StoryboardTextureStore : IDisposable
     private long _maxBytes;
 
     internal string? Failure { get; private set; }
+    internal bool VideoShouldYield => _videoPriority is not null;
     internal bool CurrentReady
     {
         get
@@ -54,6 +56,7 @@ internal sealed class StoryboardTextureStore : IDisposable
         ++_generation;
         _pending?.Cancel();
         _pending = null;
+        _videoPriority = null;
         _lastTime = double.NaN;
         _replanAt = double.NegativeInfinity;
     }
@@ -72,7 +75,7 @@ internal sealed class StoryboardTextureStore : IDisposable
         RetireWhere(static entry => !entry.Pinned);
     }
 
-    internal void Tick(double seconds, bool warming = false)
+    internal void Tick(double seconds, bool warming = false, (long Bytes, int Slots) video = default)
     {
         if (_disposed || Failure is not null || !double.IsFinite(seconds)) return;
         if (double.IsFinite(_lastTime) && seconds < _lastTime) InvalidateRequests();
@@ -139,6 +142,10 @@ internal sealed class StoryboardTextureStore : IDisposable
             }
         }
 
+        if (_videoPriority is { } priority &&
+            (priority.Texture is not null || priority.NextUse - seconds > _lookahead ||
+             !warming && priority.Request.Key.TextureBytes > RealtimeUploadBytes)) _videoPriority = null;
+
         if (_pending is null)
         {
             foreach (var index in _candidates)
@@ -157,7 +164,14 @@ internal sealed class StoryboardTextureStore : IDisposable
                 // Do not evict for a decode lane still occupied by a cancelled previous scene/seek.
                 var snapshot = StoryboardResidencyLedger.Snapshot();
                 if (snapshot.Worker) break;
-                if (EvictFor(entry, snapshot.Bytes - snapshot.RetiringBytes, snapshot.Slots - snapshot.RetiringSlots)) break;
+                var bytes = snapshot.Bytes - snapshot.RetiringBytes;
+                var slots = snapshot.Slots - snapshot.RetiringSlots;
+                if (EvictFor(entry, bytes, slots)) break;
+                if (video.Slots > 0 && EvictFor(entry, bytes - video.Bytes, slots - video.Slots, retire: false))
+                {
+                    _videoPriority = entry;
+                    break; // Let the video retire before retrying this preferred candidate.
+                }
             }
         }
 
@@ -241,7 +255,32 @@ internal sealed class StoryboardTextureStore : IDisposable
         return a.Request.Key.TextureBytes.CompareTo(b.Request.Key.TextureBytes);
     }
 
-    private bool EvictFor(Entry wanted, long bytes, int slots)
+    internal void RetireIdleForVideo(long requiredBytes)
+    {
+        if (_disposed || requiredBytes > _budget || VideoShouldYield) return;
+        var snapshot = StoryboardResidencyLedger.Snapshot();
+        var bytes = snapshot.Bytes - snapshot.RetiringBytes;
+        var slots = snapshot.Slots - snapshot.RetiringSlots;
+        if (bytes + requiredBytes <= _budget && slots < StoryboardResidencyLedger.MaxSlots) return;
+        _retireBatch.Clear();
+        foreach (var entry in _victims)
+        {
+            // Never evict pinned textures, candidates in the current PNG lookahead, or the
+            // immediately following deadline merely to replace them again on the next tick.
+            if (entry.NextUse - _lastTime <= _lookahead + .35) break;
+            if (entry.Texture is null) continue;
+            bytes -= entry.Request.Key.TextureBytes;
+            --slots;
+            _retireBatch.Add(entry);
+            if (bytes + requiredBytes <= _budget && slots < StoryboardResidencyLedger.MaxSlots)
+            {
+                Retire(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_retireBatch));
+                return;
+            }
+        }
+    }
+
+    private bool EvictFor(Entry wanted, long bytes, int slots, bool retire = true)
     {
         var key = wanted.Request.Key;
         if (slots < StoryboardResidencyLedger.MaxSlots && bytes + key.TextureBytes + key.ScratchBytes <= _budget)
@@ -256,7 +295,7 @@ internal sealed class StoryboardTextureStore : IDisposable
             _retireBatch.Add(entry);
             if (slots - _retireBatch.Count < StoryboardResidencyLedger.MaxSlots && bytes - released + key.TextureBytes + key.ScratchBytes <= _budget)
             {
-                Retire(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_retireBatch));
+                if (retire) Retire(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_retireBatch));
                 return true;
             }
         }
@@ -335,7 +374,7 @@ internal sealed class StoryboardTextureStore : IDisposable
             {
                 StoryboardLocalFiles.CheckDirectoryChain(Path.GetDirectoryName(key.Source.Path)!);
                 var bytes = StoryboardLocalFiles.Read(key.Source.Path, key.Source.Length);
-                if (bytes.Length != key.Source.Length || GameplayStoryboardLoader.ReadPngSize(bytes, key.Source.Path) != key.Source.Size)
+                if (bytes.Length != key.Source.Length || StoryboardAttachment.ReadPngSize(bytes, key.Source.Path) != key.Source.Size)
                     throw new InvalidDataException($"Storyboard asset changed after preflight: '{key.Source.Path}'");
                 result = new Image();
                 if (result.LoadPngFromBuffer(bytes.AsSpan()) != Error.Ok || result.IsEmpty() ||

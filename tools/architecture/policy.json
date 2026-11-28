@@ -10,11 +10,17 @@
     "tools/chart-editor-tests",
     "server",
     "tools/server-tests",
-    "tools/store-browse-tests"
+    "tools/store-browse-tests",
+    "tools/storyboard-tool",
+    "tools/storyboard-sdk",
+    "tools/storyboard-sdk-demo"
   ],
   "pure_roots": [
     "shared",
-    "tools/chart-editor-core"
+    "tools/chart-editor-core",
+    "tools/storyboard-tool",
+    "tools/storyboard-sdk",
+    "tools/storyboard-sdk-demo"
   ],
   "source_boundaries": [
     {
@@ -157,7 +163,8 @@
     },
     "tools/core-tests/CoreTests.csproj": {
       "references": [
-        "../../shared/DynamiteUniverse.Shared.csproj"
+        "../../shared/DynamiteUniverse.Shared.csproj",
+        "../storyboard-sdk/StoryboardSdk.csproj"
       ],
       "source_links": [
         "../../presentation/game/hud/BleedHudState.cs",
@@ -204,6 +211,21 @@
         "../../client/scripts/ui/store/StoreBrowseState.cs",
         "../../client/scripts/ui/store/StoreRequest.cs"
       ],
+      "packages": []
+    },
+    "tools/storyboard-sdk/StoryboardSdk.csproj": {
+      "references": ["../../shared/DynamiteUniverse.Shared.csproj"],
+      "source_links": [],
+      "packages": []
+    },
+    "tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj": {
+      "references": ["../storyboard-sdk/StoryboardSdk.csproj"],
+      "source_links": [],
+      "packages": []
+    },
+    "tools/storyboard-tool/StoryboardTool.csproj": {
+      "references": ["../../shared/DynamiteUniverse.Shared.csproj"],
+      "source_links": [],
       "packages": []
     },
     "tools/chart-tool/ChartTool.csproj": {

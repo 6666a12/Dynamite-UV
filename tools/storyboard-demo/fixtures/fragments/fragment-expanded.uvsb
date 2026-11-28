@@ -1,0 +1,127 @@
+storyboard 0
+backdrop mode="replace" color="#10131A"
+
+// Four independently authored pulses with absolute bar times and distinct IDs.
+group "chorus-lamp-1" clock="bar" order=10 {
+    base "position.x" 292
+    base "position.y" 320
+    base "rotation" -8
+    shape "housing-1" kind="rect" width=244 height=46 {
+        active from="4+1/8" until="4+3/8"
+        base "tint" "#234359"
+    }
+    shape "flare-1" kind="ellipse" width=100 height=22 order=1 {
+        active from="4+1/8" until="4+3/8"
+        base "blend" "add"
+        base "tint" "#FFB06E"
+        track "position.x" {
+            key at="4+1/8" value=-70
+            key at="4+3/8" value=70
+        }
+        track "opacity" {
+            key at="4+1/8" value=0.3
+            key at="4+1/4" value=0.9 ease="sine-out"
+            key at="4+3/8" value=0
+        }
+    }
+}
+
+group "chorus-lamp-2" clock="bar" order=10 {
+    base "position.x" 292
+    base "position.y" 320
+    base "rotation" -8
+    shape "housing-2" kind="rect" width=244 height=46 {
+        active from="4+3/8" until="4+5/8"
+        base "tint" "#234359"
+    }
+    shape "flare-2" kind="ellipse" width=100 height=22 order=1 {
+        active from="4+3/8" until="4+5/8"
+        base "blend" "add"
+        base "tint" "#FFB06E"
+        track "position.x" {
+            key at="4+3/8" value=-70
+            key at="4+5/8" value=70
+        }
+        track "opacity" {
+            key at="4+3/8" value=0.3
+            key at="4+1/2" value=0.9 ease="sine-out"
+            key at="4+5/8" value=0
+        }
+    }
+}
+
+group "chorus-lamp-3" clock="bar" order=10 {
+    base "position.x" 292
+    base "position.y" 320
+    base "rotation" -8
+    shape "housing-3" kind="rect" width=244 height=46 {
+        active from="4+5/8" until="4+7/8"
+        base "tint" "#234359"
+    }
+    shape "flare-3" kind="ellipse" width=100 height=22 order=1 {
+        active from="4+5/8" until="4+7/8"
+        base "blend" "add"
+        base "tint" "#FFB06E"
+        track "position.x" {
+            key at="4+5/8" value=-70
+            key at="4+7/8" value=70
+        }
+        track "opacity" {
+            key at="4+5/8" value=0.3
+            key at="4+3/4" value=0.9 ease="sine-out"
+            key at="4+7/8" value=0
+        }
+    }
+}
+
+group "chorus-lamp-4" clock="bar" order=10 {
+    base "position.x" 292
+    base "position.y" 320
+    base "rotation" -8
+    shape "housing-4" kind="rect" width=244 height=46 {
+        active from="4+7/8" until="5+1/8"
+        base "tint" "#234359"
+    }
+    shape "flare-4" kind="ellipse" width=100 height=22 order=1 {
+        active from="4+7/8" until="5+1/8"
+        base "blend" "add"
+        base "tint" "#FFB06E"
+        track "position.x" {
+            key at="4+7/8" value=-70
+            key at="5+1/8" value=70
+        }
+        track "opacity" {
+            key at="4+7/8" value=0.3
+            key at="5" value=0.9 ease="sine-out"
+            key at="5+1/8" value=0
+        }
+    }
+}
+
+group "right-bank" clock="bar" order=20 {
+    base "position.x" 1320
+    base "position.y" 100
+    group "right-shell" {
+        base "position.x" 292
+        base "position.y" 320
+        base "rotation" -8
+        shape "housing-right" kind="rect" width=244 height=46 {
+            active from="4+11/16" until="4+15/16"
+            base "tint" "#234359"
+        }
+        shape "flare-right" kind="ellipse" width=100 height=22 order=1 {
+            active from="4+11/16" until="4+15/16"
+            base "blend" "add"
+            base "tint" "#FFB06E"
+            track "position.x" {
+                key at="4+11/16" value=-70
+                key at="4+15/16" value=70
+            }
+            track "opacity" {
+                key at="4+11/16" value=0.3
+                key at="4+13/16" value=0.9 ease="sine-out"
+                key at="4+15/16" value=0
+            }
+        }
+    }
+}

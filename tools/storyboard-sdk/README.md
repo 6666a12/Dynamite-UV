@@ -1,0 +1,40 @@
+# UV Storyboard C# SDK
+
+在可信本地 .NET 项目中编写生成器，把素材、对象和轨道写成现有的 `.uvsb`。不需要 Godot、工程素材表或参数 JSON；游戏不执行作者程序集。
+
+- [完整 API 与失败合同](<../../docs/storyboard-sdk-v1.md>)
+- [可直接运行的原创 Switchyard 示例](<../storyboard-sdk-demo/README.md>)
+- [下一阶段短方法评估](<../../docs/storyboard-editor-plan.md#作者短方法评估>)
+
+## 最小调用
+
+让 `net9.0` 或可引用它的控制台项目引用 [SDK 项目](<StoryboardSdk.csproj>)。目标目录必须不存在且父目录已存在；不要把它放在作者工程目录或输入谱包内部。
+
+```csharp
+using DynamiteUniverse.Storyboard.Sdk;
+
+var result = StoryboardBuild.Run(
+    new BuildRequest(Path.GetFullPath(args[0]), Path.GetFullPath(args[1])),
+    (ctx, scene) =>
+    {
+        var logo = ctx.Assets.Register("logo", "art/logo.png");
+        var start = MediaMs.At(1000);
+        var end = MediaMs.At(1600);
+        scene.Media.Sprite("title", logo)
+            .Position(960, 300)
+            .Active(start, end)
+            .Fade(start, end, 0.8, 0, Ease.SineOut);
+    });
+
+foreach (var diagnostic in result.Diagnostics)
+    Console.Error.WriteLine($"{diagnostic.Phase}: {diagnostic.Detail}");
+if (result.Output is { } output)
+    Console.WriteLine(Path.Combine(output.RootDirectory, output.ScriptRelativePath));
+return result.Status == BuildStatus.Succeeded ? 0 : 1;
+```
+
+上述例子只出一个附件目录，包含脚本和依赖 PNG。传 `Binding: new ChartBinding(absolutePackPath, exactChartId)` 则从无现有演出的 strict v2 本地谱包生成新副本，先按选中差分预检，仍不改原包。发布依赖平台及文件系统提供同目录、原子且不覆盖的移动操作；不可用时失败。首轮验证只在 Windows 执行。
+
+生成器与 `Clip`、`Fragment`、`Track`、`Path` 等正文回调都是同步接口，不接受 `async void`。正文异常即使被外层生成器捕获，构建也不会交付部分草稿。若无法删除私有暂存目录，宿主会收到 `Cleanup` 阶段的 `UVSDK006` 警告及遗留路径，原有成功、失败或取消状态不变。
+
+预算警告不阻止交付。PNG 只验证头和尺寸，不替代完整解码、Godot 画面或设备性能验收。作者 C# 拥有普通本地代码的权限；SDK 不编译、不沙箱化，也不自动运行第三方工程。

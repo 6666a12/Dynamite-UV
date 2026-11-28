@@ -38,6 +38,11 @@ public static class Program
             if (args is ["--storyboard-benchmark"])
                 return StoryboardBenchmark.Run();
             StoryboardTests.Run(Check);
+            StoryboardAnimationTests.Run(Check);
+            StoryboardFragmentTests.Run(Check);
+            StoryboardValidationTests.Run(Check);
+            StoryboardVideoContractTests.Run(Check);
+            StoryboardSdkTests.Run(Check);
             if (args is ["--storyboard-only"])
                 return Report();
 

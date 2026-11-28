@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace DynamiteUniverse.Game;
+namespace DynamiteUniverse.Shared.Storyboard;
 
 /// <summary>Mounted local attachments are bounded, link-free files, not arbitrary filesystem streams.</summary>
 internal static class StoryboardLocalFiles
@@ -24,7 +24,7 @@ internal static class StoryboardLocalFiles
             CheckAttributes(directory.FullName, directory: true);
     }
 
-    internal static string SafePath(string directory, string relative, string extension)
+    internal static string SafePath(string directory, string relative, string? extension = null)
     {
         var segments = ValidatePath(relative, extension);
         var path = directory;
@@ -36,15 +36,15 @@ internal static class StoryboardLocalFiles
         return path;
     }
 
-    internal static string[] ValidatePath(string relative, string extension)
+    internal static string[] ValidatePath(string relative, string? extension)
     {
         var segments = relative.Split('/');
-        if (relative.Length is 0 or > 1024 || !relative.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ||
+        if (relative.Length is 0 or > 1024 || extension is not null && !relative.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ||
             segments.Any(segment => segment.Length is 0 or > 255 || segment is "." or ".." ||
                 segment[0] == ' ' || segment[^1] is '.' or ' ' || IsDeviceName(segment) ||
                 segment.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format ||
                     c is '\\' or ':' or '<' or '>' or '"' or '|' or '?' or '*')))
-            throw new InvalidDataException($"Unsafe Storyboard {extension} path '{relative}'");
+            throw new InvalidDataException($"Unsafe {(extension is null ? "pack" : $"Storyboard {extension}")} path '{relative}'");
         return segments;
     }
 
@@ -67,6 +67,13 @@ internal static class StoryboardLocalFiles
 
     internal static FileStream Open(string path, int maxBytes, out int length)
     {
+        var stream = OpenRegular(path, maxBytes, out var size, allowEmpty: false);
+        length = (int)size;
+        return stream;
+    }
+
+    internal static FileStream OpenRegular(string path, long maxBytes, out long length, bool allowEmpty = true)
+    {
         CheckAttributes(path, directory: false);
         // Normal Unix FileStream opens FIFOs in blocking mode. An independent write process
         // must never be needed just to see whether a local attachment is a regular file.
@@ -87,9 +94,9 @@ internal static class StoryboardLocalFiles
         {
             if (!stream.CanSeek) throw new InvalidDataException($"Storyboard attachment is not a regular file: '{path}'");
             var size = stream.Length;
-            if (size <= 0 || size > maxBytes)
-                throw new InvalidDataException($"Invalid Storyboard attachment size: '{path}' (maximum {maxBytes} bytes)");
-            length = (int)size;
+            if (size < 0 || (!allowEmpty && size == 0) || size > maxBytes)
+                throw new StoryboardFileSizeException($"Invalid local file size: '{path}' (maximum {maxBytes} bytes)");
+            length = size;
             return stream;
         }
         catch { stream.Dispose(); throw; }
@@ -104,6 +111,15 @@ internal static class StoryboardLocalFiles
         return bytes;
     }
 
+    internal static bool Exists(string path, bool directory = false)
+    {
+        try { CheckAttributes(path, directory); return true; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int UnixOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
 }
+
+internal sealed class StoryboardFileSizeException(string message) : IOException(message);

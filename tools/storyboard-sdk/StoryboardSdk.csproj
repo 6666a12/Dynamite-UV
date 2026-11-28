@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DynamiteUniverse.Storyboard.Sdk</RootNamespace>
+    <AssemblyName>DynamiteUniverse.Storyboard.Sdk</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../shared/DynamiteUniverse.Shared.csproj" />
+    <InternalsVisibleTo Include="StoryboardSdkDemo" />
+    <InternalsVisibleTo Include="CoreTests" />
+  </ItemGroup>
+</Project>

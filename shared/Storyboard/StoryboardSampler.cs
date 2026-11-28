@@ -72,11 +72,11 @@ public sealed class StoryboardSampler
         _clips.Clear();
         if (!double.IsFinite(mediaSeconds) || mediaSeconds < 0) return;
         foreach (var root in _roots)
-            SampleNode(root.Node, root.Moments, mediaSeconds, Matrix3x2.Identity, 0, destination);
+            SampleNode(root.Node, root.Moments, mediaSeconds, Matrix3x2.Identity, 0, destination, null);
     }
 
     private void SampleNode(SamplerNode node, SamplerTimeTable moments, double seconds, Matrix3x2 parent,
-        int clipCount, List<StoryboardDrawItem> destination)
+        int clipCount, List<StoryboardDrawItem> destination, StoryboardInstance? instance)
     {
         if (node.Windows is { } windows)
         {
@@ -89,7 +89,9 @@ public sealed class StoryboardSampler
                 else hi = mid;
             }
             if (lo == 0 || seconds >= windows[lo - 1].Until) return;
-            SampleChildren(node, windows[lo - 1].Moments, seconds, parent, clipCount, destination);
+            var repeatIndex = lo - 1;
+            if (node.PlacesFragment) instance = new(node.Id, repeatIndex);
+            SampleChildren(node, windows[repeatIndex].Moments, seconds, parent, clipCount, destination, instance);
             return;
         }
         if (node.First >= 0 && (seconds < moments[node.First].Seconds || seconds >= moments[node.Last].Seconds))
@@ -106,10 +108,12 @@ public sealed class StoryboardSampler
         {
             if (node.ClipRect is { } clip)
             {
-                _clipStack[clipCount++] = new(clip.X, clip.Y, clip.Width, clip.Height, world);
+                var rect = ClipAt(clip, moments, seconds);
+                if (rect.Width == 0 || rect.Height == 0) return;
+                _clipStack[clipCount++] = new(rect.X, rect.Y, rect.Width, rect.Height, world);
                 _clipStarts[clipCount] = -1;
             }
-            SampleChildren(node, moments, seconds, world, clipCount, destination);
+            SampleChildren(node, moments, seconds, world, clipCount, destination, instance);
             return;
         }
         var local = node.HasAnimatedFlip ? CreatePivotTransform(node.Origin,
@@ -118,7 +122,7 @@ public sealed class StoryboardSampler
         var image = node.Frames is { } frames ? StoryboardSequenceTiming.ImageAt(frames, moments[node.First], seconds) : node.Image;
         destination.Add(new(node.Id, node.DrawKind, node.Size.X, node.Size.Y, local * world, image, node.Gradient,
             PropertyAt(node, Property.Opacity, moments, seconds).X, PropertyAt(node, Property.Tint, moments, seconds),
-            node.Blend, node.Sampling, ClipSlice(clipCount), clipCount));
+            node.Blend, node.Sampling, ClipSlice(clipCount), clipCount) { Instance = instance });
     }
 
     // Compile-time constants and sampled properties must use the same arithmetic; in
@@ -147,18 +151,30 @@ public sealed class StoryboardSampler
     }
 
     private void SampleChildren(SamplerNode node, SamplerTimeTable moments, double seconds, Matrix3x2 parent,
-        int clipCount, List<StoryboardDrawItem> destination)
+        int clipCount, List<StoryboardDrawItem> destination, StoryboardInstance? instance)
     {
         foreach (var child in node.Children)
-            SampleNode(child, moments, seconds, parent, clipCount, destination);
+            SampleNode(child, moments, seconds, parent, clipCount, destination, instance);
+    }
+
+    private static LocalRect ClipAt(SamplerClipRect clip, SamplerTimeTable moments, double seconds)
+    {
+        var rect = clip.Base;
+        if (clip.Tracks is not { } tracks) return rect;
+        return new(Axis(ClipProperty.X, rect.X), Axis(ClipProperty.Y, rect.Y),
+            Axis(ClipProperty.Width, rect.Width), Axis(ClipProperty.Height, rect.Height));
+
+        float Axis(ClipProperty property, float value) => tracks[(int)property] is { } keys
+            ? TrackAt(keys, new(value, 0, 0), moments, seconds, clip: true).X : value;
     }
 
     private static Vector3 PropertyAt(SamplerNode node, Property property, SamplerTimeTable moments, double seconds) =>
         node.Tracks[(int)property] is { } keys
-            ? TrackAt(keys, node.Base[(int)property], moments, seconds)
+            ? TrackAt(keys, node.Base[(int)property], moments, seconds, property is Property.Opacity or Property.Tint)
             : node.Base[(int)property];
 
-    private static Vector3 TrackAt(SamplerKey[] keys, Vector3 baseValue, SamplerTimeTable moments, double seconds)
+    private static Vector3 TrackAt(SamplerKey[] keys, Vector3 baseValue, SamplerTimeTable moments, double seconds,
+        bool unit = false, bool clip = false)
     {
         var lo = 0;
         var hi = keys.Length;
@@ -170,12 +186,13 @@ public sealed class StoryboardSampler
         }
         if (lo == 0) return baseValue;
         ref readonly var key = ref keys[lo - 1];
-        if (lo == keys.Length || key.Ease == Ease.Step) return key.Value;
+        if (lo == keys.Length || key.Easing.Kind == Ease.Step) return key.Value;
         ref readonly var start = ref moments[key.Index];
         if (seconds == start.Seconds) return key.Value;
         ref readonly var end = ref keys[lo];
-        var u = SegmentProgress(moments, key.Index, end.Index, seconds, key.Ease);
-        return Vector3.Lerp(key.Value, end.Value, u);
+        var progress = key.Easing.Evaluate(SegmentProgress(moments, key.Index, end.Index, seconds));
+        return clip ? new(StoryboardEasing.InterpolateClip(key.Value.X, end.Value.X, progress), 0, 0)
+            : StoryboardEasing.Interpolate(key.Value, end.Value, progress, unit);
     }
 
     private static Vector2 PositionAt(SamplerNode node, SamplerTimeTable moments, double seconds)
@@ -192,17 +209,13 @@ public sealed class StoryboardSampler
         }
         if (lo == 0) return new(node.Base[(int)Property.X].X, node.Base[(int)Property.Y].X);
         ref readonly var key = ref keys[lo - 1];
-        if (lo == keys.Length || key.Ease == Ease.Step || seconds == moments[key.Index].Seconds) return key.Position;
+        if (lo == keys.Length || key.Easing.Kind == Ease.Step || seconds == moments[key.Index].Seconds) return key.Position;
         ref readonly var next = ref keys[lo];
-        var u = SegmentProgress(moments, key.Index, next.Index, seconds, key.Ease);
-        if (key.C1 is not { } c1) return Vector2.Lerp(key.Position, next.Position, u);
-        var a = Vector2.Lerp(key.Position, c1, u);
-        var b = Vector2.Lerp(c1, key.C2, u);
-        var c = Vector2.Lerp(key.C2, next.Position, u);
-        return Vector2.Lerp(Vector2.Lerp(a, b, u), Vector2.Lerp(b, c, u), u);
+        var progress = key.Easing.Evaluate(SegmentProgress(moments, key.Index, next.Index, seconds));
+        return StoryboardEasing.Position(key.Position, key.C1, key.C2, next.Position, progress);
     }
 
-    private static float SegmentProgress(SamplerTimeTable moments, int start, int end, double seconds, Ease ease)
+    private static double SegmentProgress(SamplerTimeTable moments, int start, int end, double seconds)
     {
         var from = new SamplerProgressPoint(moments[start].Seconds, 0);
         var until = new SamplerProgressPoint(moments[end].Seconds, 1);
@@ -224,17 +237,7 @@ public sealed class StoryboardSampler
         var span = until.Seconds - from.Seconds;
         var local = double.IsFinite(span) ? (seconds - from.Seconds) / span
             : (seconds / 2 - from.Seconds / 2) / (until.Seconds / 2 - from.Seconds / 2);
-        var u = Math.Clamp(from.Progress + (until.Progress - from.Progress) * local, 0, 1);
-        return (float)(ease switch
-        {
-            Ease.SineIn => 1 - Math.Cos(Math.PI * u / 2),
-            Ease.SineOut => Math.Sin(Math.PI * u / 2),
-            Ease.SineInOut => (1 - Math.Cos(Math.PI * u)) / 2,
-            Ease.QuadIn => u * u,
-            Ease.QuadOut => 1 - (1 - u) * (1 - u),
-            Ease.QuadInOut => u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u),
-            _ => u
-        });
+        return Math.Clamp(from.Progress + (until.Progress - from.Progress) * local, 0, 1);
     }
 
 }

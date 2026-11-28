@@ -77,7 +77,10 @@ presentation 不引用 client/editor，不读取两端全局会话或设置；na
 | `SongDetailRequest` | 详情请求代际、独立 loader、作废、完成消费和释放 | 当前 pack/chart、展开状态、缓存、试听身份和页面生命周期 |
 | `GameplayPauseOverlay` | 暂停状态、覆盖层、按钮和三档动效 | 输入清理、播放暂停/恢复、导航、结算与成绩保存 |
 | `GameplayEndCondition` | 谱末 +2 秒与音频自然结束的双锁存、音频结束后的真实帧补时；纯 C# | 结束条件成立后的 `ShowResults`、判定/AudioStreamPlayer 状态、固定帧推进 |
-| [Storyboard 核心](<../shared/Storyboard/>) / [加载与会话](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>) / [舞台绘制](<../presentation/game/storyboard/>) | 纯文本校验、精确媒体区间表及求值 / 本地绑定、[预取与退役](<../client/scripts/game/gameplay/StoryboardTextureStore.cs>)、预算、每局状态 / 保序绘制与裁切，不开文件、不释放 residency 纹理 | `GameplayMain` 保留选谱、音频、暂停、结束和成绩；报错或缺图只降级视觉，详见 [流式驻留](<storyboard-residency-plan.md>) |
+| [Storyboard 核心](<../shared/Storyboard/>) / [加载与会话](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>) / [舞台绘制](<../presentation/game/storyboard/>) | 脚本、本地绑定与 PNG 预检、时间表、求值和纹理计划 / 游戏渠道、[预取与 GPU 退役](<../client/scripts/game/gameplay/StoryboardTextureStore.cs>)、预算和每局状态 / 保序绘制与裁切，不开文件、不释放驻留纹理 | `GameplayMain` 保留选谱、音频、暂停、结束和成绩；报错或缺图只降级视觉，详见 [流式驻留](<storyboard-runtime.md#流式驻留>) |
+| [MP4 合同与帧时间](<../shared/Storyboard/StoryboardVideo.cs>) / [Windows 后台解码](<../client/scripts/game/storyboard_video/>) / [视频播放表面](<../client/scripts/game/gameplay/StoryboardVideoPlayback.cs>) | shared 校验容器与剪段、给出指定源时刻的最新帧；后台进程核对时间戳并产出有界 RGBA 队列；游戏会话在主线程选择是否上传、共享 PNG 额度并释放 | 游玩保留歌曲时钟、暂停、跳转与判定；制谱录制尚未接线，未来可复用帧选择。见 [Windows 视频](<storyboard-runtime.md#windows-本地视频>) |
+| [StoryboardValidation](<../shared/Storyboard/StoryboardValidation.cs>) / [UVSB CLI](<../tools/storyboard-tool/README.md>) | 无引擎校验服务处理未保存源码和已绑定谱包，输出诊断和静态工作集；命令行只处理参数／显示／退出码 | 将来的独立 GUI 可直接调服务，持有草稿、后台任务和错误导航；不从 CLI 文本提取诊断，也不把工作集估算当设备结果 |
+| [Storyboard C# SDK](<../tools/storyboard-sdk/README.md>) / [Switchyard](<../tools/storyboard-sdk-demo/README.md>) | 作者侧类型化场景、快照与规范 UVSB 写出／预检交付；样例展示计划 Note、图集和双时钟 | SDK 仅依赖 shared；游戏和制谱器不引用作者库或运行代码，宿主拥有源程序的显式调用与任务生命周期 |
 | `ResultFlow` | 一次结算的“字标前奏 → 结算页”交付顺序与“只一次”闸门 | 成绩快照与保存、结算回调（隐藏舞台、返回/下一首/重开）、结算数据 |
 | `ResultOutcomePrelude` / `ResultPreludeTimeline` | 前奏节点（压暗/斜纹区/字标/着色器）与其纯时钟（Full/Reduced/Off、跳过落终值） | 何时进入前奏、结算页本身、音效与导航 |
 | `ResultOutcome` / `ResultInputGuard` | 七类结果分类（普通完成为 TRACK COMPLETE）与徽章映射 / 120ms 防穿透算术；纯 C# | 展示字标与徽章、结算页输入派发 |
@@ -164,7 +167,7 @@ Godot 场景绑定继续使用原入口文件及类名。以下分部文件用�
 
 | 对象 | 当前边界与验证（非排期） |
 | --- | --- |
-| 制谱器工作台 | Shell/Core 已接文件、差分和编辑命令，舞台保留放置、SELECT、PATH、PAN 与播放预览。同差分 `update` 仍传完整 Chart 快照，不是逐 Note 差量协议。偏好与 Dock 布局已持久化，合并 Windows 包已有固定测试基线。长谱性能未验收。[内置音频分析台和 Agent](<editor-roadmap.md>)不在当前开发范围。现有能力见[制谱器说明](<dyna-maker-uv.md>) |
+| 制谱器工作台 | Shell/Core 已接文件、差分和编辑命令，舞台保留放置、SELECT、PATH、PAN 与播放预览。同差分 `update` 仍传完整 Chart 快照，不是逐 Note 差量协议。偏好与 Dock 布局已持久化，合并 Windows 包已有固定测试基线。长谱性能未验收。[内置音频分析台和 Agent](<dyna-maker-uv.md#6-尚未完成>)不在当前开发范围。现有能力见[制谱器说明](<dyna-maker-uv.md>) |
 | SongSelect | 视口、滚动、卡片动画/展示、详情代际、浏览和试听已独立；列表触摸已改按可见控件的实际矩形命中，涵盖展开卡占位、过滤和滚动；真实设备手势仍需专项验收 |
 | GameplayMain | 暂停、结束双锁存、结果前奏与结算页已独立，成绩快照/保存仍由场景按既有顺序拥有；不为缩短行数引入保存接口或重排音频、输入和判定；结算新增阶段应继续落在 `ui/results/` 或纯对象 |
 

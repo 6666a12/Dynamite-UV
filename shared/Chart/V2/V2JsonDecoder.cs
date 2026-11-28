@@ -168,11 +168,14 @@ public static class V2JsonDecoder
                 var names = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var property in element.EnumerateObject())
                 {
-                    var childPointer = Child(pointer, property.Name);
-                    if (!names.Add(property.Name))
-                        throw Error(source, childPointer,
-                            $"duplicate JSON property name '{property.Name}'");
-                    ValidateStringValue(property.Name, source, childPointer);
+                    string name;
+                    try { name = property.Name; }
+                    catch (InvalidOperationException error)
+                    { throw Error(source, pointer, "invalid Unicode in JSON property name", error); }
+                    var childPointer = Child(pointer, name);
+                    if (!names.Add(name))
+                        throw Error(source, childPointer, $"duplicate JSON property name '{name}'");
+                    ValidateStringValue(name, source, childPointer);
                     ValidateJsonTree(property.Value, source, childPointer);
                 }
                 break;
@@ -185,8 +188,14 @@ public static class V2JsonDecoder
                 break;
             }
             case JsonValueKind.String:
-                ValidateStringValue(element.GetString()!, source, pointer);
+            {
+                string value;
+                try { value = element.GetString()!; }
+                catch (InvalidOperationException error)
+                { throw Error(source, pointer, "invalid Unicode in JSON string", error); }
+                ValidateStringValue(value, source, pointer);
                 break;
+            }
             case JsonValueKind.Number:
                 if (!element.TryGetDouble(out var number) || !double.IsFinite(number))
                     throw Error(source, pointer, "number must be finite IEEE 754 binary64");

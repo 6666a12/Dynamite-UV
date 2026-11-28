@@ -54,6 +54,7 @@ internal sealed class StoryboardBenchmark : IDisposable
     private bool _done, _disposed, _interrupted, _videoStarted, _videoWasActive, _videoLastActive;
     private long _videoStartFrames;
     public long VideoWindowUpdates { get; private set; }
+    public int VideoWindowUnavailable { get; private set; }
     public bool VideoWindowActive => _videoStarted && _videoWasActive && _videoLastActive && !_interrupted;
     public bool Done => _done;
     public bool Valid => _done && !_interrupted && _frameMs.Count > 0;
@@ -117,6 +118,7 @@ internal sealed class StoryboardBenchmark : IDisposable
             _videoWasActive = videoActive;
         }
         _videoLastActive = videoActive;
+        if (!videoActive) ++VideoWindowUnavailable;
         if (_last != 0)
         {
             _frameMs.Add(Stopwatch.GetElapsedTime(_last, timestamp).TotalMilliseconds);

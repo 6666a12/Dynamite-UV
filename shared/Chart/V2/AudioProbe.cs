@@ -33,9 +33,14 @@ public sealed class V2BuiltInAudioProbe : IV2PackageAudioProbe
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(absolutePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(packageRelativePath);
-        var extension = Path.GetExtension(packageRelativePath).ToLowerInvariant();
         using var stream = new FileStream(absolutePath, FileMode.Open, FileAccess.Read,
             FileShare.Read, 1 << 16);
+        return ProbeStream(stream, packageRelativePath);
+    }
+
+    internal static V2PackageAudioInfo ProbeStream(Stream stream, string packageRelativePath)
+    {
+        var extension = Path.GetExtension(packageRelativePath).ToLowerInvariant();
         if (stream.Length == 0)
             throw AudioProbeSupport.Reject(packageRelativePath, "audio file is empty");
 

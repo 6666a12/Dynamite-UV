@@ -1,0 +1,54 @@
+storyboard 0
+backdrop mode="replace" color="#10131A"
+asset "graticule" file="assets/graticule.png"
+
+// A dim outline outside the clip remains visible when either dimension is zero.
+group "outer-frame" clock="media-ms" {
+    base "position.x" 1440
+    base "position.y" 315
+    base "rotation" 24
+    shape "frame-rim" kind="rect" width=444 height=188 {
+        active from=3000 until=12500
+        base "tint" "#39546A"
+    }
+    shape "frame-inset" kind="rect" width=436 height=180 order=1 {
+        active from=3000 until=12500
+        base "tint" "#182230"
+    }
+    group "fixed-clip" order=2 {
+        clip-rect x=-218 y=-90 width=436 height=180
+        group "moving-clip" {
+            base "rotation" -39
+            clip-rect x=-210 y=-110 width=0 height=220 {
+                track "x" {
+                    key at=5200 value=-210 ease="sine-in-out"
+                    key at=7000 value=-70 ease="step"
+                    key at=10000 value=-70 ease="expo-in-out"
+                    key at=11200 value=-180
+                }
+                track "y" {
+                    key at=5500 value=-110 ease="quart-in-out"
+                    key at=7200 value=-46 ease="step"
+                    key at=10000 value=-46 ease="circ-out"
+                    key at=11200 value=-95
+                }
+                track "width" {
+                    key at=4000 value=0 ease="cubic-out"
+                    key at=5500 value=420 ease="step"
+                    key at=11000 value=420 ease="cubic-in"
+                    key at=12000 value=0
+                }
+                track "height" {
+                    key at=7200 value=220 ease="quint-in-out"
+                    key at=8000 value=0 ease="step"
+                    key at=9000 value=0 ease="bounce-out"
+                    key at=10000 value=220
+                }
+            }
+            // No sprite tracks: all visible changes are due to clip geometry.
+            sprite "static-graticule" asset="graticule" {
+                active from=3000 until=12500
+            }
+        }
+    }
+}

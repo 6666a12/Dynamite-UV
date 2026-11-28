@@ -25,7 +25,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory site
 
 `https://6666a12.github.io/Dynamite-UV/`
 
-这是**预期地址，不代表已经上线**。[最近的验证记录](verification.md#最近验证记录)区分了本地站点检查、远端 Pages 构建失败，以及换行修复后的本地复验；没有修复后部署成功的记录。需要上线时，由维护者：
+这是**预期地址，不代表已经上线**。[Pages 验证归档](<archive/reports/2026-11-09-25-verification.md#pages-2026-11-15>)区分了本地站点检查、远端 Pages 构建失败，以及换行修复后的本地复验；没有修复后部署成功的记录。需要上线时，由维护者：
 
 1. 确认 `main` 包含要发布的网页内容和通过本地检查的资产清单。
 2. 在 GitHub 仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。

@@ -7,6 +7,8 @@
     <AssemblyName>DynamiteUniverse.Shared</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DynamiteUniverse" />
+    <InternalsVisibleTo Include="DynamiteUniverse.Storyboard.Sdk" />
     <InternalsVisibleTo Include="ChartEditorTests" />
     <InternalsVisibleTo Include="CoreTests" />
   </ItemGroup>

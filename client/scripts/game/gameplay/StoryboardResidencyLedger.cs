@@ -1,3 +1,4 @@
+using DynamiteUniverse.Shared.Storyboard;
 using Godot;
 
 namespace DynamiteUniverse.Game;
@@ -5,11 +6,11 @@ namespace DynamiteUniverse.Game;
 /// <summary>Across stage changes, owns one decode lane and all outstanding bytes/slots until settled.</summary>
 internal static class StoryboardResidencyLedger
 {
-    internal const int MaxSlots = 128;
+    internal const int MaxSlots = StoryboardTexturePlan.MaxSlots;
     private static readonly object Gate = new();
     private static long _bytes, _retiringBytes;
     private static int _slots, _retiringSlots;
-    private static bool _worker;
+    private static bool _worker, _videoWorker;
     // Main-thread only. No new graphics operations are started from scene-tree destruction.
     private static readonly List<Action> PendingGpuAcknowledgements = [];
     private static SceneTree? _queuedTree;
@@ -31,6 +32,105 @@ internal static class StoryboardResidencyLedger
             _worker = true;
             return true;
         }
+    }
+
+    // Video has its own bounded decoder lane, but does not get a separate memory or slot budget.
+    internal static VideoStaging? ReserveVideo(long budget, long texture, long decoder, long staging)
+    {
+        lock (Gate)
+        {
+            if (_videoWorker || _slots >= MaxSlots || _bytes + texture + decoder + staging > budget) return null;
+            var reserved = new VideoStaging(staging);
+            _videoWorker = true;
+            _bytes += texture + decoder + staging;
+            ++_slots;
+            return reserved;
+        }
+    }
+
+    /// <summary>One reusable upload reservation. Main-thread only, including GPU acknowledgements.</summary>
+    internal sealed class VideoStaging(long bytes) : IDisposable
+    {
+        private bool _busy, _closed;
+        private int _additional;
+        internal long Charge => (1 + _additional) * bytes;
+
+        internal bool TryAcquireAdditional(long budget)
+        {
+            if (_closed || !TryReserveVideoUpload(budget, bytes)) return false;
+            ++_additional;
+            return true;
+        }
+
+        internal void FinishAdditional(bool submitted, Action completion) => FinishVideoUpload(bytes, () =>
+        {
+            --_additional;
+            completion();
+        }, submitted);
+
+        internal bool TryAcquire()
+        {
+            if (_busy || _closed) return false;
+            _busy = true;
+            return true;
+        }
+
+        internal void Finish(bool submitted, Action completion)
+        {
+            void Complete()
+            {
+                _busy = false;
+                if (_closed) Release();
+                completion();
+            }
+            if (submitted) AfterGpu(Complete);
+            else Complete();
+        }
+
+        public void Dispose()
+        {
+            if (_closed) return;
+            _closed = true;
+            if (!_busy) Release();
+        }
+
+        private void Release() { lock (Gate) _bytes -= bytes; }
+    }
+
+    // Safe on the worker continuation. Resize/cut/stop never declares the old decoder free early.
+    internal static void ReleaseVideoDecoder(long bytes)
+    {
+        lock (Gate)
+        {
+            _bytes -= bytes;
+            _videoWorker = false;
+        }
+    }
+
+    internal static void ReleaseUnusedTexture(long bytes)
+    {
+        lock (Gate) { _bytes -= bytes; --_slots; }
+    }
+
+    internal static bool TryReserveVideoUpload(long budget, long bytes)
+    {
+        lock (Gate)
+        {
+            if (_bytes + bytes > budget) return false;
+            _bytes += bytes;
+            return true;
+        }
+    }
+
+    internal static void FinishVideoUpload(long bytes, Action completion, bool submitted)
+    {
+        void Complete()
+        {
+            lock (Gate) _bytes -= bytes;
+            completion();
+        }
+        if (submitted) AfterGpu(Complete);
+        else Complete();
     }
 
     internal static void CancelJob(long texture, long scratch)

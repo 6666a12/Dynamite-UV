@@ -45,13 +45,37 @@ public partial class GameplayMain
             watch.Frame(timestamp, mediaSeconds, delta, _storyboard?.ActiveItems ?? 0, _storyboard?.DrawRuns ?? 0,
                 _storyboard?.SpriteBatches ?? 0, _storyboard?.VideoFrameUpdates ?? 0, _storyboard?.VideoPresenting == true);
             if (!watch.Done) return;
-            _storyboard?.Report(watch.BeginSeconds, watch.EndSeconds, watch.VideoWindowUpdates, watch.VideoWindowActive);
+            _storyboard?.Report(watch.BeginSeconds, watch.EndSeconds, watch.VideoWindowUpdates, watch.VideoWindowActive, watch.VideoWindowUnavailable);
             var cache = _sharedStage.StaticBackdropPixels;
             var window = GetWindow();
             Godot.GD.Print($"PLAYFIELD_BENCH cache={cache.X}x{cache.Y} mode={window.Mode} " +
                 $"links_retained={_noteRenderer.RetainedLinkGeometryUpdates} links_submitted={_noteRenderer.SubmittedLinkGeometryUpdates}");
             if (!watch.Valid) Godot.GD.PushError("Storyboard benchmark window had no samples or transport was interrupted");
-            GetTree().Quit(watch.Valid ? 0 : 2);
+            _storyboardBenchmark = null;
+            if (_storyboard?.HasDeclaredVideo == true) _ = FinishVideoBenchmark(GetTree(), watch.Valid ? 0 : 2);
+            else GetTree().Quit(watch.Valid ? 0 : 2);
         }
+    }
+
+    private async Task FinishVideoBenchmark(Godot.SceneTree tree, int code)
+    {
+        try
+        {
+            // The runner quits mid-song. Drain cancellation and Vulkan uploads on real frames.
+            var performance = _storyboard;
+            _storyboard = null;
+            performance?.Stop();
+            var until = Godot.Time.GetTicksMsec() + 5000;
+            while (StoryboardResidencyLedger.Snapshot().Bytes != 0 && Godot.Time.GetTicksMsec() < until)
+                await ToSignal(tree, Godot.SceneTree.SignalName.ProcessFrame);
+            if (StoryboardResidencyLedger.Snapshot().Bytes != 0)
+                throw new TimeoutException("Timed out draining residency.");
+        }
+        catch (Exception error)
+        {
+            Godot.GD.PushError($"Storyboard video benchmark cleanup failed: {error}");
+            code = 2;
+        }
+        if (Godot.GodotObject.IsInstanceValid(tree)) tree.Quit(code);
     }
 }

@@ -3,6 +3,17 @@
 > 本目录保存阶段报告、制作记录、未排期提案和原文快照，**不是当前能力、待办、验收或实施授权**。
 > 当前工作从 [交接](<../handoff.md>) → [模块地图](<../module-map.md>) → [验证记录](<../verification.md>) 开始；专题见 [文档导航](<../README.md>)。
 
+## 2026-11-28 文档整理
+
+| 追溯主题 | 报告与边界 |
+| --- | --- |
+| 11 月中旬的测试和本地候选 | [11 月 9–25 日阶段验证](<reports/2026-11-09-25-verification.md>) · [11 月 21 日本地产物移动与清理](<reports/2026-11-21-build-artifacts.md>)。没有重新执行；当前测试包仍见 [验证记录](<../verification.md>)。 |
+| OCR 的原始结论与授权 | [11 月 13 日全量核实](<reports/2026-11-13-ocr-review.md>) · [11 月 14 日网络十项核实](<reports/2026-11-14-network-ocr-review.md>)。范围不同，不把全部发现当修复清单。 |
+| 网络首阶段的设计演变 | [设计、接入顺序与实施流水](<reports/2026-11-network-phase1-history.md>)。当前约束与协议入口见 [网络现行说明](<../network-services-phase1.md>)。 |
+| 制谱器 | [11 月 19 日差分和媒体审查](<reports/2026-11-19-editor-difficulty-review.md>) · [停做的内置音频分析／Agent 提案](<proposals/2026-11-26-editor-audio-analysis.md>)。当前边界看 [DynaMaker UV](<../dyna-maker-uv.md#6-尚未完成>)。 |
+| Storyboard 参考及实验 | [osu! 格式及作者工具调研](<reports/2026-11-27-storyboard-research.md>) · [Prism Relay 早期 Windows 对照](<reports/2026-11-27-storyboard-prism-relay.md>) · [Twin Bloom 1440p 与全曲离线审计](<reports/2026-11-storyboard-twin-bloom.md>) · [高刷、图集与视频试验](<reports/2026-11-storyboard-high-refresh.md>)。当前档位见 [流式驻留](<../storyboard-runtime.md#流式驻留>)，旧帧时不是实呈现、现行档位或手机验收。 |
+| 游戏渲染与结算 | [三轨渲染 A/B](<reports/2026-11-gameplay-render-performance.md>) · [旧结果字标接入与验证](<reports/2026-10-28-result-outcomes.md>)。现行行为见 [结算规格](<../result-v2-design.md>)。 |
+
 ## 2026-11-09 归档批次
 
 - [整理说明](reports/2026-11-09-documentation-cleanup.md)：范围、迁移清单与用户确认边界。

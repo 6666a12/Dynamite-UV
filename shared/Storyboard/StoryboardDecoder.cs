@@ -12,6 +12,8 @@ internal sealed class StoryboardDecoder
     private const float MaxScale = 1_000_000;
     private readonly Dictionary<string, bool> _images = new(StringComparer.Ordinal);
     private readonly HashSet<string> _objects = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FragmentDeclaration> _fragments = new(StringComparer.Ordinal);
+    private readonly StoryboardCustomEasings _customEasings = new();
     // Index a trie by (parent ID, segment) rather than keeping a string for every full prefix.
     private readonly Dictionary<PathSegment, (string Spelling, int Id)> _pathSpellings = new(new PathSegmentComparer());
     private int _assetCount;
@@ -31,8 +33,15 @@ internal sealed class StoryboardDecoder
             throw header.Error(header.Argument(0).Point, "Only storyboard version 0 is supported.", "UVSB010");
         header.Leaf();
 
+        // Index headers first so references can precede their definitions. Decode each body
+        // once in source order with its own object namespace.
+        foreach (var node in nodes)
+            if (node.Name == "fragment") IndexFragment(node);
+
         var assets = new List<AssetDeclaration>();
         var regions = new List<RegionDeclaration>();
+        var videoAssets = new Dictionary<string, VideoAssetDeclaration>(StringComparer.Ordinal);
+        var videoClips = new List<VideoClipDeclaration>();
         var roots = new List<SceneNode>();
         StoryboardBackdrop? backdrop = null;
         for (var i = 1; i < nodes.Count; i++)
@@ -42,12 +51,19 @@ internal sealed class StoryboardDecoder
             {
                 case "asset": assets.Add(ReadAsset(node)); break;
                 case "region": regions.Add(ReadRegion(node)); break;
+                case "video-asset": ReadVideoAsset(node, videoAssets); break;
+                case "video":
+                    if (videoClips.Count >= StoryboardVideoLimits.MaxClipCount)
+                        throw new StoryboardError("UVSB002", node.Point, null, "Video clip count limit exceeded.");
+                    videoClips.Add(ReadVideoClip(node));
+                    break;
                 case "backdrop":
                     if (backdrop.HasValue)
                         throw new NodeInput(node, null).Error(node.Point, "Duplicate backdrop declaration.");
                     backdrop = ReadBackdrop(node);
                     break;
-                default: roots.Add(ReadScene(node, null, null, null)); break;
+                case "fragment": ReadFragmentBody(_fragments[node.Arguments[0].Text]); break;
+                default: roots.Add(ReadScene(node, null, null, null, _objects)); break;
             }
         }
         foreach (var region in regions)
@@ -56,8 +72,87 @@ internal sealed class StoryboardDecoder
                     $"Region asset '{region.AssetId}' must refer to a declared whole image.");
         foreach (var root in roots)
             ValidateReferences(root);
-        return new StoryboardDocument(sourceName, assets.ToArray(), regions.ToArray(), Sort(roots),
-            backdrop ?? new(StoryboardBackdropMode.Keep, new(0x10, 0x13, 0x1a)));
+        var fragments = _fragments.Values.Select(declaration => declaration.Definition).ToArray();
+        foreach (var fragment in fragments)
+        {
+            try
+            {
+                foreach (var child in fragment.Children) ValidateReferences(child);
+            }
+            catch (StoryboardError error)
+            {
+                error.AddFragmentContext(fragment.Id);
+                throw;
+            }
+        }
+        var sortedVideos = videoClips.OrderBy(entry => entry.Clip.AtMilliseconds).ToArray();
+        var previousUntil = 0;
+        foreach (var (clip, point) in sortedVideos)
+        {
+            if (!videoAssets.ContainsKey(clip.AssetId))
+                throw new StoryboardError("UVSB070", point, clip.Id, $"Unknown video asset '{clip.AssetId}'.");
+            if (clip.AtMilliseconds < previousUntil)
+                throw new StoryboardError("UVSB070", point, clip.Id, "Video intervals cannot overlap on the single video track.");
+            previousUntil = clip.UntilMilliseconds;
+        }
+        return new StoryboardDocument(sourceName, assets.ToArray(), regions.ToArray(), Sort(roots), fragments,
+            backdrop ?? new(StoryboardBackdropMode.Keep, new(0x10, 0x13, 0x1a)), videoAssets.Values.ToArray(), sortedVideos);
+    }
+
+    private sealed record FragmentDeclaration(StoryboardFragment Definition, List<KdlNode> Body);
+
+    private void IndexFragment(KdlNode node)
+    {
+        var input = Identified(node, null);
+        var id = input.ObjectId!;
+        try
+        {
+            var clock = ReadClock(input);
+            var duration = ReadDuration(input, clock);
+            var body = input.NonEmptyBlock();
+            var definition = new StoryboardFragment(id, clock, duration, CountNodes(body));
+            if (!_fragments.TryAdd(id, new(definition, body)))
+                throw input.Error(input.Argument(0).Point, $"Duplicate fragment ID '{id}'.", "UVSB060");
+        }
+        catch (StoryboardError error)
+        {
+            error.AddFragmentContext(id);
+            throw;
+        }
+
+        static int CountNodes(List<KdlNode> body)
+        {
+            var count = body.Count;
+            foreach (var node in body)
+                if (node.Children is { } children) count += CountNodes(children);
+            return count;
+        }
+    }
+
+    private void ReadFragmentBody(FragmentDeclaration declaration)
+    {
+        var fragment = declaration.Definition;
+        try
+        {
+            var scope = new HashSet<string>(StringComparer.Ordinal);
+            var children = new List<SceneNode>(declaration.Body.Count);
+            foreach (var child in declaration.Body)
+                children.Add(ReadScene(child, fragment.Clock, fragment.Duration, fragment.Id, scope));
+            fragment.Children = Sort(children);
+            fragment.SceneDepth = Depth(fragment.Children);
+        }
+        catch (StoryboardError error)
+        {
+            error.AddFragmentContext(fragment.Id);
+            throw;
+        }
+
+        static int Depth(SceneNode[] nodes)
+        {
+            var depth = 0;
+            foreach (var node in nodes) depth = Math.Max(depth, 1 + Depth(node.Children));
+            return depth;
+        }
     }
 
     private static StoryboardBackdrop ReadBackdrop(KdlNode node)
@@ -85,9 +180,44 @@ internal sealed class StoryboardDecoder
         AddImage(input, id, isAsset: true);
         var path = input.Require("file");
         var text = Text(input, path);
+        if (text.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            throw input.Error(path.Point, "Use a 'video-asset' declaration for MP4 files.", "UVSB031");
         ValidatePath(input, path.Point, text);
         input.Leaf();
         return new(id, text, node.Point);
+    }
+
+    private void ReadVideoAsset(KdlNode node, Dictionary<string, VideoAssetDeclaration> assets)
+    {
+        var input = Identified(node, null);
+        var id = input.ObjectId!;
+        if (assets.Count >= StoryboardVideoLimits.MaxAssetCount)
+            throw input.Error(node.Point, "Video asset count limit exceeded.", "UVSB002");
+        var file = input.Require("file");
+        var path = Text(input, file);
+        try { StoryboardLocalFiles.ValidatePath(path, ".mp4"); }
+        catch (InvalidDataException error) { throw input.Error(file.Point, error.Message, "UVSB031"); }
+        ValidatePath(input, file.Point, path);
+        input.Leaf();
+        if (!assets.TryAdd(id, new(new(id, path), node.Point)))
+            throw input.Error(input.Argument(0).Point, $"Duplicate video asset ID '{id}'.", "UVSB070");
+    }
+
+    private VideoClipDeclaration ReadVideoClip(KdlNode node)
+    {
+        var input = Identified(node, null);
+        var id = input.ObjectId!;
+        if (!_objects.Add(id))
+            throw input.Error(input.Argument(0).Point, $"Duplicate object ID '{id}'.");
+        var assetId = Id(input, input.Require("use"));
+        var at = Integer(input, input.Require("at"), 0, MaxMediaMilliseconds);
+        var end = input.Require("until");
+        var until = Integer(input, end, 0, MaxMediaMilliseconds);
+        if (until <= at)
+            throw input.Error(end.Point, "Video interval requires at < until.", "UVSB070");
+        var sourceIn = input.Optional("source-in") is { } start ? Integer(input, start, 0, MaxMediaMilliseconds) : 0;
+        input.Leaf();
+        return new(new(id, assetId, at, until, sourceIn), node.Point);
     }
 
     private RegionDeclaration ReadRegion(KdlNode node)
@@ -158,7 +288,8 @@ internal sealed class StoryboardDecoder
             name[3] is >= '0' and <= '9' or '\u00b9' or '\u00b2' or '\u00b3';
     }
 
-    private SceneNode ReadScene(KdlNode node, Clock? inheritedClock, ExactBarTime? clipDuration, string? parentId)
+    private SceneNode ReadScene(KdlNode node, Clock? inheritedClock, ExactBarTime? clipDuration, string? parentId,
+        HashSet<string> scope)
     {
         var input = new NodeInput(node, parentId);
         var kind = node.Name switch
@@ -167,11 +298,12 @@ internal sealed class StoryboardDecoder
             "group" => NodeKind.Group,
             "sprite" => NodeKind.Sprite,
             "shape" => NodeKind.Rect,
+            "fragment" => throw input.Error(node.Point, "Fragments can only be declared at the document root.", "UVSB060"),
             _ => throw input.Error(node.Point, $"Unknown scene node '{node.Name}'.", "UVSB011")
         };
         input = Identified(node, parentId);
         var id = input.ObjectId!;
-        if (!_objects.Add(id))
+        if (!scope.Add(id))
             throw input.Error(input.Argument(0).Point, $"Duplicate object ID '{id}'.");
         if (kind == NodeKind.Rect)
         {
@@ -183,15 +315,18 @@ internal sealed class StoryboardDecoder
                 _ => throw input.Error(kindValue.Point, "Shape kind must be 'rect' or 'ellipse'.")
             };
         }
-        var clock = inheritedClock ?? ReadClock(input);
-        var order = input.Optional("order") is { } layer ? Integer(input, layer, int.MinValue, int.MaxValue) : 0;
-        var scene = new SceneNode(id, node.Point, kind, clock, order);
         if (kind == NodeKind.Clip)
         {
-            if (clipDuration.HasValue) throw input.Error(node.Point, "Clips cannot be nested.");
-            ReadClip(input, scene);
-            return scene;
+            if (clipDuration.HasValue)
+            {
+                var inFragment = !ReferenceEquals(scope, _objects);
+                throw input.Error(node.Point, inFragment ? "Fragments cannot contain clips." : "Clips cannot be nested.",
+                    inFragment ? "UVSB060" : "UVSB020");
+            }
+            return ReadClip(input, inheritedClock, scope);
         }
+        var clock = inheritedClock ?? ReadClock(input);
+        var scene = new SceneNode(id, node.Point, kind, clock, ReadOrder(input));
         if (kind == NodeKind.Sprite && input.Optional("asset") is { } asset)
             scene.ImageId = Id(input, asset);
         if (kind is NodeKind.Rect or NodeKind.Ellipse)
@@ -213,9 +348,9 @@ internal sealed class StoryboardDecoder
                 case "linear-gradient" when kind is NodeKind.Rect or NodeKind.Ellipse && scene.Gradient is null:
                     scene.Gradient = ReadGradient(field); break;
                 case "clip-rect" when kind == NodeKind.Group && scene.ClipRect is null:
-                    scene.ClipRect = ReadLocalRect(field); break;
-                case "sprite" or "shape" or "group" or "clip" when kind == NodeKind.Group:
-                    children.Add(ReadScene(child, clock, clipDuration, id)); break;
+                    scene.ClipRect = ReadLocalRect(field, clock); break;
+                case "sprite" or "shape" or "group" or "clip" or "fragment" when kind == NodeKind.Group:
+                    children.Add(ReadScene(child, clock, clipDuration, id, scope)); break;
                 default: throw field.Error(child.Point, $"Unknown, repeated or unsupported '{child.Name}' in '{node.Name}'.");
             }
         }
@@ -225,23 +360,46 @@ internal sealed class StoryboardDecoder
             throw input.Error(node.Point, "Sprite requires exactly one of 'asset' and 'sequence'.");
         if (scene.Path is not null && (scene.Tracks[(int)Property.X] is not null || scene.Tracks[(int)Property.Y] is not null))
             throw input.Error(node.Point, "Path cannot be combined with position.x or position.y tracks.");
-        foreach (var track in scene.Tracks)
-            if (track is not null)
-                foreach (var key in track) CheckKeyRange(input, key.At, key.Point, scene.Active, clipDuration);
+        CheckTrackRanges(input, scene.Tracks, scene.Active, clipDuration);
+        if (scene.ClipRect?.Tracks is { } clipTracks)
+            CheckTrackRanges(input, clipTracks, scene.Active, clipDuration);
         if (scene.Path is not null)
             foreach (var key in scene.Path) CheckKeyRange(input, key.At, key.Point, scene.Active, clipDuration);
         scene.Children = Sort(children);
         return scene;
     }
 
-    private void ReadClip(NodeInput input, SceneNode scene)
+    private SceneNode ReadClip(NodeInput input, Clock? inheritedClock, HashSet<string> scope)
     {
+        if (input.Optional("use") is not { } use)
+            return ReadClipBody(input, inheritedClock ?? ReadClock(input), scope, null);
+
+        var id = Id(input, use);
+        try
+        {
+            if (!_fragments.TryGetValue(id, out var declaration))
+                throw input.Error(use.Point, $"Unknown fragment '{id}'.", "UVSB060");
+            var fragment = declaration.Definition;
+            if ((input.Optional("clock") ?? input.Optional("duration")) is { } unexpected)
+                throw input.Error(unexpected.Point, "A referenced clip inherits clock and duration from its fragment.", "UVSB060");
+            if (inheritedClock is { } clock && clock != fragment.Clock)
+                throw input.Error(use.Point, "Fragment clock must match the enclosing group's clock.", "UVSB060");
+            return ReadClipBody(input, fragment.Clock, scope, fragment);
+        }
+        catch (StoryboardError error)
+        {
+            error.AddFragmentContext(id, input.ObjectId);
+            throw;
+        }
+    }
+
+    private SceneNode ReadClipBody(NodeInput input, Clock clock, HashSet<string> scope, StoryboardFragment? fragment)
+    {
+        var scene = new SceneNode(input.ObjectId!, input.Point, NodeKind.Clip, clock, ReadOrder(input)) { Fragment = fragment };
         var atValue = input.Require("at");
-        var at = Time(input, atValue, scene.Clock);
-        var durationValue = input.Require("duration");
-        var duration = Time(input, durationValue, scene.Clock);
-        if (duration.IsZero) throw input.Error(durationValue.Point, "Clip duration must be positive.");
-        var block = input.Block();
+        var at = Time(input, atValue, clock);
+        var duration = fragment?.Duration ?? ReadDuration(input, clock);
+        var block = input.Block(required: fragment is null);
         var period = duration;
         var count = 1;
         var seenRepeat = false;
@@ -250,7 +408,9 @@ internal sealed class StoryboardDecoder
         {
             if (child.Name != "repeat")
             {
-                children.Add(ReadScene(child, scene.Clock, duration, scene.Id));
+                if (fragment is not null)
+                    throw input.Error(child.Point, "A referenced clip only accepts a repeat child.", "UVSB060");
+                children.Add(ReadScene(child, clock, duration, scene.Id, scope));
                 continue;
             }
             var field = new NodeInput(child, scene.Id);
@@ -269,7 +429,18 @@ internal sealed class StoryboardDecoder
             throw input.Error(atValue.Point, "Clip series end exceeds the timeline limit.", "UVSB002");
         scene.Repeat = new(at, duration, count, period);
         scene.Children = Sort(children);
+        return scene;
     }
+
+    private static ExactBarTime ReadDuration(NodeInput input, Clock clock)
+    {
+        var value = input.Require("duration");
+        var duration = Time(input, value, clock);
+        return !duration.IsZero ? duration : throw input.Error(value.Point, "Duration must be positive.");
+    }
+
+    private static int ReadOrder(NodeInput input) => input.Optional("order") is { } layer
+        ? Integer(input, layer, int.MinValue, int.MaxValue) : 0;
 
     private static Active ReadActive(NodeInput input, Clock clock, ExactBarTime? clipDuration)
     {
@@ -317,7 +488,7 @@ internal sealed class StoryboardDecoder
         }
     }
 
-    private static void ReadTrack(NodeInput input, SceneNode scene)
+    private void ReadTrack(NodeInput input, SceneNode scene)
     {
         input.Arity(1);
         var arg = input.Argument(0);
@@ -325,23 +496,31 @@ internal sealed class StoryboardDecoder
         var property = ReadProperty(input, arg, name, scene.Kind);
         if (scene.Tracks[(int)property] is not null)
             throw input.Error(arg.Point, $"Duplicate track '{name}'.", "UVSB041");
+        scene.Tracks[(int)property] = ReadKeys(input, scene.Clock, name,
+            (key, value) => PropertyValue(key, value, property),
+            property is Property.Visible or Property.FlipX or Property.FlipY);
+    }
+
+    private Key[] ReadKeys(NodeInput input, Clock clock, string name,
+        Func<NodeInput, KdlValue, Vector3> readValue, bool discrete = false)
+    {
         var block = input.NonEmptyBlock();
         var keys = new Key[block.Count];
         for (var i = 0; i < keys.Length; i++)
         {
             var key = KeyInput(input, block[i]);
             var timeValue = key.Require("at");
-            var time = Time(key, timeValue, scene.Clock);
+            var time = Time(key, timeValue, clock);
             EnsureIncreasing(key, timeValue, time, i > 0 ? keys[i - 1].At : null, $"Track '{name}' key {i + 1}");
-            var value = PropertyValue(key, key.Require("value"), property);
-            var ease = ReadEase(key, i + 1 == keys.Length, property is Property.Visible or Property.FlipX or Property.FlipY);
+            var value = readValue(key, key.Require("value"));
+            var easing = ReadEase(key, i + 1 == keys.Length, discrete);
             key.Leaf();
-            keys[i] = new(time, value, ease, timeValue.Point);
+            keys[i] = new(time, value, easing, timeValue.Point);
         }
-        scene.Tracks[(int)property] = keys;
+        return keys;
     }
 
-    private static PathKey[] ReadPath(NodeInput input, Clock clock)
+    private PathKey[] ReadPath(NodeInput input, Clock clock)
     {
         input.Arity(0);
         var block = input.NonEmptyBlock();
@@ -396,19 +575,36 @@ internal sealed class StoryboardDecoder
             throw input.Error(point, "Key is outside the enclosing clip.", "UVSB041");
     }
 
-    private static Ease ReadEase(NodeInput input, bool last, bool discrete)
+    private static void CheckTrackRanges(NodeInput input, Key[]?[] tracks, Active? active, ExactBarTime? clipDuration)
     {
-        if (input.Optional("ease") is not { } value) return discrete ? Ease.Step : Ease.Linear;
-        if (last) throw input.Error(value.Point, "A final key has no outgoing easing segment.");
-        var ease = Text(input, value) switch
+        foreach (var track in tracks)
+            if (track is not null)
+                foreach (var key in track) CheckKeyRange(input, key.At, key.Point, active, clipDuration);
+    }
+
+    private StoryboardEasing ReadEase(NodeInput input, bool last, bool discrete)
+    {
+        var ease = input.Optional("ease");
+        var expression = input.Optional("custom-expr");
+        if (last && (ease ?? expression) is { } extra)
+            throw input.Error(extra.Point, "A final key has no outgoing easing segment.", "UVSB042");
+        if (ease is { } value)
         {
-            "step" => Ease.Step, "linear" => Ease.Linear,
-            "sine-in" => Ease.SineIn, "sine-out" => Ease.SineOut, "sine-in-out" => Ease.SineInOut,
-            "quad-in" => Ease.QuadIn, "quad-out" => Ease.QuadOut, "quad-in-out" => Ease.QuadInOut,
-            _ => throw input.Error(value.Point, "Unknown easing name.")
-        };
-        if (discrete && ease != Ease.Step) throw input.Error(value.Point, "Boolean tracks require step easing.");
-        return ease;
+            var name = Text(input, value);
+            if (discrete && name != "step")
+                throw input.Error(value.Point, "Boolean tracks require step easing.", "UVSB042");
+            if (name == "custom")
+            {
+                if (expression is not { Kind: KdlKind.String } formula || string.IsNullOrWhiteSpace(formula.Text))
+                    throw input.Error(expression?.Point ?? value.Point, "Custom easing requires a nonempty quoted custom-expr.", "UVSB042");
+                return _customEasings.Resolve(formula.Text, formula.Point, input.ObjectId);
+            }
+            if (expression is null && StoryboardEasing.TryReadNamed(name, out var named)) return new(named);
+            if (expression is null) throw input.Error(value.Point, "Unknown easing name.", "UVSB042");
+        }
+        if (expression is { } unexpected)
+            throw input.Error(unexpected.Point, "custom-expr is only valid with ease=\"custom\".", "UVSB042");
+        return new(discrete ? Ease.Step : Ease.Linear);
     }
 
     private static Sequence ReadSequence(NodeInput input)
@@ -467,13 +663,31 @@ internal sealed class StoryboardDecoder
         return new(from, to, stops);
     }
 
-    private static LocalRect ReadLocalRect(NodeInput input)
+    private ClipRect ReadLocalRect(NodeInput input, Clock clock)
     {
         input.Arity(0);
         var rect = new LocalRect(Measure(input, input.Require("x")), Measure(input, input.Require("y")),
-            PositiveMeasure(input, "width"), PositiveMeasure(input, "height"));
-        input.Leaf();
-        return rect;
+            Number(input, input.Require("width"), 0, MaxMeasure), Number(input, input.Require("height"), 0, MaxMeasure));
+        Key[]?[]? tracks = null;
+        foreach (var child in input.Block(required: false))
+        {
+            var track = new NodeInput(child, input.ObjectId);
+            if (child.Name != "track") throw track.Error(child.Point, "clip-rect children must be tracks.");
+            track.Arity(1);
+            var arg = track.Argument(0);
+            var name = Text(track, arg);
+            var property = name switch
+            {
+                "x" => ClipProperty.X, "y" => ClipProperty.Y,
+                "width" => ClipProperty.Width, "height" => ClipProperty.Height,
+                _ => throw track.Error(arg.Point, $"Unknown clip-rect property '{name}'.")
+            };
+            tracks ??= new Key[4][];
+            if (tracks[(int)property] is not null) throw track.Error(arg.Point, $"Duplicate clip-rect track '{name}'.", "UVSB041");
+            tracks[(int)property] = ReadKeys(track, clock, name, (key, value) =>
+                new(Number(key, value, property is ClipProperty.X or ClipProperty.Y ? -MaxMeasure : 0, MaxMeasure), 0, 0));
+        }
+        return new(rect, tracks);
     }
 
     private static Property ReadProperty(NodeInput input, KdlValue arg, string name, NodeKind kind) => name switch
@@ -584,11 +798,13 @@ internal sealed class StoryboardDecoder
     private static string Id(NodeInput input, KdlValue value)
     {
         var id = Text(input, value);
-        if (id.Length is < 1 or > 128 || id != id.Trim() ||
-            id.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator))
+        if (!IsValidId(id))
             throw input.Error(value.Point, "ID must be nonempty, bounded and free of control characters or surrounding whitespace.");
         return id;
     }
+
+    internal static bool IsValidId(string id) => id is { Length: >= 1 and <= 128 } && id == id.Trim() &&
+        !id.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     private static string Text(NodeInput input, KdlValue value) => value.Kind == KdlKind.String ? value.Text
         : throw input.Error(value.Point, "Expected a double-quoted string.");

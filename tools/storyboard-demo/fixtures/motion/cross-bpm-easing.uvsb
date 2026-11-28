@@ -1,0 +1,31 @@
+storyboard 0
+backdrop mode="replace" color="#10131A"
+
+// Faint target remains fixed so the overshoot is visible.
+shape "target" kind="ellipse" width=88 height=62 clock="bar" {
+    active from="3+3/4" until="5+1/4"
+    base "position.x" 610
+    base "position.y" 440
+    base "tint" "#274653"
+}
+
+shape "comet" kind="rect" width=74 height=36 clock="bar" order=1 {
+    active from="3+3/4" until="5+1/4"
+    path {
+        // At the tempo switch t=0.5, p=1.25: extend the end tangent to (655,410).
+        key at="3+3/4" x=410 y=440 c1-x=450 c1-y=400 c2-x=550 c2-y=480 ease="custom" custom-expr="t + 3*t*(1-t)"
+        key at="4+3/4" x=610 y=440
+    }
+    track "rotation" {
+        key at="3+3/4" value=0 ease="back-out"
+        key at="4+3/4" value=75
+    }
+    track "opacity" {
+        key at="3+3/4" value=0.4 ease="custom" custom-expr="t + 3*t*(1-t)"
+        key at="4+3/4" value=1
+    }
+    track "tint" {
+        key at="3+3/4" value="#FF8040" ease="custom" custom-expr="t + 3*t*(1-t)"
+        key at="4+3/4" value="#46EBFF"
+    }
+}

@@ -10,6 +10,11 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../shared/DynamiteUniverse.Shared.csproj" />
+    <ProjectReference Include="../storyboard-sdk/StoryboardSdk.csproj" />
+    <None Include="../storyboard-demo/fixtures/**/*.uvsb"
+          Link="Fixtures/StoryboardStudies/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
     <!-- The result clock is deliberately Godot-free: verify opaque loading/skip semantics. -->
     <Compile Include="../../presentation/ui/UiMotionMode.cs" Link="Ui/UiMotionMode.cs" />
     <Compile Include="../../client/scripts/ui/results/ResultRevealTimeline.cs" Link="Ui/ResultRevealTimeline.cs" />

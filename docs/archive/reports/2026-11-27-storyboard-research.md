@@ -1,6 +1,8 @@
 # osu! Storyboard 调研：格式、播放器和作者工具
 
-调研日期：2026-11-27。本文以 osu! Wiki、osu!lazer 公开源码、工具作者的文档和发布件为主。这里的“有此功能”指规范或静态实现有证据，未安装或运行这些工具，也没有做兼容性和性能实测。Dynamite UV 的取舍见[独立编辑器方案](storyboard-editor-plan.md)。
+> 归档：历史记录，保留当时的范围、条件及结论；不作为当前待办、验收或实施授权。
+
+调研日期：2026-11-27。本文以 osu! Wiki、osu!lazer 公开源码、工具作者的文档和发布件为主。这里的“有此功能”指规范或静态实现有证据，未安装或运行这些工具，也没有做兼容性和性能实测。Dynamite UV 的取舍见[独立编辑器方案](../../storyboard-editor-plan.md)。
 
 ## 1. osu! Storyboard 在文件里是什么
 
@@ -33,7 +35,7 @@ Sprite,Background,Centre,"lamp.png",320,240
 
 ### 游玩中为何看起来像乘了 Alpha（lazer）
 
-官方 [UserDimContainer](https://github.com/ppy/osu/blob/master/osu.Game/Graphics/Containers/UserDimContainer.cs#L93-L106) 将 `1 - DimLevel` 作为灰色调制色，压低背景／Storyboard 的 RGB；另用 Alpha 从 0 到 1 渐变来显示或隐藏容器。默认 [DimLevel 为 0.70，LightenDuringBreaks 开启](https://github.com/ppy/osu/blob/master/osu.Game/Configuration/OsuConfigManager.cs#L128-L151)，所以平时灰度系数目标是 0.30，休息时 dim 减 0.30、灰度系数目标是 0.60。切换以 800 ms `OutQuint` 过渡。这是调制色的数值，不是屏幕实测亮度比例。休息由 [BreakTracker](https://github.com/ppy/osu/blob/master/osu.Game/Screens/Play/BreakTracker.cs#L30-L67) 判定，有效休息段、游玩开始前和计分结束后可进入该状态；没有逐帧数屏幕上的 Note。普通 Storyboard 在玩法下方；[真正的 Overlay](https://github.com/ppy/osu/blob/master/osu.Game/Screens/Play/Player.cs#L440-L489) 在玩法上方、HUD 下方，[全暗时也保留](https://github.com/ppy/osu/blob/master/osu.Game/Screens/Play/DimmableStoryboard.cs#L29-L42)。这些结论来自 lazer 公开实现，未验证闭源 stable 的内部混合算法。UV 借鉴了玩家控制的 RGB 调光：见[演出亮度](storyboard-runtime.md#如何试用)。本轮不随 Note 或休息段自动切换，亮度独立于脚本的 Alpha、开关及游戏判定。
+官方 [UserDimContainer](https://github.com/ppy/osu/blob/master/osu.Game/Graphics/Containers/UserDimContainer.cs#L93-L106) 将 `1 - DimLevel` 作为灰色调制色，压低背景／Storyboard 的 RGB；另用 Alpha 从 0 到 1 渐变来显示或隐藏容器。默认 [DimLevel 为 0.70，LightenDuringBreaks 开启](https://github.com/ppy/osu/blob/master/osu.Game/Configuration/OsuConfigManager.cs#L128-L151)，所以平时灰度系数目标是 0.30，休息时 dim 减 0.30、灰度系数目标是 0.60。切换以 800 ms `OutQuint` 过渡。这是调制色的数值，不是屏幕实测亮度比例。休息由 [BreakTracker](https://github.com/ppy/osu/blob/master/osu.Game/Screens/Play/BreakTracker.cs#L30-L67) 判定，有效休息段、游玩开始前和计分结束后可进入该状态；没有逐帧数屏幕上的 Note。普通 Storyboard 在玩法下方；[真正的 Overlay](https://github.com/ppy/osu/blob/master/osu.Game/Screens/Play/Player.cs#L440-L489) 在玩法上方、HUD 下方，[全暗时也保留](https://github.com/ppy/osu/blob/master/osu.Game/Screens/Play/DimmableStoryboard.cs#L29-L42)。这些结论来自 lazer 公开实现，未验证闭源 stable 的内部混合算法。UV 借鉴了玩家控制的 RGB 调光：见[演出亮度](../../storyboard-runtime.md#如何试用)。本轮不随 Note 或休息段自动切换，亮度独立于脚本的 Alpha、开关及游戏判定。
 
 ### 原生 Design 选项卡能做到多少
 
@@ -158,7 +160,7 @@ Sprite,Foreground,Centre,"sb/ring.png",320,240
 
 ## 6. UV 逐项取舍
 
-这张表对照整体方向，含作者工具阶段的能力，不是首轮指令清单。首轮已把 `clip` 和有限 `repeat` 纳入播放样片；可重用模板、乒乓和编辑功能仍分别评估。当前首轮范围和边界见[脚本与画面规格](storyboard-script-spec.md)。
+这张表对照整体方向，含作者工具阶段的能力，不是首轮指令清单。首轮已把 `clip` 和有限 `repeat` 纳入播放样片；可重用模板、乒乓和编辑功能仍分别评估。当前首轮范围和边界见[脚本与画面规格](../../storyboard-script-spec.md)。
 
 | osu! 能力或创作习惯 | UV 怎么做 | 建议优先级 |
 | --- | --- | --- |

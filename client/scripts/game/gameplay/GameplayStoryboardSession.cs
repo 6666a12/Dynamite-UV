@@ -6,9 +6,9 @@ using Godot;
 namespace DynamiteUniverse.Game;
 
 /// <summary>Per-song ownership of a visual-only performance, its streaming work and its fallback.</summary>
-internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedPerformance performance,
-    StoryboardTextureStore textures, double audioLength, int tierMiB, StoryboardVideoPilot? video,
-    Action restoreStockBackdrop, string identity)
+internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedStoryboard performance,
+    StoryboardTextureStore textures, double audioLength, int tierMiB, StoryboardVideoPlayback? video,
+    StoryboardVideoPilot? pilot, Action restoreStockBackdrop, string identity)
 {
     private bool _insidePlayback, _disposed, _gradientUnavailable;
     private readonly long _mountedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -20,9 +20,12 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
     public int ActiveItems => _disposed || !canvas.Visible ? 0 : canvas.ActiveDrawItems;
     public int DrawRuns => _disposed || !canvas.Visible ? 0 : canvas.DrawRuns;
     public int SpriteBatches => _disposed || !canvas.Visible ? 0 : canvas.SpriteBatches;
-    public long VideoFrameUpdates => video?.FrameUpdates ?? 0;
-    public bool VideoPresenting => !_disposed && video?.IsPresenting == true;
-    public bool VideoCovers(double from, double until) => video?.Covers(from, until) == true;
+    public long VideoFrameUpdates => video?.FrameUpdates ?? pilot?.FrameUpdates ?? 0;
+    public bool VideoPresenting => !_disposed && (video?.IsPresenting ?? pilot?.IsPresenting) == true;
+    public bool VideoCovers(double from, double until) => (video?.Covers(from, until) ?? pilot?.Covers(from, until)) == true;
+    internal bool HasDeclaredVideo => video is not null;
+    internal int VideoFrameIndex => video?.ShownFrame ?? -1;
+    internal Texture2D? VideoTexture => video?.View.Texture;
 
     public static GameplayStoryboardSession? Mount(ChartPack? pack, LoadedChart chart, GameplayStageRenderer stage,
         float stageOffsetY, double audioLength, GameSettings settings, bool verificationSkip, bool batchSprites,
@@ -48,19 +51,24 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
             Color? replacement = backdrop.Mode == StoryboardBackdropMode.Replace
                 ? new Color(backdrop.Color.R / 255f, backdrop.Color.G / 255f, backdrop.Color.B / 255f, 1f) : null;
             var brightness = Math.Clamp(verificationBrightness ?? settings.StoryboardBrightnessPercent, 0, 100) * 0.01f;
-            var video = TryMountLocalVideo(pack, verificationVideo);
+            var identity = $"{chart.PackId}/{chart.ChartId}";
+            var video = StoryboardVideoPlayback.Create(loaded, tierMiB, identity);
+            // Old environment-selected Theora runs remain available only for historical comparisons.
+            var pilot = loaded.Document.VideoClips.Count == 0 ? TryMountLocalVideo(pack, verificationVideo) : null;
             Node2D node = canvas;
-            if (video is not null)
+            if (video is not null || pilot is not null)
             {
                 node = new Node2D { Name = "StoryboardPerformance" };
-                node.AddChild(video);
+                node.AddChild((Node?)video?.View ?? pilot!);
                 node.AddChild(canvas);
             }
             var restoreBackdrop = stage.AttachStoryboard(node, stageOffsetY, replacement, brightness);
             GD.Print(string.Create(CultureInfo.InvariantCulture,
                 $"STORYBOARD_LOAD chart={chart.ChartId} bytes={loaded.SourceBytes} read_ms={loaded.ReadMs:F3} parse_ms={loaded.ParseMs:F3} preflight_ms={loaded.AssetPreflightMs:F3} compile_ms={loaded.CompileMs:F3} backdrop={backdrop.Mode} declarations={loaded.Document.Assets.Count} tier_mib={tierMiB}"));
             ReportSet(loaded.TexturePlan);
-            return new(canvas, loaded, textures, audioLength, tierMiB, video, restoreBackdrop, $"{chart.PackId}/{chart.ChartId}");
+            var session = new GameplayStoryboardSession(canvas, loaded, textures, audioLength, tierMiB, video, pilot, restoreBackdrop, identity);
+            video?.BeginPreflight(loaded, audioLength);
+            return session;
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or
             ArgumentException or System.Text.Json.JsonException or OverflowException)
@@ -72,25 +80,8 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
 
     private static void ReportSet(StoryboardTexturePlan plan)
     {
-        var edges = new List<(double Time, int Count, long Bytes)>();
-        foreach (var request in plan.Requests)
-            foreach (var interval in request.Intervals)
-            {
-                edges.Add((interval.From, 1, request.Key.TextureBytes));
-                edges.Add((interval.Until, -1, -request.Key.TextureBytes));
-            }
-        edges.Sort(static (a, b) => { var time = a.Time.CompareTo(b.Time); return time != 0 ? time : a.Count.CompareTo(b.Count); });
-        long bytes = 0, peakBytes = 0;
-        int count = 0, peakCount = 0;
-        double bytesTime = 0, slotsTime = 0;
-        foreach (var edge in edges)
-        {
-            count += edge.Count;
-            bytes += edge.Bytes;
-            if (count > peakCount) { peakCount = count; slotsTime = edge.Time; }
-            if (bytes > peakBytes) { peakBytes = bytes; bytesTime = edge.Time; }
-        }
-        GD.Print(FormattableString.Invariant($"STORYBOARD_WORKING_SET peak_slots={peakCount} slots_at_s={slotsTime:F3} peak_bytes={peakBytes} bytes_at_s={bytesTime:F3}"));
+        var peak = plan.Measure(); // Preserve the runtime log's image-only counters.
+        GD.Print(FormattableString.Invariant($"STORYBOARD_WORKING_SET peak_slots={peak.PeakSlots} slots_at_s={peak.PeakSlotsAtSeconds:F3} peak_bytes={peak.PeakBytes} bytes_at_s={peak.PeakBytesAtSeconds:F3}"));
     }
 
     private static StoryboardVideoPilot? TryMountLocalVideo(ChartPack pack, string? file)
@@ -120,21 +111,29 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
         }
     }
 
-    public void SetPaused(bool paused) => video?.SetPaused(paused);
-    public void Report(double from, double until, long videoUpdates, bool active)
+    public void SetPaused(bool paused)
+    {
+        video?.SetPaused(paused);
+        pilot?.SetPaused(paused);
+    }
+    public void Report(double from, double until, long videoUpdates, bool active, int videoUnavailable)
     {
         textures.Report("bench");
         ReportReadiness("bench");
-        video?.ReportTelemetry("bench", videoUpdates, active && VideoCovers(from, until));
+        pilot?.ReportTelemetry("bench", videoUpdates, active && VideoCovers(from, until));
+        if (video is not null && VideoCovers(from, until))
+            GD.Print($"STORYBOARD_VIDEO_FRAMES mode=declared updates={videoUpdates} unavailable_ticks={videoUnavailable} endpoints={active}");
     }
 
     public bool Prime(double mediaSeconds)
     {
         if (_disposed || mediaSeconds >= audioLength) return true;
         var gradientsReady = PrepareGradients();
-        textures.Tick(mediaSeconds, warming: true);
+        textures.Tick(mediaSeconds, warming: true, video: video?.Reservation ?? default);
         if (CheckFailure()) return true;
-        return gradientsReady && textures.CurrentReady;
+        var imagesReady = gradientsReady && textures.CurrentReady;
+        video?.Tick(mediaSeconds, imagesReady, textures);
+        return imagesReady;
     }
 
     public void TransportJump()
@@ -144,9 +143,14 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
         _seekAt = System.Diagnostics.Stopwatch.GetTimestamp();
         canvas.InvalidateTextureCommands();
         video?.TransportJump();
+        pilot?.TransportJump();
     }
 
-    public void MemoryPressure() => textures.MemoryPressure();
+    public void MemoryPressure()
+    {
+        video?.MemoryPressure();
+        textures.MemoryPressure();
+    }
 
     public void Sample(double mediaSeconds, bool naturallyEnded)
     {
@@ -157,14 +161,17 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
             _insidePlayback = false;
             canvas.Hide();
             video?.LeavePlaybackRange();
+            pilot?.LeavePlaybackRange();
             return;
         }
         _insidePlayback = true;
         var gradientsReady = PrepareGradients();
-        textures.Tick(mediaSeconds);
+        textures.Tick(mediaSeconds, video: video?.Reservation ?? default);
         if (CheckFailure()) return;
-        video?.Sync(mediaSeconds);
-        if (gradientsReady && textures.CurrentReady)
+        pilot?.Sync(mediaSeconds);
+        var imagesReady = gradientsReady && textures.CurrentReady;
+        video?.Tick(mediaSeconds, imagesReady, textures);
+        if (imagesReady)
         {
             canvas.Show();
             canvas.Sample(mediaSeconds);
@@ -185,7 +192,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
         if (_gradientPage is not null || performance.Sampler.Gradients.Count == 0) return true;
         if (_gradientUnavailable) return false;
         var rows = performance.Sampler.Gradients.Count;
-        var bytes = (long)StoryboardLimits.GradientRampWidth * rows * 4;
+        var bytes = StoryboardTexturePlan.GradientBytes(rows);
         var scratch = 3 * bytes;
         if (rows > StoryboardLimits.MaxTextureDimension || bytes + scratch > tierMiB * StoryboardTextureStore.MiB)
         {
@@ -227,7 +234,8 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedP
     {
         if (_disposed) return;
         _disposed = true;
-        video?.Stop();
+        video?.Dispose();
+        pilot?.Stop();
         if (GodotObject.IsInstanceValid(canvas)) canvas.Finish();
         ReportReadiness("stop");
         textures.Dispose();

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using DynamiteUniverse.Shared.Storyboard;
 using Godot;
 
 namespace DynamiteUniverse.Game;

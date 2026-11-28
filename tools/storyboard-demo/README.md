@@ -57,9 +57,53 @@ To compare direct rendering and instancing on Windows Forward Mobile, build the 
 python -B tools/storyboard-demo/verify_windows.py bench --compare-batch --rounds 3 --pack .tmp/storyboard-demo/prism-relay --output .tmp/storyboard-batch-ab
 ```
 
-The runner fixes brightness to 100%, verifies the active sprite counts and actual instanced batches, and records separate logs. See [measured results and limitations](../../docs/storyboard-runtime.md#优化后的-ab).
+The runner fixes brightness to 100%, verifies the active sprite counts and actual instanced batches, and records separate logs. See [measured results and limitations](../../docs/archive/reports/2026-11-27-storyboard-prism-relay.md#优化后的-ab).
 
-For a private original-asset workload rather than synthetic Prism Relay sprites, see the [Twin Bloom profile and reproducible settings](../../docs/storyboard-twin-bloom-profile.md) and the two offline conversion guides: [4K chart](mania_local_chart.md) and [storyboard excerpts](twin_bloom_local_osb.md). The third-party inputs and all generated media must stay in ignored local storage.
+For a private original-asset workload rather than synthetic Prism Relay sprites, see the [Twin Bloom profile and reproducible settings](../../docs/archive/reports/2026-11-storyboard-twin-bloom.md) and the two offline conversion guides: [4K chart](mania_local_chart.md) and [storyboard excerpts](twin_bloom_local_osb.md). The third-party inputs and all generated media must stay in ignored local storage.
+
+## Motion fixture: easing and animated window
+
+[The motion generator](<generate_motion_fixture.py>) writes **Prism Relay: Motion Study** (`fixture.storyboard-motion`), a separate local v2.0 pack. It reuses the original Prism Relay audio and chart timing/notes, copies the two small authored `.uvsb` files below, and draws one static 520×360 PNG. It does not modify or regenerate the six Prism Relay baselines. Use the same Python/Pillow environment as above and keep the pack in local/Internal storage.
+
+```powershell
+python -B tools/storyboard-demo/generate_motion_fixture.py
+$env:DUV_VERIFY_PACK = (Resolve-Path .tmp/storyboard-demo/motion-fixture).Path
+$env:DUV_VERIFY_MODE = 'v2'
+$env:DUV_VERIFY_CHART_ID = 'cross-bpm-easing' # or 'animated-window'
+```
+
+The default output is `.tmp/storyboard-demo/motion-fixture/`; pass `--output` to use a different new or empty pack root. In an Editor/Internal client with the new UVSB support, use the local chart library or the existing verification selector shown above. Enable Storyboard and full UI motion; for launch instructions see the [Godot run convention](<../../docs/verification.md#运行截图和录屏>).
+
+| Exact chart ID | Raw media time | Expected result |
+| --- | --- | --- |
+| [`cross-bpm-easing`](<fixtures/motion/cross-bpm-easing.uvsb>) | **8.100 → 9.100 → 9.850 s** | The orange token moves toward a fixed target. At the 120→160 BPM switch (BarTime `4+1/4`), the bar segment is halfway through, even though media time is 4/7 through. The custom formula yields `p=1.25`, sending the token to `(655,410)` along the Bézier end tangent. It rotates past 75° (≈81.58°); opacity and tint channels are clamped. At 9.850 s it settles at `(610,440)` and 75°, holding until 10.600 s. |
+| [`animated-window`](<fixtures/motion/animated-window.uvsb>) | **3.000–4.000 / 4.000–5.500 / 5.500–7.200 s** | The dim outer frame is visible even with the inner window closed. The window opens from zero width, then slides across and down the stationary grid. The outer clip is tilted 24° and the inner clip −39° relative to it; both cut the image, with different edge angles. |
+| [`animated-window`](<fixtures/motion/animated-window.uvsb>) | **8.000–9.000 / 10.000 / 12.000 s** | Zero height suppresses the grid despite nonzero width. The window bounces open again to full height at 10.000 s, then closes on width at 12.000 s. The dim frame remains until 12.500 s. |
+
+These are target observations, not a report of in-game verification.
+
+## Fragment fixture: reference vs manual expansion
+
+[The fragment generator](<generate_fragment_fixture.py>) writes **Prism Relay: Fragment Study** (`fixture.storyboard-fragment`), a separate local v2.0 pack. The lamps use original UVSB shapes, not external artwork. Both charts share the original Prism Relay synthesized audio, notes and BPM map. The generator does not regenerate or overwrite the Prism Relay or Motion Study packs. Use the Python/Pillow environment above and keep the pack in local/Internal storage.
+
+```powershell
+python -B tools/storyboard-demo/generate_fragment_fixture.py
+$env:DUV_VERIFY_PACK = (Resolve-Path .tmp/storyboard-demo/fragment-fixture).Path
+$env:DUV_VERIFY_MODE = 'v2'
+$env:DUV_VERIFY_CHART_ID = 'fragment-refs' # or 'fragment-expanded'
+```
+
+Pass `--output` to use a different new or empty pack root. Select [`fragment-refs`](<fixtures/fragments/fragment-refs.uvsb>) to try a forward reference with four repeats and a single no-block placement nested under a translated group. Select [`fragment-expanded`](<fixtures/fragments/fragment-expanded.uvsb>) for the same visuals written as ordinary groups and shapes with absolute bar times. Enable Storyboard and full UI motion in Editor/Internal. The [UVSB specification](<../../docs/storyboard-script-spec.md#fragment-与-clip-use定义一次在不同位置重用>) explains the syntax.
+
+| Raw media time | Expected in both variants |
+| --- | --- |
+| Before **8.850 s** | No lamps; the replacement backdrop is already active. The spare magenta panel is never drawn at any time. |
+| **8.850 → 9.100 s** | The first left lamp starts. At the 120→160 BPM switch (`4+1/4`), the amber flare is halfway across its local path and opacity is 0.9, although 4/7 of that window's media time has passed. |
+| **9.2875 / 9.6625 / 10.0375 s** | Left pulses 2–4 restart at their shared boundary without double drawing. A frame sampled exactly on each boundary shows the new pulse's local-time-zero state. |
+| **9.75625–10.13125 s** (end excluded) | The right lamp runs once, independently of the left. At **9.85 s**, the left is at its midpoint while the later right lamp is still approaching its midpoint. |
+| From **10.4125 s** | Neither lamp draws. Seeking back to the same media time in either chart should reproduce the same frame. |
+
+These are comparison targets, not an in-game verification report.
 
 ## Streaming regression fixture
 
@@ -73,3 +117,17 @@ $env:DUV_STORYBOARD_MEMORY_MIB = '128' # repeat with '256'
 ```
 
 The five charts cover 128-slot reuse and retirement, 129-slot fallback/recovery, aliases and separate crops, 1024 declarations with a small active set, and eight simultaneous 16 MiB textures. Run with `--headless` for scheduler behavior; use Forward Mobile/Vulkan to verify backend retirement. Follow the [Godot run convention](<../../docs/verification.md#运行截图和录屏>) before launching. These checks do not certify real-time presentation or production video.
+
+## Windows MP4 video fixture
+
+[Video Frame Study](<generate_video_fixture.py>) generates six local test charts: H.264, HEVC, and AV1 at 720p30 and 1080p60. Each uses the same original chart/audio, a PNG in front of the video, and two disjoint media-clock trims. No third-party media is used or stored in Git. Use a local FFmpeg build with `libx264`, `libx265`, and `libaom-av1` to generate the fixtures, and H.264, HEVC, and `libdav1d` decoders for playback.
+
+```powershell
+$ffmpeg = 'C:\Tools\ffmpeg\bin\ffmpeg.exe'
+python -B tools/storyboard-demo/generate_video_fixture.py --ffmpeg $ffmpeg --output .tmp/storyboard-demo/video-fixture
+# Close remaining Godot Mono processes before the isolated Windows graphics run.
+dotnet build client/DynamiteUniverse.csproj -c Debug
+python -B tools/storyboard-demo/verify_video_windows.py --ffmpeg $ffmpeg --pack .tmp/storyboard-demo/video-fixture --output .tmp/storyboard-evidence/video-fixture-run
+```
+
+The [Windows verifier](<verify_video_windows.py>) compares source-frame indices and GPU texture hashes across stepping, a backward seek and a second trim. It also runs a real-time gameplay window; texture-update and unavailable-tick counts are **not** measured display refresh. `--headless` omits GPU readback and real-time gameplay. This is not the DynaMaker recording export path.

@@ -1,12 +1,15 @@
 # Storyboard A1–A3：游玩舞台原型与验证
 
-状态：开发原型。脚本语义见[首轮脚本规格](storyboard-script-spec.md)；独立工作台与 C#／C++ SDK 仍是[下一阶段](storyboard-editor-plan.md)。本轮没有改 v2／v2.1 谱面或 Gameplay Digest，也未开启商店、录制出包或公开发行的 Storyboard 合同。
+状态：开发原型。现已接入内置／自定义缓动、矩形裁切动画和片段复用，见[脚本规格](storyboard-script-spec.md)。[C# SDK 首版](<storyboard-sdk-v1.md>)已实现离线生成；C++ 作者入口和独立工作台排在后面，见[开发顺序](<storyboard-editor-plan.md#5-开发顺序与验收门槛>)。本轮没有改 v2／v2.1 谱面或 Gameplay Digest，也未开启商店、录制出包或公开发行的 Storyboard 合同。
 
 ## 如何试用
 
-- **Editor/Internal → 设置 → 画面与动效 → Storyboard**，默认开启；Public 无这组设置。关闭、或界面动效设为减弱／关闭时，在读取索引前返回，保留原游戏背景。打击特效设置独立。**演出内存预算**有 128／256 MiB 两档（分别为移动／桌面默认），下局生效；每档最多 128 槽，见[流式驻留](<storyboard-residency-plan.md>)。
+- **Editor/Internal → 设置 → 画面与动效 → Storyboard**，默认开启；Public 无这组设置。关闭、或界面动效设为减弱／关闭时，在读取索引前返回，保留原游戏背景。打击特效设置独立。**演出内存预算**有 128／256 MiB 两档（分别为移动／桌面默认），下局生效；每档最多 128 槽，见[流式驻留](#流式驻留)。
 - **演出亮度**可在同页调到 0–100%，默认 100%（保持作者亮度）。它只调制 Storyboard 与替换底色的 RGB；原有背景（`keep`）、脚本的 Alpha、判定线、音符及 HUD 不变。0% 只是画成黑色，仍会加载和更新；降低设备负担应关闭 Storyboard。不会按 Note 或休息段自动切换亮度。
 - 目前只发现 Editor/Internal 中用户本地的严格 v2 目录谱包，跳过商店安装包和 `res://` 资源。显式绑定放在包内 `storyboard/index.json`，结构为 `{"version":0,"charts":{"精确差分ID":"对应脚本.uvsb"}}`；脚本路径相对 `storyboard/`。脚本根素材路径相对脚本所在目录，首轮为 PNG。用[原创 Prism Relay 生成器](../tools/storyboard-demo/README.md)可重建样片，不需改现有谱。
+- 手写或生成脚本后，先用[只读 UVSB 检查器](<../tools/storyboard-tool/README.md>)做 `check`（单文件）或 `check-pack`（按绑定差分检查 PNG／MP4 元数据与时间线）。通过不等于完整媒体解码或实机验收。
+- [Motion Study 样片](../tools/storyboard-demo/README.md#motion-fixture-easing-and-animated-window)另生成一个本地谱包，分别观察跨 BPM 的自定义缓动超调、双层旋转裁切下的开窗与闭合；不改 Prism Relay 原样片或性能基线。
+- [Fragment Study 样片](../tools/storyboard-demo/README.md#fragment-fixture-reference-vs-manual-expansion)提供单独的本地谱包。两种差分共用录音和谱面，使用 `fragment`／`clip use` 的版本应与手动展开版同画面；可在变速前后、连续重复边界和两处灯光重合时对照。
 - `backdrop mode="keep"` 是默认，演出叠在离子余辉上；`backdrop mode="replace" color="#10131A"` 的不透明底色在索引、脚本、素材头及编译通过后挂载，覆盖整个 1920×1080。预取来不及时保留静态底、不画部分演出；后台发现坏 PNG 则取消演出并恢复原背景。没有 RenderingDevice 的兼容渲染使用原背景。
 
 ## 实现边界
@@ -14,16 +17,60 @@
 | 层 | 入口与职责 |
 | --- | --- |
 | 数据 | [StoryboardDocument](../shared/Storyboard/StoryboardDocument.cs) 读取并严格校验 KDL；[StoryboardCompiler](../shared/Storyboard/StoryboardCompiler.cs) 解析图集尺寸和时间窗；[StoryboardSampler](../shared/Storyboard/StoryboardSampler.cs) 按未校准的媒体秒求任意时刻的绘制状态，无需运行脚本代码。 |
-| 资源和局生命周期 | [GameplayStoryboardLoader](<../client/scripts/game/gameplay/GameplayStoryboardLoader.cs>) 校验本地绑定与 PNG 头；[纹理调度器](<../client/scripts/game/gameplay/StoryboardTextureStore.cs>)负责窗口、后台解码、主线程提交和退役；[GameplayStoryboardSession](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>)管理首屏预热、跳转、降级和离场；[SongClock](<../client/scripts/audio/SongClock.cs>)一次读出媒体与判定时刻。 |
+| 资源和局生命周期 | [GameplayStoryboardLoader](<../client/scripts/game/gameplay/GameplayStoryboardLoader.cs>) 判定游戏渠道和本地来源，将绑定与 PNG 头交给[共享预检](<../shared/Storyboard/StoryboardAttachment.cs>)；[纹理调度器](<../client/scripts/game/gameplay/StoryboardTextureStore.cs>)负责窗口、后台解码、主线程提交和退役；[GameplayStoryboardSession](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>)管理首屏预热、跳转、降级和离场；[SongClock](<../client/scripts/audio/SongClock.cs>)一次读出媒体与判定时刻。 |
 | 绘制 | [GameplayStageRenderer](../presentation/game/GameplayStageRenderer.cs) 背景、演出、玩法装饰／Note 分开；[StoryboardCanvas](../presentation/game/storyboard/StoryboardCanvas.cs) 保序合并相邻绘制状态，[StoryboardGeometry](../presentation/game/storyboard/StoryboardGeometry.cs) 将裁切框变换到舞台坐标后裁多边形，不以轴对齐边界凑近似。脚本不能越过判定线、Note、提示或 HUD。 |
 
 首轮包括组／`clip`／`repeat`、媒体／拍时钟、基础属性轨、加色、图集与序列、矩形／椭圆、线性渐变、祖先矩形裁切以及直线／三次贝塞尔路径。逐场景淘汰不在 1920×1080 内的绘制项。渐变颜色轨和色标先按线性 RGB 求值；首轮交给现有 Godot SDR canvas 混合，不能据此宣称跨渲染器的逐像素线性光合成已冻结。椭圆及渐变分别使用多段几何和纹理查表，边缘不是理想解析曲线。游戏暂停冻结位置；自然结束/失败停止绘制，不延长结算。
 
-## Windows 样片与性能
+片段定义不进入可见场景。只有 `clip use` 放置后，才按各次起点组成运行时窗口，并按放置与重复计入额度。各实例的身份由放置 ID、重复索引和局部对象 ID 组成；同一时刻可见多个放置，也不会共用播放进度。未放置的定义仍校验，但不会产生绘制项或纹理驻留窗口，也不要求提供该未放置片段的拍时钟。素材声明的包路径及 PNG 头仍按原规则预检；片段复用不改变驻留策略或绕过预算。
 
-下方 2026-11-27 表格与像素对照是流式接入**前**的历史证据；流式回归见[验证记录](<verification.md#2026-11-28--storyboard-审查修复与流式驻留>)。样片为原创合成音乐与原创图形。同一首 20.4 秒音乐、同一谱面，分别用 `title-only`、`demo-keep` 和 `demo-replace` 看标题入场、背景差异、带节拍的加色脉冲、路径、图集换帧和倾斜裁切；用 100／500／1500 个同时活动的 18×18 同纹理旋转 Sprite 看扩展成本。截图与录屏走真实 Gameplay 场景，Auto 不写成绩；固定 60 FPS 的视频仅用于看画面，不作为真实帧率数据。
+## 流式驻留
 
-### 复跑
+### 上限与账本
+
+Editor/Internal 的本地 v2 谱包已接入图片流式驻留。每脚本最多 **1,024 个 PNG 声明**，每图最多 **4096×4096、16 MiB 文件字节**；声明总量不要求能同时驻留。两档的**在途、就绪和待退役纹理合计**都最多 128 槽，渐变页也占一槽。未改变 Public／商店／录制发布边界。Windows 本地 MP4 的排队、上传和纹理也计入同一封套；旧静音 Theora 验证 pilot 单独受限。
+
+| 档位 | 物理纹理槽位 | Storyboard 内存口径 |
+| --- | ---: | --- |
+| 低（移动平台默认） | 128 | **128 MiB 逻辑封套**，解码、上传和待退役按实际任务预留；不能把整档用作就绪贴图预算。 |
+| 标准（桌面默认） | 128 | **256 MiB 逻辑封套**，同一预留规则。两档可在“画面与动效”切换，下局生效。 |
+
+512 MiB、1 GiB 和 256 槽只保留为[离线压力对照](<archive/reports/2026-11-storyboard-twin-bloom.md#twin-bloom-全曲审计>)，不属于拟提供给玩家的档位。
+
+[预算账本](<../client/scripts/game/gameplay/StoryboardResidencyLedger.cs>)跨局追踪**就绪纹理、在途预留、上传暂存与仍待退役的纹理**。图片按无 mip 的 RGBA8、每行向上对齐 256 B 估算；同路径及同裁口别名共享一份底层纹理。裁口目前仍物理复制以保持线性采样边缘，独立计入；不做跨路径内容去重，原 eager 小图集试验不进入流式版。封套是有界资源申请口径，不等于驱动实时 VRAM 或全进程 RSS；编码容器、引擎/系统共用缓存和独立视频 pilot 不能从封套反推。换档不会超前把未退役的旧资源记成已释放；新局按目标档等可用额度。
+
+### 加载、使用、回收
+
+1. **元数据编译，不预解码全集。** [时域表](<../shared/Storyboard/StoryboardSampler.cs>)把 Bar、祖先活动区间、绝对 clip/repeat 和定毫秒序列折成半开媒体区间，合并重叠和相邻记录；不以动态透明度或画外位置收窄。极密序列超出表的细分预算时，用该段全帧素材的保守集合。`STORYBOARD_WORKING_SET` 报告最密时点与素材需求；编辑器接入这些诊断仍待做。
+2. **按截止时点预取。** 首屏音频启动前可预热最多 750 ms（外围谱包／脚本预检另计）；播放中不等待资源。通常 1 秒，近期 I/O＋解码／上传偏慢或两秒内待加载资产密集时扩到 2 秒；OS 内存压力收窄到 0.25 秒、取消推测请求并退役未固定缓存。全局一条后台 I/O／PNG 解码通道，先占槽和字节，再做工作；主线程每帧最多提交一张纹理。超过 **16 MiB 对齐字节**的单图仅在首屏预热时提交；后段若仍未就绪，作者需预切片或提供较小图，否则该段静态降级。不是任意 4K 图实时上传保证。
+3. **固定当前，按未来使用回收。** 区间边界更新就绪优先级；挤压时先退役无后续用途，再取下次使用最远、同距时更大的图。[画布](<../presentation/game/storyboard/StoryboardCanvas.cs>)先移除指向 RID 的绘制命令；[RD 账本](<../client/scripts/game/gameplay/StoryboardResidencyLedger.cs>)收到后台队列的 GPU 完成回调后才归还额度，不数固定帧。Windows Vulkan 已验；无 RD 的 OpenGL 兼容渲染回落原背景，headless 只用于行为验证。当前集不完整时整层演出停在静态底，不改绘制顺序；损坏 PNG 在后台发现时恢复原背景。`_Draw` 不读文件或创建图片。
+4. **显式跳转建新代际。** 旧请求取消，已就绪且目标还需要的图可重用，退役中的额度仍计。暂停不向前排队（已开始的单个解码可完成），回到同一媒体时间继续；音频越界隐藏而非永久销毁，真正结算／离场取消并释放。切档、跳转与静态降级都不进入 Gameplay Digest、音频时钟、判定或成绩。
+
+### 验证与剩余工作
+
+- [独立原生回归场景](<../client/scenes/verification/storyboard_residency.tscn>)使用[原创五谱夹具](<../tools/storyboard-demo/generate_streaming_fixture.py>)。在隔离 Godot 进程中设绝对 `DUV_VERIFY_PACK` 与 `DUV_STORYBOARD_MEMORY_MIB=128` 或 `256` 后启动该场景。配合核心测试验证 1024/1025 声明、129 张同屏静态降级、裁口别名、seek、GPU 退役与 8 张 16 MiB 大图压测；见[实际记录](<verification.md#2026-11-28--storyboard-审查修复与流式驻留>)。
+- Editor/Internal 性能入口可用 `DUV_STORYBOARD_PREFETCH=1` 或 `2` 固定候选窗。`STORYBOARD_RESIDENCY` 含解码／提交 P95/P99、封套/槽位峰值、重载、资源不足帧和待退役峰值；`STORYBOARD_READY` 另记从挂载到首次可画有内容、上次跳转到目标可画。第一指标包含作者延迟开场，不等于首图 I/O 延迟。两档的完整顺播、多次冷跳、长时间 RSS／graphics counters、动态系统内存回收及真实谱面像素仍待专测。
+- 预切片、后台压缩上传和低档素材变体仍待验证。移动端适配和热稳、实呈现、P95/P99、系统回收或 OOM 验收另排工期。视频源最高 60 FPS，和游戏显示器刷新率是两件事。
+
+## Windows 本地视频
+
+Editor/Internal 本地目录包可以按 [单轨视频合同](<storyboard-script-spec.md#24-windows-本地单轨视频>)声明静音 MP4（H.264 / H.265 / AV1）。为当前进程设置 `DUV_STORYBOARD_FFMPEG` 为可信的本地 `ffmpeg.exe` 绝对路径；工具需有 H.264、HEVC 与 `libdav1d` 解码器。不从包里取可执行文件，不扫描 PATH，不自动下载或捆绑 FFmpeg。无配置、缺解码器或非 Windows 时仅不播视频，合法的 PNG 演出照常。损坏容器和越界段也只跳过对应视频并诊断；离线检查仍拒绝，语法错误仍按附件错误处理。
+
+视频容器预检在后台执行，不推迟歌曲开播或 PNG 就绪。解码在单独后台进程，按前置同步样点 seek，核对输出 PTS 和像素尺寸；转换后的 RGBA 帧进入有界队列。游戏用未校准媒体时钟和有理帧边界确定索引；暂停冻结当前画面，跳转先丢掉上一代。短时缺帧先退回静态画面，持续落后时限频追赶，仍不显示未来帧。
+
+视频与 PNG 共用 128／256 MiB 和 128 槽；视频开段预留一份可复用的上传空间，额外在途上传和待退役纹理到 GPU 确认后才释放。临近 PNG 缺额度时，调度器在预取阶段通知视频让位。反过来，视频只回收预取窗口以外的空闲 PNG，不动当前图层。系统内存压力仍优先停视频。FFmpeg 的进程参考帧计费是估算，不是实际 RSS 上限；CLI 静态工作集只统计 PNG 与渐变。
+
+作者侧建议使用 SDR、逐行、方形像素与短关键帧间隔；没有 HDR 色调映射，冷跳延迟随 GOP 长度变化。2560×1440 是实现上限，低档可能放不下首帧上传，实时验证目前只覆盖 720p30 和 1080p60。见[样机结果](<verification.md#2026-11-28--storyboard-windows-本地-mp4>)。
+
+播放仅限 Windows；商店／Public、Android／iOS 与 DynaMaker 正式录制均未接入。后续录制可以复用精确有理时钟的源帧定位，等待正确帧，而不是沿用实时降级行为。
+
+## 历史 Theora 视频试验
+
+仅 Editor/Internal 验证进程可用，包限仓库 `.tmp/`。`DUV_STORYBOARD_VIDEO_FILE` 只接受包 `storyboard/` 内一个本地 `.ogv` 文件名。有音轨、多流及非全帧内文件不收；上限 1280×720、30 FPS、120 秒、32 MiB。视频在黑底之上、演出 Sprite 和 Note/HUD 之下，按未校准媒体秒同步，与演出共用裁切、亮度。关闭演出或降低 UI 动效时不加载，失败保留原舞台或替换底色与普通 Sprite。歌曲仍是唯一音源。旧试验不走 MP4 声明、统一预算或后台帧队列，只留作历史对照。
+
+此前帧间试片花屏已作废；先做完整外部解码，再对照实际舞台像素。曾测 720p 同步 seek 约 437 ms，不能用于正式高刷。[编码方法与完整对照](<archive/reports/2026-11-storyboard-high-refresh.md#内部静音视频试验>)留档。
+
+## 样片与复跑
 
 先按[运行约定](verification.md#运行截图和录屏)结束残留两个 Mono Godot 进程。确认设置中 Storyboard 与完整动效已开。测试程序只通过已有 Editor/Internal 验证入口选谱；Off 对照增加一次局部跳过，不写玩家偏好。
 
@@ -40,36 +87,4 @@ dotnet run -c Release --project tools/core-tests/CoreTests.csproj -- --storyboar
 dotnet run -c Release --project tools/core-tests/CoreTests.csproj -- --storyboard-benchmark
 ```
 
-### 实测，2026-11-27
-
-Ryzen 9 7940HX、RTX 4060 Laptop GPU；Windows、Godot 4.7.1 Mono Debug、Vulkan Forward Mobile、1280×720 窗口（舞台逻辑 1920×1080）、关闭 VSync 和 FPS 上限。每档三次独立进程，取各次统计量的中位数；不是同一帧内 GPU 单独耗时。
-
-| 同屏 Sprite | 平均 FPS 的中位数 | 帧间隔 P95 的中位数 | Storyboard 更新 P95 的中位数 | 脚本字节 | KDL 解析 P50 / 编译 P50 |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 0（关闭） | 481.31 | 3.20 ms | 无 | 不读 | 不执行 |
-| 100 | 400.13 | 3.63 ms | 0.14 ms | 21,238 | 38.98 / 20.12 ms |
-| 500 | 321.70 | 4.41 ms | 0.50 ms | 105,548 | 54.94 / 23.57 ms |
-| 1500 | 196.09 | 6.63 ms | 1.70 ms | 316,229 | 98.72 / 26.82 ms |
-
-完整 `demo-replace` 一次本地单独截图进程的冷加载：8,758 字节，读取＋UTF-8 0.44 ms、KDL 解析与校验 47.62 ms、素材预检 6.46 ms、编译 24.38 ms、PNG 解码及 Godot 纹理创建约 59.90 ms（含独立裁口的纹理）；数字包含各阶段首轮 JIT，不是 KDL 解释器的热态单独速度。在桌面机上，本批 1500 个小 Sprite 的吞吐较 Off 中位数约低 59%，不能外推到手机，也不能外推到大量大图透明叠加、很多材质切换或复杂裁切。Off 和 On 的底纹不同；比较三个 On 档位时底色、素材尺寸与图层模式相同。图集为避免串色在加载阶段裁成独立纹理，和根素材一同计入像素预算。
-
-### 优化后的 A/B
-
-纯采样优化以 5 次 Release 交错运行复测：**101.86 → 82.95 µs/sample（−18.6%）**，仍为 0 managed bytes、相同 8,174,880 draw items 和 checksum。真实 Godot A/B 使用同一 1280×720、Vulkan Mobile、关闭 VSync／FPS 上限、100% 演出亮度；`verify_windows.py bench --compare-batch --rounds 3` 将逐 Sprite 和批绘交错执行，且验证实际实例数与批次数。批绘仅在 Forward Mobile 启用：整个相邻状态段至少 32 个、同纹理、普通 Alpha、无裁切才生效；Add、形状、裁切、混合纹理段和短片段保留直接绘制。实例容量不超过最大绘制项数的两倍，超预算回退。
-
-| 同屏 Sprite | FPS：直接 → 批绘 | 帧间隔 P95：直接 → 批绘 | Storyboard 更新 P95：直接 → 批绘 |
-| ---: | ---: | ---: | ---: |
-| 关闭（普通舞台参考） | 476.46 | 3.21 ms | — |
-| 100 | 431.73 → 441.45 | 3.50 → 3.41 ms | 0.108 → 0.153 ms |
-| 500 | 338.08 → 369.00 | 4.18 → 3.94 ms | 0.416 → 0.616 ms |
-| 1500 | 208.20 → 242.51 | 6.29 → 5.60 ms | 1.383 → 2.035 ms |
-
-每列为每次统计量的三次独立进程中位数，两种绘制都使用优化后的求值器。1500 档在三组直接/批绘中均提速，FPS 中位数增 **16.5%**，帧间隔 P95 降 **10.9%**。更新更贵，因为它现在也打包并提交缓冲；整帧仍更快。该场景的 Sprite 同纹理且都较小，不能外推到 Android、复杂裁切或大面积透明重叠。
-
-这一批的 Off 不是逐项 Storyboard 渲染，而是普通游戏背景；因此它只适合作为整场设备吞吐参考，不把差值全部归因于 Storyboard。`STORYBOARD_BENCH` 的 FPS 是由相邻 `_Process` 的真实间隔计算的整局吞吐，无法分离 GPU 和脚本；`update_p95_ms` 只计更新，批绘时还计入打包和提交实例缓冲。后续若要定位 GPU 时间，需补 viewport Canvas draw calls／GPU measured time，以及背景一致的零 Sprite 对照。
-
-实例批绘资源在离场时释放；单位四边形与每实例颜色保留变换、色调和透明度。Windows 同帧像素专项用两段各 48 个着色、旋转、翻转及半透明重叠的 Sprite，两段分别用双线性／最近点采样，中间穿插 Add 图形；在 100% 与 45% 亮度时，取覆盖两段的 1000×270 ROI，直接与实例路径逐像素一致。另验证 0% 的替换底色仍全黑不透、`keep` 的默认背景及判定线的取样点不受亮度影响。
-
-普通玩法渲染下一步先测密集 Note／Hold，而不是从本样本的六个 Active Note 推断。优先候选是将每帧不变的 BPM／Scroll 投影输入从每个 Note/连段提取出来，以及避免已保持接触的 Hold 重复提交相同 shader 参数；本轮没有改这两条路径。
-
-统计 `STORYBOARD_LOAD` 分别记录读取／UTF-8 解码、KDL 解析和语义校验、图片预检、时间／图集编译和 PNG／纹理创建提交的墙钟时间。GPU 实际上传可能在后续，不从这些数字推断显存上传时间。`STORYBOARD_BENCH` 从媒体 4.25 到 15.75 秒记录真实 `_Process` 间隔及 Storyboard 更新 P95；后者不包含随后由 Godot 调度的 `_Draw` 与 GPU 工作。帧间隔反映完整游戏的吞吐，不是孤立的 GPU 耗时。日志中的 `max_items` 是采样出的同时活动项，`max_runs` 是相邻混合/过滤组，不是 GPU draw call 数量。
+早期 [Prism Relay 对照](<archive/reports/2026-11-27-storyboard-prism-relay.md>)和 [Twin Bloom 压力试验](<archive/reports/2026-11-storyboard-twin-bloom.md>)只记录当时的 Windows 数据；流式结果见[验证记录](<verification.md#2026-11-28--storyboard-审查修复与流式驻留>)。
