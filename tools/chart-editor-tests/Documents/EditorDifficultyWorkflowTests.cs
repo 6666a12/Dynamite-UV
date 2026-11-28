@@ -59,8 +59,8 @@ internal static class EditorDifficultyWorkflowTests
         doc.Execute(new EditBpmCommand(third, third, 130));
         Check(reference.Bpms[1].Bpm == 180.25, "changing copied BPM does not modify reference chart");
         doc.Undo();
-        ExpectException<V2DiagnosticException>(() => session.Save(Path.Combine(root, "invalid")),
-            "strict writer still rejects a blank difficulty");
+        Check(!session.CheckPlayabilityAsync().GetAwaiter().GetResult().Passed && doc.IsUnpersisted,
+            "explicit strict check rejects the blank difficulty without saving or changing draft resources");
         AddTap(doc, "current-note");
         doc.SelectChart(reference.Id);
         plan = Prepare(session, Request("default", DifficultyAudioSource.PackageDefault) with { CopyScroll = true });

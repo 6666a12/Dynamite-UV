@@ -5,6 +5,5 @@ namespace DynamiteUniverse.Editor;
 
 public static class EditorAudioLoader
 {
-    public static AudioStream? Load(string? path) =>
-        string.IsNullOrWhiteSpace(path) ? null : GodotRawAudioLoader.Load(path);
+    public static AudioStream Load(string path) => GodotRawAudioLoader.Load(path);
 }

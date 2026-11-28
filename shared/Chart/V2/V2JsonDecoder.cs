@@ -36,8 +36,11 @@ public static class V2JsonDecoder
     public static V2Pack DecodePackFile(string path) =>
         DecodePack(File.ReadAllBytes(path), path);
 
-    public static V2Chart DecodeChartFile(string path) =>
-        DecodeChart(File.ReadAllBytes(path), path);
+    public static V2Chart DecodeChartFile(string path) => DecodeChartFile(path, requireMainJudgement: true);
+
+    /// <summary>Authoring may round-trip an unfinished chart. All syntax, ID, path, curve and timing checks remain.</summary>
+    public static V2Chart DecodeChartFile(string path, bool requireMainJudgement) =>
+        DecodeChart(File.ReadAllBytes(path), path, requireMainJudgement);
 
     public static V2Pack DecodePack(string json, string sourceName = "meta.json") =>
         DecodePack(Encoding.UTF8.GetBytes(json), sourceName);

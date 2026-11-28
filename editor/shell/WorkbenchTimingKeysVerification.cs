@@ -40,7 +40,9 @@ internal static class WorkbenchTimingKeysVerification
             var offsetBox = w.Timing.FindControl<TextBox>("OffsetMsInput")!;
             check("Six separate O/P presses cancel to exact zero in chart, readout and offset box",
                 BitConverter.DoubleToInt64Bits(doc.SelectedChart.AudioOffsetSec) == 0 && offsetBox.Text == "0" && readout.Text!.EndsWith("0 ms"));
+            var beforeSaveTarget = w.StageTargetForVerification;
             await w.SavePackageForVerification();
+            check("Ordinary save keeps the same native input target for following O/P gestures", w.StageTargetForVerification == beforeSaveTarget);
             check("Cancelling O/P presses writes exact zero on strict save and reopen",
                 BitConverter.DoubleToInt64Bits(EditorPackageRepository.Open(pack).SelectedChart.AudioOffsetSec) == 0);
             Stage("O"); Stage("O", echo:true); Stage("O", echo:true, shift:true); Stage("O",false);

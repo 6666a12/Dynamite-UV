@@ -96,7 +96,7 @@ internal static class PackageLifecycleTests
                 "pack audio replacement affects inherited audio only");
             session.Save(copy);
             Check(!File.Exists(Path.Combine(copy, "charts/spare.json")) &&
-                !File.Exists(Path.Combine(copy, "audio.wav")), "save removes obsolete chart and audio files");
+                File.Exists(Path.Combine(copy, "audio.wav")), "save removes the owned chart; audio bytes remain without permanent-removal consent");
             File.Move(replacement, replacement + ".unavailable");
             Check(document.PendingResourceReplacements.Count == 0, "successful save adopts package resource ownership");
             document.Execute(new EditPackMetadataCommand(document.PackId, "资源已入包", document.Artist));

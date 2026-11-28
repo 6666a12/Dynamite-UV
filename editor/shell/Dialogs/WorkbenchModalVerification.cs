@@ -19,6 +19,7 @@ internal static class WorkbenchModalVerification
         {
             window.Show();
             await window.OpenPackageForVerification(pack);
+            window.StageEventForVerification("ready", "{\"hwnd\":0}");
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             var doc = window.CurrentDocument!;
             var add = window.GetVisualDescendants().OfType<Button>()

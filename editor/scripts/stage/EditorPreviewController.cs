@@ -18,18 +18,19 @@ public partial class EditorPreviewController : Control
     private DynamiteUniverse.Game.HitEffectLevel _effects = DynamiteUniverse.Game.HitEffectLevel.Full;
     private AudioStreamPlayer _audio = null!;
     private V2RuntimeAdapterResult? _adapted;
-    private bool _playing;
+    private readonly EditorPreviewRecording<AudioStream> _recording = new(EditorAudioLoader.Load);
+    private EditorPreviewTransport _transport = null!;
+    private bool _playing => _transport.Playing;
+    private bool _panAudioSuspended => _transport.PanSuspended;
+    private double _playbackRate => _transport.Rate;
+    private double? AudioDuration => _audio.Stream?.GetLength();
     private double _second;
     private double _bar;
     private double _playerSpeed = 1.0;
-    private double _playbackRate = 1.0;
     private long _clockRequest;
     private (long Request, double Bar)? _positionSeek;
     private bool _panClockMoved;
-    private string? _audioPath;
     private long _revision = -1;
-    private int _audioLoads;
-    private int _audioRestarts;
 
     public override void _EnterTree()
     {
@@ -62,6 +63,8 @@ public partial class EditorPreviewController : Control
         _stage.WheelSteps += ScrubWheel;
         _audio = new AudioStreamPlayer { Name = "PreviewAudio" };
         AddChild(_audio);
+        _transport = new(_audio.Stop, paused => _audio.StreamPaused = paused,
+            second => _audio.Play((float)second), rate => _audio.PitchScale = (float)rate);
         _menu = new EditorContextMenu();
         AddChild(_menu);
         _stage.ContextRequested += async point =>
@@ -89,16 +92,13 @@ public partial class EditorPreviewController : Control
         if (_ipc.Ended) GetTree().Quit();
         if (_playing && _adapted is not null)
         {
-            if (!_panAudioSuspended) _second += delta * _playbackRate;
-            if (_audio.Stream is { } boundedStream) _second = Math.Min(_second, boundedStream.GetLength());
-            if (!_panAudioSuspended && _second >= 0 && _audio.Stream is not null &&
-                !_audio.Playing && !_audio.StreamPaused)
-                RestartAudio();
+            var duration = AudioDuration;
+            _second = _transport.Advance(_second, delta, duration);
             _bar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
             if (!_panAudioSuspended) _stage.AdvancePlayback(_second, delta);
-            if (_audio.Stream is { } stream && _second >= stream.GetLength())
+            if (duration is { } end && _second >= end)
             {
-                _second = stream.GetLength();
+                _second = end;
                 SetPlaying(false); // Final position and pause are one boundary sample.
                 return;
             }
@@ -213,7 +213,7 @@ public partial class EditorPreviewController : Control
             case "audioSnapshot":
                 _ipc.SendAudioSnapshot(root.GetProperty("requestId").GetInt64(), _second,
                     _audio.GetPlaybackPosition(), _audio.Playing, _audio.StreamPaused,
-                    _panAudioSuspended, _audioLoads, _audioRestarts);
+                    _panAudioSuspended, _recording.Decodes, _transport.Starts, _recording.Sha256);
                 break;
             case "capture": Capture(root.GetProperty("path").GetString()!); break;
             case "quit": GetTree().Quit(); break;
@@ -236,30 +236,41 @@ public partial class EditorPreviewController : Control
 
     private void Load(System.Text.Json.JsonElement root, bool incremental)
     {
-        if (!incremental) _menu.Close();
         var revision = root.GetProperty("revision").GetInt64();
         if (revision <= _revision) return;
+        if (!incremental)
+        {
+            // Revoke the old display/transport even if the incoming chart or recording fails.
+            _ipc.DocumentTarget = null;
+            _menu.Close();
+            _positionSeek = null;
+            SetPlaying(false);
+            _stage.CancelGesture();
+            _adapted = null;
+            _second = 0;
+        }
         var adapted = _charts.Load(root.GetProperty("chart").GetString()!, root.GetProperty("title").GetString(),
             root.TryGetProperty("curveOwner", out var owner) ? owner.GetString() : null);
         var chart = adapted.Metadata.SourceChart;
+        // Standalone native playback probes need no Shell target and cannot author into a bound
+        // workbench. A bound update must follow a successfully installed full load, even on A/B/A.
+        System.Text.Json.JsonElement? target = root.TryGetProperty("target", out var requested) ? requested : null;
+        if (target is { } t && (t.GetProperty("chartId").GetString() != chart.ChartId ||
+            t.GetProperty("chartKey").GetString() != owner.GetString() ||
+            !incremental && t.GetProperty("loadRevision").GetInt64() != revision))
+            throw new InvalidDataException("Chart and stage target do not match.");
+        if (incremental && ((_ipc.DocumentTarget is null) != (target is null) ||
+            target is { } update && !System.Text.Json.JsonElement.DeepEquals(update, _ipc.DocumentTarget!.Value)))
+            throw new InvalidDataException("Stage update has no matching full load.");
         var audioPath = root.TryGetProperty("audioPath", out var audioElement) &&
             audioElement.ValueKind == System.Text.Json.JsonValueKind.String ? audioElement.GetString() : null;
-        // Chart identity and audio identity are independent: sibling difficulties commonly
-        // share one large track. Full chart loads still stop playback below, but reuse its stream.
-        if (audioPath != _audioPath)
+        var expectedHash = root.TryGetProperty("audioSha256", out var hash) ? hash.GetString() : null;
+        var media = _recording.RefreshForEditing(audioPath, expectedHash, fullLoad: !incremental);
+        if (media.StreamChanged)
         {
-            var stream = EditorAudioLoader.Load(audioPath);
             _audio.Stop();
-            _audio.Stream = stream;
-            _audioPath = audioPath;
-            _audioLoads++;
-            if (incremental && _playing && _second >= 0 && stream is not null) RestartAudio();
-        }
-        if (!incremental)
-        {
-            _positionSeek = null;
-            SetPlaying(false);
-            _second = 0;
+            _audio.Stream = _recording.Stream; // null also clears the previous recording's duration.
+            if (incremental) _transport.Seek(_second, AudioDuration);
         }
         _adapted = adapted;
         _bar = adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
@@ -272,9 +283,13 @@ public partial class EditorPreviewController : Control
         _stage.SuspendPlayback(_panAudioSuspended);
         ApplySelection(root, adapted);
         if (!incremental && root.TryGetProperty("bar", out var bar)) Seek(bar.GetDouble());
-        _revision = revision;
+        _ipc.DocumentTarget = target?.Clone();
+        _ipc.BaseRevision = _revision = revision;
         if (!incremental) _ipc.LoadRevision = revision;
         _ipc.SendTimelineDuration(revision, _audio.Stream?.GetLength() ?? 0);
+        // stderr is surfaced by the Shell without invalidating this successfully installed chart.
+        // Do not turn an audio-only diagnostic into a protocol error (which would force a full load).
+        if (media.Warning is { } warning) Console.Error.WriteLine(warning);
         SendInput($"{(incremental ? "updated" : "loaded")} chart={chart.ChartId} notes={adapted.RuntimeChart.AllNotes.Count()} audio={_audio.Stream is not null} revision={revision} playing={_playing} selection={_selection.Count}{AudioTelemetry()}");
         SendTick();
     }
@@ -293,18 +308,10 @@ public partial class EditorPreviewController : Control
 
     private void SetPlaying(bool playing)
     {
-        _playing = playing && _adapted is not null;
+        _transport.SetPlaying(playing && _adapted is not null, _second, AudioDuration);
         if (_playing) _positionSeek = null;
         _stage.SetPlaying(_playing);
         _stage.SuspendPlayback(_panAudioSuspended);
-        _audio.PitchScale = (float)_playbackRate;
-        // A playing PAN suspends the preview clock and the audio for the drag: playback
-        // commands must not unpause or restart the stream until the pan ends.
-        _audio.StreamPaused = !_playing || _panAudioSuspended;
-        if (_playing && !_panAudioSuspended && _second >= 0 && _audio.Stream is not null &&
-            !_audio.Playing)
-            RestartAudio();
-        if (!_playing) _audio.Stop();
         SendTick();
     }
 
@@ -316,15 +323,10 @@ public partial class EditorPreviewController : Control
         _second = _adapted.Metadata.BpmTimeline.RuntimeSecondsAt(_bar);
         if (_audio.Stream is { } stream) _second = Math.Min(_second, stream.GetLength());
         _bar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
+        _transport.Seek(_second, AudioDuration); // Silence before rebuilding the visual preview.
         if (scrub) _stage.ScrubTo(_second);
         else _stage.CurrentBar = _bar;
         _stage.SuspendPlayback(_panAudioSuspended);
-        if (_playing && !_panAudioSuspended && _audio.Stream is not null && _second >= 0)
-        {
-            _audio.Stop();
-            _audio.StreamPaused = false;
-            RestartAudio();
-        }
         SendTick();
     }
 
@@ -346,8 +348,7 @@ public partial class EditorPreviewController : Control
 
     private void SetPlaybackRate(double multiplier)
     {
-        _playbackRate = Math.Clamp(multiplier, .2, 2.0);
-        _audio.PitchScale = (float)_playbackRate;
+        _transport.SetRate(multiplier);
         SendInput($"playbackRate={_playbackRate:0.0}{AudioTelemetry()}");
         SendTick();
     }
@@ -359,15 +360,10 @@ public partial class EditorPreviewController : Control
     // PAN seeks the preview clock only; it never touches the document. Grab-the-world
     // metaphor: dragging down pulls later content into view. While playing, audio is paused
     // for the duration of the drag and restarts at the panned position on release.
-    private bool _panAudioSuspended;
-
     private void OnPanStarted()
     {
-        // Suspend for the whole gesture, even if it starts paused: Space/seek/load must not
-        // make audio run while PAN owns the preview clock.
-        _panAudioSuspended = true;
+        _transport.BeginPan();
         _stage.SuspendPlayback(true);
-        _audio.StreamPaused = true;
     }
 
     private void OnPanTimeDelta(double designDy)
@@ -392,22 +388,8 @@ public partial class EditorPreviewController : Control
     private void OnPanEnded()
     {
         if (!_panAudioSuspended) return;
-        _panAudioSuspended = false;
+        _transport.EndPan(_second, AudioDuration);
         _stage.SuspendPlayback(false);
-        if (_playing && _audio.Stream is not null && _second >= 0)
-        {
-            _audio.Stop();
-            _audio.StreamPaused = false;
-            RestartAudio();
-        }
-    }
-
-    private void RestartAudio()
-    {
-        if (!_playing || _panAudioSuspended || _audio.Stream is null || _second < 0) return;
-        _audio.StreamPaused = false;
-        _audio.Play((float)_second);
-        _audioRestarts++;
     }
 
     // Observed audio telemetry for shell verification: GetStreamPlayback reports the real
@@ -418,7 +400,7 @@ public partial class EditorPreviewController : Control
         var second = !_audio.Playing ? -1d :
             _audio.GetStreamPlayback()?.GetPlaybackPosition() ?? -1d;
         return $" audioSecond={second.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}" +
-               $" audioRestarts={_audioRestarts} audioLoads={_audioLoads}";
+               $" audioRestarts={_transport.Starts} audioLoads={_recording.Decodes}";
     }
 
     private void SelectNote(int id, bool additive, bool path)

@@ -2,32 +2,30 @@ using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.ChartEditor.Core;
 
-/// <summary>Strict local-directory package opening for the desktop editor.</summary>
+/// <summary>Safe authoring open for local v2 directories. This is not a playability or publishing check.</summary>
 public static class EditorPackageRepository
 {
-    public static EditorDocument Open(string packageDirectory)
+    public static EditorDocument Open(string packageDirectory) => EditorDiskBaseline.Capture(packageDirectory).OpenDocument();
+
+    internal static EditorPackageImage ReadImage(string root)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
-        var root = Path.GetFullPath(packageDirectory);
         V2PackageWriter.ValidateDirectoryTree(root);
         var metaPath = V2PackageWriter.ResolveRegularFile(root, "meta.json");
         var pack = V2JsonDecoder.DecodePackFile(metaPath);
         var resolved = V2PackageValidator.Validate(pack, new V2PackageValidationHooks
         {
+            Editable = true,
             LoadChart = entry => V2JsonDecoder.DecodeChartFile(
-                V2PackageWriter.ResolveRegularFile(root, entry.File)),
+                V2PackageWriter.ResolveRegularFile(root, entry.File), requireMainJudgement: false),
             FileExists = relative => IsRegularFile(root, relative),
             ValidateResolvedAudio = (_, relative) =>
             {
                 V2PackageWriter.ResolveRegularFile(root, relative);
             },
         }, metaPath);
-        if (pack.Cover is not null && !IsRegularFile(root, pack.Cover))
-            throw new V2DiagnosticException(metaPath, "/cover",
-                "referenced cover does not exist as a regular package file");
         var charts = resolved.ToDictionary(item => item.Entry.Id, item => item.Chart,
             StringComparer.Ordinal);
-        return EditorDocument.FromPackage(root, pack, charts);
+        return new EditorPackageImage(pack, charts);
     }
 
     [Obsolete("Use EditorProjectDraftFactory.Create with EditorProjectDraftRequest.")]

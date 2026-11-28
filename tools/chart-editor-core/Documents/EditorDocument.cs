@@ -147,7 +147,7 @@ public sealed class EditableChart
     }
 }
 
-public sealed class EditorDocument
+public sealed partial class EditorDocument
 {
     /// <summary>DynaMaker's default magnetic grid: 1/16 of a chart bar. Single source for the
     /// document default, the canvas reset shortcut and the new-project request.</summary>
@@ -178,7 +178,9 @@ public sealed class EditorDocument
     public string? Cover { get; set; }
     public V2Preview? Preview { get; set; }
     public List<EditableChart> Charts { get; } = [];
-    private readonly Dictionary<string, string> _pendingResourceReplacements = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record PendingImport(string Source, long Revision);
+    private long _nextMediaRevision;
+    private readonly Dictionary<string, PendingImport> _pendingResourceReplacements = new(StringComparer.OrdinalIgnoreCase);
     public string SelectedChartId { get; private set; } = string.Empty;
     public EditorSelection Selection { get; private set; } = EditorSelection.None;
     public int GridDivisor { get; set; } = DefaultGridDivisor;
@@ -188,19 +190,19 @@ public sealed class EditorDocument
     public bool IsDirty => HasUnsavedChanges;
     public long ChangeVersion { get; private set; }
     public IReadOnlyList<V2ExternalResourceMapping> PendingResourceReplacements =>
-        _pendingResourceReplacements.Select(item => new V2ExternalResourceMapping(item.Value, item.Key)).ToArray();
+        _pendingResourceReplacements.Select(item => new V2ExternalResourceMapping(item.Value.Source, item.Key)).ToArray();
 
     public EditableChart SelectedChart => Charts.Single(chart => chart.Id == SelectedChartId);
-    public bool CanUndo => _undo.Count > 0 || _activeOffsetNudge?.HasChange == true;
-    public bool CanRedo => _redo.Count > 0 && _activeOffsetNudge?.HasChange != true;
+    public bool CanUndo => CanUndoRecordedCommand || _activeOffsetNudge?.HasChange == true;
+    public bool CanRedo => CanRedoRecordedCommand && _activeOffsetNudge?.HasChange != true;
 
     public static EditorDocument FromPackage(string? packageDirectory, V2Pack pack,
-        IReadOnlyDictionary<string, V2Chart> charts)
+        IReadOnlyDictionary<string, V2Chart> charts, int? persistedMinor = null)
     {
         var document = new EditorDocument
         {
             PackageDirectory = packageDirectory,
-            SourceFormatMinor = packageDirectory is null ? 0 : pack.FormatMinor,
+            SourceFormatMinor = packageDirectory is null ? 0 : persistedMinor ?? pack.FormatMinor,
             PackId = pack.Id,
             Revision = pack.Revision,
             Title = pack.Title,
@@ -248,6 +250,7 @@ public sealed class EditorDocument
         document.SelectedChartId = document.Charts[0].Id;
         document._nextId = document.AllIds().Select(TrailingNumber).DefaultIfEmpty(0).Max() + 1;
         document.IsUnpersisted = packageDirectory is null;
+        document.InitializeAuthorSource(pack);
         document.UpdateDirtyState();
         return document;
     }
@@ -307,14 +310,16 @@ public sealed class EditorDocument
     {
         if (string.IsNullOrWhiteSpace(packageRelativePath) || string.IsNullOrWhiteSpace(sourcePath))
             throw new ArgumentException("Resource paths cannot be empty.");
-        _pendingResourceReplacements[packageRelativePath] = Path.GetFullPath(sourcePath);
+        _pendingResourceReplacements[packageRelativePath] = new(Path.GetFullPath(sourcePath), checked(++_nextMediaRevision));
     }
 
     internal void RemovePendingResource(string packageRelativePath) =>
         _pendingResourceReplacements.Remove(packageRelativePath);
 
     internal string? GetPendingResource(string packageRelativePath) =>
-        _pendingResourceReplacements.TryGetValue(packageRelativePath, out var source) ? source : null;
+        _pendingResourceReplacements.TryGetValue(packageRelativePath, out var import) ? import.Source : null;
+
+    internal long PendingResourceRevision(string slot) => _pendingResourceReplacements.TryGetValue(slot, out var import) ? import.Revision : 0;
 
     internal void InsertChart(int index, EditableChart chart)
     {
@@ -387,6 +392,7 @@ public sealed class EditorDocument
         ExecuteValidated(command);
         ChangeVersion++;
         RecordCommand(command, chartId);
+        CancelReusedMediaRequests();
         UpdateDirtyState();
     }
 
@@ -406,6 +412,7 @@ public sealed class EditorDocument
         if (history is not null) RecordCommand(history, chartId);
         _hasUnsavedMediaSettings = true;
         ChangeVersion++;
+        CancelReusedMediaRequests();
         UpdateDirtyState();
     }
 
@@ -424,16 +431,17 @@ public sealed class EditorDocument
             // exceed the strict limit. Never publish history or an unusable stage snapshot.
             var current = SelectedChart;
             var minor = current.FormatMinor;
-            if (minor != 0)
+            try
             {
-                try { V2SemanticValidator.ValidateChart(BuildChartSnapshot(SelectedChartId), requireMainJudgement: false); }
-                catch
-                {
-                    command.Undo(this);
-                    if (SelectedChartId != chartId) SelectChart(chartId);
-                    Select(selection);
-                    throw;
-                }
+                ValidateReservedMediaReferences();
+                if (minor != 0) V2SemanticValidator.ValidateChart(BuildChartSnapshot(SelectedChartId), requireMainJudgement: false);
+            }
+            catch
+            {
+                command.Undo(this);
+                if (SelectedChartId != chartId) SelectChart(chartId);
+                Select(selection);
+                throw;
             }
             // Drop stale tables on downgrade; keep only validated entries on success.
             previous = ReferenceEquals(current, owner) && minor == 0 ? new() : candidates.Fork();
@@ -457,29 +465,41 @@ public sealed class EditorDocument
     public void Undo()
     {
         EndChartOffsetNudge();
-        if (_undo.Count == 0)
+        if (!CanUndoRecordedCommand)
             return;
-        var entry = _undo.Pop();
+        var entry = _undo.Peek();
+        var priorChart = SelectedChartId;
+        var priorSelection = Selection;
         if (Charts.Any(chart => chart.Id == entry.ChartId))
             SelectChart(entry.ChartId);
         try
         {
             entry.Command.Undo(this);
+            try { ValidateReservedMediaReferences(); }
+            catch
+            {
+                entry.Command.Execute(this);
+                SelectChart(priorChart);
+                Select(priorSelection);
+                throw;
+            }
         }
         finally
         {
             _allIds = null;
         }
+        _undo.Pop();
         _redo.Push(entry);
         ChangeVersion++;
         _historyPosition--;
+        CancelReusedMediaRequests();
         UpdateDirtyState();
     }
 
     public void Redo()
     {
         EndChartOffsetNudge();
-        if (_redo.Count == 0)
+        if (!CanRedoRecordedCommand)
             return;
         var entry = _redo.Peek();
         if (Charts.Any(chart => chart.Id == entry.ChartId))
@@ -489,15 +509,14 @@ public sealed class EditorDocument
         ChangeVersion++;
         _undo.Push(entry);
         _historyPosition++;
+        CancelReusedMediaRequests();
         UpdateDirtyState();
     }
 
-    internal void CompleteSave(string directory, long version, int savedMinor, IReadOnlyList<V2ExternalResourceMapping> resources)
+    internal void CompleteSave(string directory, long version, int savedMinor, IReadOnlyDictionary<string,long> savedImports)
     {
-        foreach (var resource in resources)
-            if (_pendingResourceReplacements.TryGetValue(resource.PackageRelativePath, out var source) &&
-                string.Equals(source, resource.ExternalSourcePath, StringComparison.OrdinalIgnoreCase))
-                _pendingResourceReplacements.Remove(resource.PackageRelativePath);
+        foreach (var (slot, revision) in savedImports)
+            if (PendingResourceRevision(slot) == revision) _pendingResourceReplacements.Remove(slot);
         PackageDirectory = Path.GetFullPath(directory);
         SourceFormatMinor = savedMinor;
         IsUnpersisted = false;
@@ -520,7 +539,7 @@ public sealed class EditorDocument
     }
 
     private void UpdateDirtyState() => HasUnsavedChanges = IsUnpersisted || _hasUnsavedMediaSettings ||
-        _historyPosition != _savedHistoryPosition || _activeOffsetNudge?.HasChange == true;
+        _historyPosition != _savedHistoryPosition || _activeOffsetNudge?.HasChange == true || HasStoryboardEdit;
 
     internal EditableNote RequireNote(string id) => SelectedChart.Notes.Single(note => note.Id == id);
     internal EditablePathNode RequirePathNode(string noteId, string nodeId) =>
@@ -564,6 +583,8 @@ public sealed class EditorDocument
     };
 
     public V2Chart BuildChartSnapshot(string id) => BuildChartSnapshot(id, isolateCache: false);
+    /// <summary>Detached graph and curve cache: a background encoder never touches live authoring state.</summary>
+    public V2Chart BuildStageSnapshot(string id) => BuildChartSnapshot(id, isolateCache: true);
 
     private V2Chart BuildChartSnapshot(string id, bool isolateCache)
     {

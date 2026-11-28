@@ -153,12 +153,13 @@ public sealed partial class PackageSettingsDialog : Window
     {
         try
         {
-            Result = BuildRequest();
-            if (Result.Charters.Count == 0) throw new InvalidOperationException(_text["Settings.CharterRequired"]);
+            var request = BuildRequest();
+            if (request.Charters.Count == 0) throw new InvalidOperationException(_text["Settings.CharterRequired"]);
             if (this.FindControl<CheckBox>("ChartAudioEnabledValue")!.IsChecked == true &&
                 _chart.Audio is null && _chartAudioSource is null)
                 throw new InvalidOperationException(_text["Settings.ChartAudioRequired"]);
-            Close(Result);
+            Result = request;
+            Close(request);
         }
         catch (Exception ex)
         {

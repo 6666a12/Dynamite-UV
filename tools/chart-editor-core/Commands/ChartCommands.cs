@@ -16,6 +16,7 @@ public sealed class AddChartCommand(EditableChart chart, int? index = null) : IE
 
     public void Execute(EditorDocument document)
     {
+        document.Bindings.RequireUnboundNewId(_chart.Id);
         _previousSelectedChartId ??= document.SelectedChartId;
         _index = _executed ? _index : _requestedIndex ?? document.Charts.Count;
         document.InsertChart(_index, _chart);
@@ -54,6 +55,7 @@ public sealed class CopyChartCommand(string sourceChartId, string chartId, strin
 
     public void Execute(EditorDocument document)
     {
+        document.InspectChartCopy(sourceChartId, chartId).RequireApplicable();
         _previousSelectedChartId ??= document.SelectedChartId;
         if (_copy is null)
         {
@@ -95,22 +97,41 @@ public sealed class CopyChartCommand(string sourceChartId, string chartId, strin
 
 public sealed class DeleteChartCommand(string chartId) : IEditorCommand
 {
+    private readonly EditorChartDeletion? _review;
+    private readonly bool _requestRemoval;
     private EditableChart? _deleted;
     private int _index;
     private string? _previousSelectedChartId;
+    private EditorStoryboardBindings? _previousBindings;
+    internal EditorEntityKey? RemovalOwner => _review?.ChartKey;
+
+    /// <summary>First-level author choice. Neither branch writes a file; the default always retains media.</summary>
+    public DeleteChartCommand(EditorChartDeletion review, bool requestPermanentMediaRemoval = false) : this(review.ChartId) =>
+        (_review, _requestRemoval) = (review, requestPermanentMediaRemoval);
 
     public void Execute(EditorDocument document)
     {
+        var chart = document.Charts.SingleOrDefault(c => c.Id == chartId) ?? throw new KeyNotFoundException($"Chart '{chartId}' is not open.");
+        if (_review is not null && (!ReferenceEquals(_review.Owner, document) || _review.ChartKey != chart.Key ||
+            _deleted is null && _review.Version != document.ChangeVersion))
+            throw new InvalidOperationException("The chart changed during deletion review; review the current chart again.");
+        var media = _requestRemoval ? document.RequireRemovalRequest(_review!, chart, redo: _deleted is not null) : null;
+        var next = document.Bindings.Apply(document.Bindings.Inspect(chartId, null));
         _previousSelectedChartId ??= document.SelectedChartId;
         var removed = document.RemoveChart(chartId);
         _deleted = removed.Chart;
         _index = removed.Index;
+        _previousBindings = document.Bindings;
+        document.Bindings = next;
+        if (media is not null) document.RequestRemoval(this, media);
     }
 
     public void Undo(EditorDocument document)
     {
         if (_deleted is null) throw new InvalidOperationException("Delete chart command has not executed.");
         document.InsertChart(_index, _deleted);
+        document.Bindings = _previousBindings!;
+        document.UnrequestRemoval(this);
         document.SelectChart(_previousSelectedChartId ?? _deleted.Id);
     }
 }
@@ -192,14 +213,19 @@ public sealed class EditChartDetailsCommand(
 public sealed class RenameChartCommand(string chartId, string newChartId, string newFile) : IEditorCommand
 {
     private string? _oldFile;
+    private EditorStoryboardBindings? _previousBindings;
     private bool _captured;
 
     public void Execute(EditorDocument document)
     {
         var chart = document.Charts.SingleOrDefault(item => item.Id == chartId)
             ?? throw new KeyNotFoundException($"Chart '{chartId}' is not open.");
+        var before = document.Bindings;
+        var next = before.Apply(document.InspectChartRename(chartId, newChartId));
         if (!_captured) _oldFile = chart.File;
         Apply(document, chart, newChartId, newFile);
+        _previousBindings = before;
+        document.Bindings = next;
         _captured = true;
     }
 
@@ -208,6 +234,7 @@ public sealed class RenameChartCommand(string chartId, string newChartId, string
         var chart = document.Charts.SingleOrDefault(item => item.Id == newChartId)
             ?? throw new KeyNotFoundException($"Chart '{newChartId}' is not open.");
         Apply(document, chart, chartId, _oldFile ?? throw new InvalidOperationException("Rename command has not executed."));
+        document.Bindings = _previousBindings!;
     }
 
     private static void Apply(EditorDocument document, EditableChart chart, string id, string file)

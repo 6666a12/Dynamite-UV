@@ -7,6 +7,8 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.SequenceEqual(["--stage-pipe-benchmark"])) return StagePipeBenchmark.Run();
+        if (args.SequenceEqual(["--verify-recovery-host"])) return WorkbenchRecoveryVerification.Standalone();
         if (args.Length == 1 && args[0] == "--runtime-check")
         {
             Console.WriteLine($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} / {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");

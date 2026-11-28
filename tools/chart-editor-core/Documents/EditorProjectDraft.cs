@@ -158,17 +158,7 @@ public static class EditorProjectDraftFactory
 
     private static void ValidateEmptyDraftChart(V2Chart chart, string source)
     {
-        try
-        {
-            V2SemanticValidator.ValidateChart(chart, source);
-        }
-        catch (V2DiagnosticException exception) when (
-            exception.JsonPointer == "/" &&
-            exception.Reason == "chart must contain at least one main judgement unit")
-        {
-            // An in-memory draft may be empty. Strict package creation still uses the unchanged v2
-            // validator and therefore fails until the author adds a scoring note.
-        }
+        V2SemanticValidator.ValidateChart(chart, source, requireMainJudgement: false);
     }
 
     private static string RequireExternalRegularFile(string path, string source, string pointer)

@@ -8,6 +8,8 @@
     <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Exercise the production stage transition policy with a synthetic recording, no Godot runtime. -->
+    <Compile Include="../../editor/scripts/stage/EditorPreviewAudio.cs" Link="Stage/EditorPreviewAudio.cs" />
     <ProjectReference Include="../chart-editor-core/ChartEditor.Core.csproj" />
     <ProjectReference Include="../../shared/DynamiteUniverse.Shared.csproj" />
     <None Include="../../schemas/chart-format-v2/examples/golden-pack/**">

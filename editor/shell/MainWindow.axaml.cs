@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -46,11 +45,8 @@ public sealed partial class MainWindow : Window
     private bool _refreshingCharts;
     private readonly WorkbenchSelection _selection = new();
     private string[] _selectedNoteIds => _selection.Parents;
-    private EditorDocument? _loadedDocument;
-    private string? _loadedChartId;
-    private string? _loadedAudioPath;
-    private long _stageRevision;
-    private long _stageLoadRevision = -1;
+    private readonly StageDocumentBinding _stageBinding = new();
+    private long _stageRevision => _stageBinding.Revision;
     private readonly WorkbenchTimingKeys _timingKeys;
     private readonly WorkbenchModalHost _modal;
     private readonly DifficultyCreationFlow _difficulty;
@@ -188,6 +184,7 @@ public sealed partial class MainWindow : Window
             _stageView.Host.SetGodotHandle(0);
             _service.Dispose();
         };
+        AttachDocumentRecovery(userDirectory);
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -287,8 +284,8 @@ public sealed partial class MainWindow : Window
     }
     internal async Task CreatePackageForVerification(EditorCreateForm form) => await CreatePackage(form);
     internal Task AddChartForVerification(EditorCreateForm form) => _difficulty.AddForVerification(form);
-    internal void CopyChartForVerification() => CopyChart();
-    internal void DeleteChartForVerification() => DeleteChart();
+    internal void CopyChartForVerification() => ReviewChartCopy(interactive: false).GetAwaiter().GetResult();
+    internal void DeleteChartForVerification() => ReviewChartDeletion(interactive: false).GetAwaiter().GetResult();
     internal void MoveChartForVerification(int direction) => MoveChart(direction);
     internal void SelectChartForVerification(string id)
     {
@@ -303,8 +300,11 @@ public sealed partial class MainWindow : Window
     internal void ApplyCurveForVerification(V2PathCurve curve) => _inspector.SetCurveForVerification(curve);
     internal void SendInvalidAuthoringForVerification() =>
         _service.SetAuthoring("SELECT", "not-a-note-type", "Center", 1, 16);
+    internal StageDocumentTarget? StageTargetForVerification => _stageBinding.Target;
+    internal StageMediaSource? StageMediaForVerification => _stageBinding.Media;
     internal void StageEventForVerification(string name, string json, bool stampCurrentEpoch = true) =>
-        StageEvent(Verification.StageFixtureMessage(name, json, stampCurrentEpoch ? _modal.Epoch : null));
+        StageEvent(Verification.StageFixtureMessage(name, json, stampCurrentEpoch ? _modal.Epoch : null,
+            _stageBinding.Target, _stageRevision));
 
     private async Task CreatePackage(EditorCreateForm? form = null)
     {
@@ -342,14 +342,6 @@ public sealed partial class MainWindow : Window
 
     internal void ApplyPackageSettingsForVerification(EditorPackageSettingsRequest request) => ApplyPackageSettings(request);
 
-    private async Task EditPackageSettings()
-    {
-        if (CurrentDocument is null) return;
-        var dialog = new PackageSettingsDialog(CurrentDocument);
-        var result = await dialog.ShowDialog<EditorPackageSettingsRequest?>(this);
-        if (result is not null) ApplyPackageSettings(result);
-    }
-
     private void ApplyPackageSettings(EditorPackageSettingsRequest request)
     {
         if (CurrentDocument is not { } document) return;
@@ -357,36 +349,13 @@ public sealed partial class MainWindow : Window
         {
             if (EditorPackageSettings.Apply(document, document.SelectedChartId, request))
             {
+                // Re-selecting the same pending source is still an explicit media replacement.
+                if ((!request.ClearChartAudio && request.ChartAudioSource is not null) ||
+                    (request.PackAudioSource is not null && document.SelectedChart.Audio is null))
+                    _stageBinding.LeaveTarget();
                 RefreshDocument();
                 Report(_text.Format("Message.SettingsApplied", document.SelectedChartId));
             }
-        }
-        catch (Exception ex) { Report(ex.Message); }
-    }
-
-    private void CopyChart()
-    {
-        if (CurrentDocument is not { } document) return;
-        try
-        {
-            var source = document.SelectedChart;
-            var (id, file, key) = EditorDifficultyNames.SuggestCopy(document);
-            document.Execute(new CopyChartCommand(source.Id, id, file, difficultyKey: key));
-            RefreshDocument();
-            Report(_text.Format("Message.ChartCopied", id));
-        }
-        catch (Exception ex) { Report(ex.Message); }
-    }
-
-    private void DeleteChart()
-    {
-        if (CurrentDocument is not { } document) return;
-        try
-        {
-            var id = document.SelectedChartId;
-            document.Execute(new DeleteChartCommand(id));
-            RefreshDocument();
-            Report(_text.Format("Message.ChartDeleted", id));
         }
         catch (Exception ex) { Report(ex.Message); }
     }
@@ -409,13 +378,15 @@ public sealed partial class MainWindow : Window
 
     private void StageEvent(StageMessage message)
     {
-        if (CurrentDocument is null || _factory.IsShuttingDown || _modal.Blocks(message)) return;
+        if (CurrentDocument is not { } current || _factory.IsShuttingDown || _modal.Blocks(message)) return;
+        if (StageDocumentBinding.IsInteraction(message.Event) &&
+            (!Ready || !_stageBinding.Accepts(current, message, _modal.Epoch))) return;
         var data = message.Data;
         switch (message.Event)
         {
             case "ready":
                 _clock.ResetSession();
-                _loadedDocument = null;
+                _stageBinding.StartStage();
                 _stageView.Host.SetGodotHandle((nint)data.GetProperty("hwnd").GetInt64(), TryGetPlatformHandle()?.Handle ?? 0);
                 _service.Send(new { command = "workbenchModal", blocked = _modal.IsOpen, epoch = _modal.Epoch, pausePlayback = _modal.PausePlayback });
                 _workspace.Ready();
@@ -439,20 +410,20 @@ public sealed partial class MainWindow : Window
                 _preferences.Changed();
                 break;
             case "selection":
-                _stageView.Host.FocusNative();
-                _selection.FromStage(CurrentDocument, data);
-                _selection.Show(CurrentDocument, _inspector);
+                _selection.FromStage(current, data);
+                _selection.Show(current, _inspector);
                 _timing.ClearRowSelection();
+                _stageView.Host.FocusNative();
                 Report(_text.Format("Message.SelectionSynced", _selectedNoteIds.Length));
                 break;
             case "place":
+                _editing.PlaceNote(current, data);
                 _tools.SetPlacementWidth(data.GetProperty("width").GetDouble());
-                _editing.PlaceNote(CurrentDocument, data);
                 break;
-            case "pathAdd": _editing.AddPathNode(CurrentDocument, data); break;
-            case "pathMove": _editing.MovePathPoint(CurrentDocument, data); break;
-            case "noteMove": _editing.MoveNote(CurrentDocument, _selectedNoteIds, data); break;
-            case "noteResize": _editing.ResizeNote(CurrentDocument, data); break;
+            case "pathAdd": _editing.AddPathNode(current, data); break;
+            case "pathMove": _editing.MovePathPoint(current, data); break;
+            case "noteMove": _editing.MoveNote(current, _selectedNoteIds, data); break;
+            case "noteResize": _editing.ResizeNote(current, data); break;
             case "timelineDuration":
                 if (data.GetProperty("revision").GetInt64() == _stageRevision)
                     _rhythmTimeline.SetAudioDuration(data.GetProperty("seconds").GetDouble());
@@ -474,11 +445,11 @@ public sealed partial class MainWindow : Window
             case "key": HandleStageKey(data); break;
             case "size": _stageView.Host.QueueSync(); break;
             case "error":
-                _loadedDocument = null;
+                _stageBinding.RequireLoad();
                 Report("Stage error · " + data.GetProperty("message").GetString());
                 break;
             case "exited":
-                _loadedDocument = null;
+                _stageBinding.StopStage();
                 _stageView.Host.SetGodotHandle(0);
                 _clock.ResetSession();
                 UpdatePlaybackText();
@@ -494,8 +465,8 @@ public sealed partial class MainWindow : Window
         var name = data.GetProperty("key").GetString() ?? "";
         if (name.Length == 4 && name.StartsWith("Key") && char.IsDigit(name[3])) name = "D" + name[3];
         if (!Enum.TryParse<Key>(name, out var key)) return;
-        if (WorkbenchTimingKeys.IsTimingKey(key) && data.TryGetProperty("loadRevision", out var load) &&
-            (load.ValueKind != JsonValueKind.Number || !load.TryGetInt64(out var generation) || generation != _stageLoadRevision)) return;
+        if (data.TryGetProperty("loadRevision", out var load) &&
+            (load.ValueKind != JsonValueKind.Number || !load.TryGetInt64(out var generation) || generation != _stageBinding.Target?.Load)) return;
         if (data.TryGetProperty("pressed", out var pressed) && pressed.ValueKind == JsonValueKind.False)
         { _timingKeys.Release(key); return; }
         var modifiers = KeyModifiers.None;
@@ -523,6 +494,7 @@ public sealed partial class MainWindow : Window
                 previous?.ChangeVersion != version) return;
             if (_curves.BlockPending()) return;
             if (CurrentDocument?.HasUnsavedChanges == true) { Report(_text["Message.SaveBeforeOpen"]); return; }
+            CheckRecoveryPackagePath(directory);
             await _curves.ReplaceDocument(() => _session.OpenAsync(directory));
             RefreshDocument();
             Report(_text.Format("Message.Opened", CurrentDocument!.Title));
@@ -541,11 +513,16 @@ public sealed partial class MainWindow : Window
         {
             var directory = destination ?? (saveAs || document.IsUnpersisted ? await PickFolder("File.SaveAs") : document.PackageDirectory);
             if (directory is null || _curves.BlockPending() || !await _curves.ConfirmVersion(document) || _curves.BlockPending()) return;
-            var result = await _session.SaveAsync(directory);
-            RefreshDocument(false);
-            Report(document.HasUnsavedChanges || _curves.HasDraft
-                ? _text.Format("Message.SavedWithNewEdits", result.DestinationDirectory)
-                : _text.Format("Message.Saved", result.DestinationDirectory));
+            CheckRecoveryPackagePath(directory);
+            var result = await SaveReviewed(document, directory);
+            if (result is null) return;
+            var warnings = result.CleanupWarnings.ToList();
+            if (result.DocumentAdopted && !RecoverySaveCommitted()) warnings.Add(_text["Message.RecoveryCleanup"]);
+            try { RefreshDocument(false); RefreshStageMediaAfterSave(); }
+            catch (Exception ex) { warnings.Add(ex.Message); } // Already committed: preview failure is not save failure.
+            var message = _text.Format(!result.DocumentAdopted || CurrentDocument?.HasUnsavedChanges == true || _curves.HasDraft
+                ? "Message.SavedWithNewEdits" : "Message.Saved", result.DestinationDirectory);
+            Report(warnings.Count == 0 ? message : message + " · " + string.Join("; ", warnings));
         }
         catch (Exception ex) { Report(_text.Format("Message.FileError", ex.Message)); }
         finally { _ioBusy = false; }
@@ -564,6 +541,9 @@ public sealed partial class MainWindow : Window
     private void RefreshDocument(bool reloadStage = true, bool refreshChartChoices = true)
     {
         var document = CurrentDocument;
+        // Revoke the old input target before refreshing controls or building the new chart. A
+        // failed encode/load or a quick A → B → A must never resurrect a retired generation.
+        if (document is null || !_stageBinding.IsCurrent(document)) _stageBinding.LeaveTarget();
         _selection.FromDocument(document);
         _selection.Show(document, _inspector);
         _timing.SetDocument(document);
@@ -611,31 +591,34 @@ public sealed partial class MainWindow : Window
     internal long StageRevision => _stageRevision;
     internal bool LastStageUpdateIncremental { get; private set; }
 
+    private StageMediaSource CurrentStageMedia() => new(_session.ResolveDigestAudio(), _session.GetCommittedPreviewAudioSha256());
+
+    private void RefreshStageMediaAfterSave()
+    {
+        if (Ready && CurrentDocument is { } doc && (!_stageBinding.IsCurrent(doc) || _stageBinding.Media != CurrentStageMedia()))
+            SendDocument();
+    }
+
     private void SendDocument()
     {
         if (!Ready || CurrentDocument is not { } document) return;
-        var chart = Encoding.UTF8.GetString(V2JsonEncoder.EncodeChart(
-            document.BuildChartSnapshot(document.SelectedChartId), requireMainJudgement: false));
-        var audioPath = _session.ResolveDigestAudio();
-        _rhythmTimeline.SetAudioSource(audioPath);
-        LastStageUpdateIncremental = ReferenceEquals(_loadedDocument, document) &&
-            _loadedChartId == document.SelectedChartId && _loadedAudioPath == audioPath;
-        var selection = _selection.StageIds(document);
-        var revision = ++_stageRevision;
-        if (LastStageUpdateIncremental)
-            _service.Update(chart, document.Title, document.Artist, audioPath, revision, selection,
-                document.SelectedChart.Difficulty.ToString(), document.SelectedChart.Level, document.SelectedChart.Key.ToString());
-        else
+        var chart = document.BuildStageSnapshot(document.SelectedChartId);
+        var media = CurrentStageMedia();
+        _rhythmTimeline.SetAudioSource(media.Path);
+        LastStageUpdateIncremental = _stageBinding.Publish(document, media);
+        if (!LastStageUpdateIncremental)
         {
-            _timingKeys.ResetHeld(); _stageLoadRevision = revision;
-            _service.Load(chart, document.Title, document.Artist, audioPath, _clock.Bar, revision, selection,
-                document.SelectedChart.Difficulty.ToString(), document.SelectedChart.Level, document.SelectedChart.Key.ToString());
+            _timingKeys.ResetHeld();
+            _rhythmTimeline.SetAudioDuration(0); // A same-path replacement may have a different length.
         }
-        _loadedDocument = document;
-        _loadedChartId = document.SelectedChartId;
-        _loadedAudioPath = audioPath;
-        SendAuthoring();
-        _service.Send(new { command = "gamePreview", enabled = _stageView.GamePreviewEnabled });
+        _service.SendDocument(LastStageUpdateIncremental, _stageBinding.Target!, media,
+            chart, document.Title, document.Artist, _clock.Bar, _stageRevision, _selection.StageIds(document),
+            document.SelectedChart.Difficulty.ToString(), document.SelectedChart.Level);
+        if (!LastStageUpdateIncremental)
+        {
+            SendAuthoring();
+            _service.Send(new { command = "gamePreview", enabled = _stageView.GamePreviewEnabled });
+        } // Tool/view changes have their own ordered commands. Do not insert barriers after every note edit.
     }
 
     private WorkbenchPreferences CapturePreferences() => new()
@@ -851,11 +834,11 @@ public sealed partial class MainWindow : Window
     {
         if (!_ioBusy && !_closePending && !ShortcutsVisible && !_modal.IsOpen && !_curves.BlockPending()) _bpmImport.Show();
     }
-    private async void SettingsClicked(object? sender, RoutedEventArgs e) => await EditPackageSettings();
-    private void CopyChartClicked(object? sender, RoutedEventArgs e) => CopyChart();
+    private async void SettingsClicked(object? sender, RoutedEventArgs e) => await ReviewPackageSettings();
+    private async void CopyChartClicked(object? sender, RoutedEventArgs e) => await ReviewChartCopy(interactive: true);
     private void MoveChartUpClicked(object? sender, RoutedEventArgs e) => MoveChart(-1);
     private void MoveChartDownClicked(object? sender, RoutedEventArgs e) => MoveChart(1);
-    private void DeleteChartClicked(object? sender, RoutedEventArgs e) => DeleteChart();
+    private async void DeleteChartClicked(object? sender, RoutedEventArgs e) => await ReviewChartDeletion(interactive: true);
     private async void SaveClicked(object? sender, RoutedEventArgs e) => await SavePackage(false);
     private async void SaveAsClicked(object? sender, RoutedEventArgs e) => await SavePackage(true);
     private async void VideoExportClicked(object? sender, RoutedEventArgs e) => await _videoExport.Show(this,

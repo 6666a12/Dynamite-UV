@@ -71,6 +71,7 @@
                   <Separator />
                   <MenuItem Header="{local:Tr File.Save}" InputGesture="Ctrl+S" Click="SaveClicked" />
                   <MenuItem Header="{local:Tr File.SaveAs}" InputGesture="Ctrl+Shift+S" Click="SaveAsClicked" />
+                  <MenuItem Header="{local:Tr File.ValidatePlay}" Click="CheckPlayabilityClicked" />
                   <Separator />
                   <MenuItem x:Name="VideoExportMenuItem" Header="{local:Tr VideoExport.Menu}" Click="VideoExportClicked" />
                 </MenuFlyout>

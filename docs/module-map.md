@@ -99,7 +99,7 @@ presentation 不引用 client/editor，不读取两端全局会话或设置；na
 | `ProjectWorkspaceSession` / `WorkbenchLayoutSession` | 当前窗口从起始页进入制谱工作区，首次启动/显式重试舞台；进入项目时挂接和恢复 Dock | 文件选择、会话采纳/撤销仍属 Shell 与 EditorDocumentSession；IPC/进程由 GodotStageService 负责。没有挂接 Dock 就不写布局 |
 | `WorkbenchModalHost` / `DifficultyCreationFlow` | 主窗内表单的生命周期、焦点、浮动工作台和原生输入边界 / 将差分表单接到会话 | 表单负责输入与可取消的预检；主窗口只装配宿主并在提交后刷新。其他表单可复用宿主，无须依赖差分模型 |
 
-未落盘草稿新增难度时必须保留外部音频/封面映射；会话成功保存后才 MarkSaved。磁盘发布后的清理错误不保证回滚，不能把异常等同于“完全没写盘”。
+未落盘草稿新增难度时必须保留外部音频/封面映射。会话只确认实际提交的版本和媒体选择；提交后无法清理备份时，writer 返回成功及清理警告，不回滚作者已经保存的工作。
 
 旧编辑 HUD、设置页和画布实现已删除。现行舞台预览不直接修改文档，编辑请求通过 Shell 的文档命令提交。
 
@@ -139,9 +139,10 @@ Godot 场景绑定继续使用原入口文件及类名。以下分部文件用�
 | `editor/shell/ShellChartEditor.cs` | 把舞台、Inspector 和 Timing 的 BPM/Scroll 请求转换为原子文档命令，窗口不堆编辑规则 |
 | `WorkbenchTimingKeys` / `TimingView` / `ChartOffsetNudge` | Shell 统一路由两端的按下、重复和释放；Timing 展示当前差分的毫秒值，文档拥有偏移手势和撤销边界。舞台复用录音时间与增量更新，不自行修改差分 |
 | `WorkbenchTimeline` / `TimelineRhythmData` / `TimelineTrackLayout` / `TimelineView` | 当前差分录音时长与小节换算；按轨投影真实起音、长条及判定刻痕；布局索引、可见区几何；Avalonia 绘制及冻结拖动。控件只请求导航，预览时钟仍由 Godot 持有。 |
+| `StageDocumentBinding` / `StageCommandOutbox` / `EditorStaticStagePlan` | 工作台受理输入前比对已加载目标；后台写端仅合并相邻同代显示快照。静态图形计划保留完整输入、按可视范围选择点和段，原生舞台用显示槽复用节点；这些对象都不持有作者命令历史。 |
 | `StageFrameDispatch` / `WorkbenchPreviewClock` | 有序投递原生输入与播放边界，同一段待显示帧只保留最后一帧；显示舞台确认的秒数/小节，并区分暂停和主动向后跳转。两者都不启动计时器或控制音频资源。 |
 | `EditorBarGuideGrid` / `EditorBarGuides` | 在已有 BPM/Scroll 映射上采样固定分度，再在编辑态按轨裁剪、分层绘制和标注。各轨显示档位由 Shell 会话保存，既不生成 Note，也不改变吸附 |
-| `tools/chart-editor-core/Documents/` | 文档、会话、创建/打开/保存、Digest 与校验；`EditorGameplayDigest.cs` 为纯核心服务，`EditorPackageSettings.cs` 原子应用包/差分设置，只有非媒体改动进入谱面历史；会话继续负责显式保存 |
+| `tools/chart-editor-core/Documents/` | 作者文档、命令历史、媒体删除授权和差分绑定；会话负责显式保存及内存版本采用。`EditorDiskBaseline` / `EditorPackageMerge` 保留读到的磁盘代并核对两边改动；`Documents/Recovery/` 保护未保存工作，不回写谱包。底层文件归属、受影响文件的提交日志与恢复由 shared 的 `V2PackageWriter` 拥有，Shell 只展示选择 |
 | `tools/chart-editor-core/Canvas/` | 现行舞台使用的坐标和时间换算、放置草稿、路径投影与文档命令适配。手势接线以 `editor/scripts/stage/EditorStageAuthoring.cs` 与 Shell 命令入口为准 |
 | `EditorCommands.cs` | `IEditorCommand` 与组合事务；具体命令位于 `Commands/`，命名空间/API 保持 |
 

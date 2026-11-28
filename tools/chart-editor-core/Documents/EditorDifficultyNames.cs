@@ -15,7 +15,8 @@ public static class EditorDifficultyNames
             var suffix = n == 1 ? "-copy" : $"-copy-{n}";
             var id = source.Id[..Math.Min(source.Id.Length, 64 - suffix.Length)] + suffix;
             var file = $"charts/{id}.json";
-            if (document.Charts.Any(chart => chart.Id == id) || !EditorMediaSlots.Available(document, occupied, file)) continue;
+            if (document.Charts.Any(chart => chart.Id == id) || !EditorMediaSlots.Available(document, occupied, file) ||
+                document.InspectChartCopy(source.Id, id).Effect == EditorBindingEffect.Conflict) continue;
             return (id, file, source.Difficulty == V2Difficulty.Custom ? NextCustomKey(document, source.DifficultyKey!) : null);
         }
     }

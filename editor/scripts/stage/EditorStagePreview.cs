@@ -9,6 +9,7 @@ namespace DynamiteUniverse.Editor;
 public partial class EditorStagePreview : Control
 {
     private readonly GameplayStageRenderer _renderer;
+    private readonly EditorStaticStageDisplay _staticDisplay;
     private readonly EditorPlacementOverlay _placementOverlay;
     private readonly EditorBarGuides _barGuides = new();
     public void SetBarGuides(int left, int center, int right) => _barGuides.SetLevels(left, center, right);
@@ -108,7 +109,7 @@ public partial class EditorStagePreview : Control
         _stageRoot.AddChild(_barGuides);
         _stageRoot.AddChild(_renderer);
         _renderer.BuildCommunityStageChrome(40f, gameplayHud: true);
-        _renderer.SetNotes(_notes);
+        _staticDisplay = new(_renderer);
         _playbackRoot = new Node2D { Name = "AutoPlayback", Position = new Vector2(0, 40), Visible = false };
         _stageRoot.AddChild(_playbackRoot);
         _autoPreview = new(_playbackRoot);
@@ -124,12 +125,14 @@ public partial class EditorStagePreview : Control
         _hudRoot = new Node2D { Name = "EditorHud", ZIndex = 15 };
         AddChild(_hudRoot);
         Resized += LayoutStage;
+        VisibilityChanged += RefreshStaticDisplay;
         GuiInput += input => HandlePointerInput(input);
     }
 
     public override void _Ready()
     {
         _hud = new EditorPreviewHud(_hudRoot, () => PauseRequested?.Invoke(), () => TransportRequested?.Invoke());
+        GetViewport().SizeChanged += RefreshStaticDisplay; // Canvas stretch can change without a logical Control resize.
         LayoutStage();
     }
 
@@ -165,8 +168,7 @@ public partial class EditorStagePreview : Control
             if ((_playing || _gamePreview) && _adapted is not null) _autoPreview.Reset(_adapted, _currentTime, _playerSpeed);
             SetPlaybackVisible(_playing || _gamePreview);
             if (_gamePreview) _autoPreview.SetPaused(!_playing);
-            _renderer.SetPreviewBar(value);
-            _renderer.SetPreviewTime(_currentTime);
+            RefreshStaticDisplay();
             RefreshPlacementPreview();
             _selectionOverlay.QueueRedraw();
         }
@@ -192,17 +194,15 @@ public partial class EditorStagePreview : Control
         _authoring.Cancel();
         _adapted = adapted;
         _metadata = adapted.Metadata;
-        _renderer.NoteVisibilityFilter = note => note.V2Metadata is not { } source ||
-            adapted.RuntimeIdsBySourceId.ContainsKey(source.SourceId);
+        // Authoring, marquee, queries and playback always retain the complete adapted graph.
         _notes = adapted.RuntimeChart.AllNotes.ToArray();
-        _renderer.SetPreviewDistanceProvider((note, time) => (float)DistancePixels(note, time));
-        _renderer.SetNotes(_notes);
+        _staticDisplay.SetSource(_notes, adapted.Metadata);
         _selection = new HashSet<int>();
         if (!preserveCurrentBar)
         {
             _panOffsetX = 0;
             _panOffsetY = 0;
-            LayoutStage();
+            LayoutStage(refreshStatic: false); // CurrentBar below publishes the final clock and mode.
         }
         CurrentBar = second is { } time ? adapted.Metadata.BpmTimeline.RuntimeBarAt(time)
             : preserveCurrentBar ? _currentBar : 0;
@@ -212,7 +212,7 @@ public partial class EditorStagePreview : Control
     {
         _playerSpeed = multiplier;
         if (_playbackVisible) _autoPreview.SetSpeed(multiplier);
-        _renderer.SetPreviewTime(_currentTime);
+        RefreshStaticDisplay();
         RefreshPlacementPreview();
         _selectionOverlay.QueueRedraw();
     }
@@ -295,7 +295,27 @@ public partial class EditorStagePreview : Control
             _metadata.ScrollMap.RuntimeSpeedAt(note.BarTime), _playerSpeed,
             note.V2Metadata?.ScrollSpeedMultiplier ?? 1.0);
 
-    private void LayoutStage()
+    private void RefreshStaticDisplay()
+    {
+        if (_metadata is null) return;
+        // ClipContents clips the entire Control, not the inner 16:9 design rectangle. Use
+        // the actual renderer-to-Control transform including both PAN axes and the 40px rail offset.
+        var visible = !_playbackVisible && IsVisibleInTree() && Size.X > 0 && Size.Y > 0;
+        var view = EditorStaticViewport.Unbounded;
+        if (visible)
+        {
+            var transform = _stageRoot.Transform * _renderer.Transform;
+            var screen = GetScreenTransform();
+            if (transform.X.Y == 0 && transform.Y.X == 0 && transform.X.X == transform.Y.Y &&
+                screen.X.Y == 0 && screen.Y.X == 0)
+                view = EditorStaticViewport.FromControl(Size.X, Size.Y, transform.Origin.X, transform.Origin.Y,
+                    transform.X.X, Mathf.Min(screen.X.X, screen.Y.Y));
+        }
+        _staticDisplay.Refresh(visible, view, _currentTime, _playerSpeed);
+    }
+
+    private void LayoutStage() => LayoutStage(refreshStatic: true);
+    private void LayoutStage(bool refreshStatic)
     {
         var scale = Mathf.Min(Size.X / 1920f, Size.Y / 1080f);
         _stageScale = scale;
@@ -311,6 +331,7 @@ public partial class EditorStagePreview : Control
         _barGuides.SetViewport(visibleStage);
         _placementOverlay.SetVisibleStage(visibleStage);
         _selectionOverlay.Size = Size;
+        if (refreshStatic) RefreshStaticDisplay();
         _selectionOverlay.QueueRedraw();
     }
 

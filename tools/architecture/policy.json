@@ -196,7 +196,7 @@
         "../chart-editor-core/ChartEditor.Core.csproj",
         "../../shared/DynamiteUniverse.Shared.csproj"
       ],
-      "source_links": [],
+      "source_links": ["../../editor/scripts/stage/EditorPreviewAudio.cs"],
       "packages": []
     },
     "tools/store-browse-tests/StoreBrowseTests.csproj": {

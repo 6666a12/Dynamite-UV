@@ -5,7 +5,7 @@ namespace DynamiteUniverse.Editor.Shell;
 
 public sealed record StageMessage(string Event, JsonElement Data);
 public sealed record StageAudioSnapshot(double Second, double AudioSecond, bool Playing,
-    bool Paused, bool PanSuspended, int Loads, int Restarts);
+    bool Paused, bool PanSuspended, int Loads, int Restarts, string? AudioSha256 = null);
 
 public sealed class GodotStageService : IDisposable
 {
@@ -14,6 +14,7 @@ public sealed class GodotStageService : IDisposable
         TaskCompletionSource<StageAudioSnapshot>> _audioSnapshots = new();
     private long _nextRequestId;
     private Process? _process;
+    private StageCommandOutbox? _outbox;
     private bool _disposed;
 
     public event Action<StageMessage>? MessageReceived;
@@ -28,6 +29,7 @@ public sealed class GodotStageService : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_process is { HasExited: false }) return;
+            _outbox?.Stop(false); _outbox = null;
             _process?.Dispose();
             _process = null;
             NativeHandle = 0;
@@ -43,6 +45,7 @@ public sealed class GodotStageService : IDisposable
             }
             var process = Process.Start(start) ?? throw new InvalidOperationException("Unable to launch Godot");
             _process = process;
+            _outbox = new(line => Write(process, line), error => StageWriteFailed(process, error));
             process.OutputDataReceived += (_, e) =>
             {
                 lock (_writeLock) { if (!_disposed && ReferenceEquals(process, _process)) ParseLine(e.Data); }
@@ -59,6 +62,7 @@ public sealed class GodotStageService : IDisposable
                 {
                     if (_disposed || !ReferenceEquals(process, _process)) return;
                     NativeHandle = 0;
+                    _outbox?.Stop(false);
                     FailSnapshots(new IOException("The stage exited"));
                     MessageReceived?.Invoke(new StageMessage("exited", JsonSerializer.SerializeToElement(new { })));
                 }
@@ -74,19 +78,37 @@ public sealed class GodotStageService : IDisposable
     private bool TrySend(object command)
     {
         var line = JsonSerializer.Serialize(command);
-        string? error = null;
-        lock (_writeLock)
+        return Enqueue(() => line);
+    }
+
+    private bool Enqueue(Func<string> line, StageDocumentTarget? replaceable = null, bool graph = false)
+    {
+        Process? process = null;
+        try
         {
-            if (_disposed || _process is not { HasExited: false }) return false;
-            try { Write(_process, line); return true; }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException)
+            lock (_writeLock)
             {
-                error = ex.Message;
-                FailSnapshots(ex);
+                if (_disposed || _process is not { HasExited: false } current || _outbox is null) return false;
+                process = current;
+                try { return _outbox.Post(line, replaceable, graph); }
+                catch (IOException) { _outbox.Stop(false); throw; }
             }
         }
-        RuntimeError?.Invoke("Stage write failed: " + error);
-        return false;
+        catch (IOException ex) { if (process is not null) StageWriteFailed(process, ex); return false; }
+    }
+
+    private void StageWriteFailed(Process process, Exception error)
+    {
+        lock (_writeLock)
+        {
+            if (_disposed || process != _process) return;
+            FailSnapshots(error);
+        }
+        RuntimeError?.Invoke("Preview connection stopped: " + error.Message);
+        // A partially delivered command is not recoverable by resuming on this pipe. The normal exited/retry
+        // lifecycle invalidates the stage target; no author document is closed or marked saved.
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
 
     private static void Write(Process process, string line)
@@ -95,12 +117,25 @@ public sealed class GodotStageService : IDisposable
         process.StandardInput.Flush();
     }
 
-    public void Load(string chartJson, string title, string artist, string? audioPath, double bar,
-        long revision, IReadOnlyList<string> selection, string difficulty = "", int? level = null, string? curveOwner = null) =>
-        Send(new { command = "load", chart = chartJson, title, artist, audioPath, bar, revision, selection, difficulty, level, curveOwner });
-    public void Update(string chartJson, string title, string artist, string? audioPath,
-        long revision, IReadOnlyList<string> selection, string difficulty = "", int? level = null, string? curveOwner = null) =>
-        Send(new { command = "update", chart = chartJson, title, artist, audioPath, revision, selection, difficulty, level, curveOwner });
+    internal void SendDocument(bool incremental, StageDocumentTarget target, StageMediaSource media,
+        DynamiteUniverse.Shared.Chart.V2.V2Chart snapshot, string title, string artist, double bar, long revision, IReadOnlyList<string> selection,
+        string difficulty, int? level)
+    {
+        var ids = selection.ToArray();
+        Enqueue(() => EncodeDocument(incremental, target, media, snapshot, title, artist, bar, revision, ids, difficulty, level),
+            incremental ? target : null, graph: true);
+    }
+
+    internal static string EncodeDocument(bool incremental, StageDocumentTarget target, StageMediaSource media,
+        DynamiteUniverse.Shared.Chart.V2.V2Chart snapshot, string title, string artist, double bar, long revision,
+        string[] selection, string difficulty, int? level) => JsonSerializer.Serialize(new
+        {
+            command = incremental ? "update" : "load", target = target.Wire,
+            chart = System.Text.Encoding.UTF8.GetString(DynamiteUniverse.Shared.Chart.V2.V2JsonEncoder.EncodeChart(snapshot, false)),
+            title, artist, audioPath = media.Path, audioSha256 = media.CommittedSha256, bar, revision, selection,
+            difficulty, level, curveOwner = target.ChartKey,
+        });
+
     public bool TogglePlayback(bool playing, long clockRequest = 0) => TrySend(new { command = "play", playing, clockRequest });
     public bool Seek(double bar, long clockRequest = 0) => TrySend(new { command = "seek", bar, clockRequest });
     public void SetPlayerSpeed(double multiplier) => Send(new { command = "playerSpeed", multiplier });
@@ -134,9 +169,8 @@ public sealed class GodotStageService : IDisposable
             process = _process;
             _process = null;
             FailSnapshots(new ObjectDisposedException(nameof(GodotStageService)));
+            _outbox?.Stop(sendQuit: true); _outbox = null;
             if (process is null) return;
-            try { if (!process.HasExited) Write(process, "{\"command\":\"quit\"}"); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
         }
         // Never hold the event/write lock while waiting for redirected readers to finish.
         try
@@ -175,7 +209,8 @@ public sealed class GodotStageService : IDisposable
                 var snapshot = new StageAudioSnapshot(root.GetProperty("second").GetDouble(),
                     root.GetProperty("audioSecond").GetDouble(), root.GetProperty("audioPlaying").GetBoolean(),
                     root.GetProperty("audioPaused").GetBoolean(), root.GetProperty("panSuspended").GetBoolean(),
-                    root.GetProperty("audioLoads").GetInt32(), root.GetProperty("audioRestarts").GetInt32());
+                    root.GetProperty("audioLoads").GetInt32(), root.GetProperty("audioRestarts").GetInt32(),
+                    root.TryGetProperty("audioSha256", out var hash) ? hash.GetString() : null);
                 if (!double.IsFinite(snapshot.Second) || !double.IsFinite(snapshot.AudioSecond))
                     throw new FormatException("Non-finite audio position");
                 if (_audioSnapshots.TryRemove(request.Value, out var source)) source.TrySetResult(snapshot);

@@ -128,6 +128,8 @@ internal static class PackageTransactionTests
         var root = Path.Combine(Path.GetTempPath(), "dynamite-universe-cleanup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         string? protectedBackup = null;
+        var previousRegistry = WriterTransaction.TestRegistry;
+        WriterTransaction.TestRegistry = Path.Combine(root, "private-receipts");
         try
         {
             var source = Path.Combine(root, "source");
@@ -139,23 +141,28 @@ internal static class PackageTransactionTests
             File.WriteAllBytes(replacementAudio, expectedAudio);
             var pack = document.BuildPackSnapshot() with { Title = "Saved before cleanup failed" };
             var charts = document.BuildAllChartSnapshots();
+            var previousChart = File.ReadAllBytes(Path.Combine(source, "chart_hard.json"));
+            var unchangedChart = File.ReadAllBytes(Path.Combine(source, "chart_custom.json"));
             V2PackageWriter.PublicationInterceptor = relative =>
             {
                 if (relative != "meta.json") return;
-                protectedBackup = Directory.EnumerateFiles(source,
-                    "chart_hard.json.dynamite-universe-backup-*").Single();
+                var work = Directory.EnumerateDirectories(root, "source.dynamite-universe-tx-*").Single();
+                protectedBackup = Directory.EnumerateFiles(work, "old-*")
+                    .Single(path => File.ReadAllBytes(path).SequenceEqual(previousChart));
                 File.SetAttributes(protectedBackup, FileAttributes.ReadOnly);
             };
-            ExpectException<AggregateException>(() => V2PackageWriter.Write(new V2PackageWriteRequest
+            var result = V2PackageWriter.Write(new V2PackageWriteRequest
             {
                 SourceDirectory = source, DestinationDirectory = source, Pack = pack, Charts = charts,
                 ExternalResources = [new V2ExternalResourceMapping(replacementAudio, "audio.wav")],
-            }), "backup cleanup failure is reported after publication");
+            });
+            Check(result.CleanupWarnings.Count > 0 && result.SourceGeneration == V2PackageWriter.GetGeneration(source),
+                "read-only backup cleanup failure returns already committed with warning");
             Check(File.ReadAllBytes(Path.Combine(source, "audio.wav")).SequenceEqual(expectedAudio) &&
                   File.ReadAllBytes(Path.Combine(source, "meta.json")).SequenceEqual(V2JsonEncoder.EncodePack(pack)) &&
-                  pack.Charts.All(entry => File.ReadAllBytes(Path.Combine(source, entry.File))
-                      .SequenceEqual(V2JsonEncoder.EncodeChart(charts[entry.Id]))),
-                "cleanup failure preserves all published JSON and resource bytes");
+                  File.ReadAllBytes(Path.Combine(source, "chart_hard.json")).SequenceEqual(V2JsonEncoder.EncodeChart(charts["hard"])) &&
+                  File.ReadAllBytes(Path.Combine(source, "chart_custom.json")).SequenceEqual(unchangedChart),
+                "cleanup failure preserves published JSON, resource bytes and untouched chart formatting");
             Check(EditorPackageRepository.Open(source).Title == pack.Title,
                 "published package strictly reopens despite a leftover backup");
             Check(!FindStagingDirectories(root).Any(),
@@ -166,6 +173,7 @@ internal static class PackageTransactionTests
             V2PackageWriter.PublicationInterceptor = null;
             if (protectedBackup is not null && File.Exists(protectedBackup))
                 File.SetAttributes(protectedBackup, FileAttributes.Normal);
+            WriterTransaction.TestRegistry = previousRegistry;
             Directory.Delete(root, recursive: true);
         }
     }
@@ -174,6 +182,8 @@ internal static class PackageTransactionTests
     {
         var root = Path.Combine(Path.GetTempPath(), "du-incomplete-rollback-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        var previousRegistry = WriterTransaction.TestRegistry;
+        WriterTransaction.TestRegistry = Path.Combine(root, "private-receipts");
         try
         {
             var source = Path.Combine(root, "source");
@@ -189,14 +199,16 @@ internal static class PackageTransactionTests
             V2PackageWriter.PublicationInterceptor = relative =>
             {
                 if (relative != "meta.json") return;
-                // A directory at a published file path prevents both deletion and restoration.
-                File.Delete(chartPath);
+                // Simulate an author taking ownership of a path during publication. The moved
+                // bytes can be returned later; while the conflict exists recovery changes NOTHING.
+                File.Move(chartPath, Path.Combine(root, "displaced-new-chart"));
                 Directory.CreateDirectory(chartPath);
                 throw publicationFailure;
             };
             try
             {
-                V2PackageWriter.Write(BuildWriteRequest(document, source, source));
+                V2PackageWriter.Write(BuildWriteRequest(document, source, source) with
+                { Pack = document.BuildPackSnapshot() with { Title = "force a changed metadata slot" } });
                 Check(false, "incomplete rollback must report failure");
             }
             catch (AggregateException exception)
@@ -206,15 +218,22 @@ internal static class PackageTransactionTests
                     "incomplete rollback retains publication and rollback errors");
             }
             Check(File.ReadAllBytes(audioPath).SequenceEqual(originalAudio) &&
+                  !File.Exists(Path.Combine(source, "meta.json")) && Directory.Exists(chartPath),
+                "conflicted rollback preserves the author's replacement rather than partially restoring");
+            var work = Directory.EnumerateDirectories(root, "source.dynamite-universe-tx-*").Single();
+            Check(Directory.EnumerateFiles(work, "old-*").Any(file => File.ReadAllBytes(file).SequenceEqual(originalChart)),
+                "validated original chart backup remains available for recovery");
+            Directory.Delete(chartPath, recursive: false);
+            File.Move(Path.Combine(root, "displaced-new-chart"), chartPath);
+            V2PackageWriter.PublicationInterceptor = null;
+            Check(V2PackageWriter.Recover(source).Count == 0 && File.ReadAllBytes(chartPath).SequenceEqual(originalChart) &&
                   File.ReadAllBytes(Path.Combine(source, "meta.json")).SequenceEqual(originalMeta),
-                "rollback continues restoring other files after one restore fails");
-            var backup = Directory.GetFiles(source, "chart_hard.json.dynamite-universe-backup-*").Single();
-            Check(File.ReadAllBytes(backup).SequenceEqual(originalChart),
-                "unrestored chart backup remains available for recovery");
+                "recovery finishes restoring the complete prior generation after the author resolves the conflict");
         }
         finally
         {
             V2PackageWriter.PublicationInterceptor = null;
+            WriterTransaction.TestRegistry = previousRegistry;
             Directory.Delete(root, recursive: true);
         }
     }

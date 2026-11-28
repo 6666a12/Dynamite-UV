@@ -9,13 +9,17 @@ namespace DynamiteUniverse.Editor;
 public sealed class EditorStageIpc : IDisposable
 {
     private const string EventPrefix = "DYNA_STAGE ";
-    private readonly ConcurrentQueue<string> _pending = new();
+    // Backpressure stays on the stdin reader, never on Godot's scene thread. Without a bound the
+    // reader could drain an unlimited number of full chart strings while a long chart was adapting.
+    private readonly BlockingCollection<string> _pending = new(4);
+    private readonly CancellationTokenSource _shutdown = new();
     private readonly object _outputLock = new();
     private StreamReader? _reader;
     private Thread? _readerThread;
     private volatile bool _stopping;
 
-    public bool Ended { get; private set; }
+    private volatile bool _inputEnded;
+    public bool Ended => _inputEnded && _pending.Count == 0;
     // Every event carries the interaction boundary at which it was produced. The Shell can
     // discard stale authoring input even if its dispatcher delivers it after a sheet closed.
     public long WorkbenchEpoch { get; set; }
@@ -29,7 +33,9 @@ public sealed class EditorStageIpc : IDisposable
 
     public void Drain(Action<string, JsonElement> handle)
     {
-        while (_pending.TryDequeue(out var line))
+        // One queue slice per frame. Never drain indefinitely while the background producer refills it.
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (var count = 0; count < 12 && (count == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 4) && _pending.TryTake(out var line); ++count)
         {
             try
             {
@@ -137,8 +143,14 @@ public sealed class EditorStageIpc : IDisposable
         writer.WriteBoolean("moveStartEdge", request.MoveStartEdge);
         writer.WriteNumber("edge", request.Edge);
         writer.WriteNumber("widthStep", request.WidthStep);
+        writer.WriteNumber("fixedEdge", request.FixedEdge);
+        writer.WriteNumber("track", (int)request.Track);
+        writer.WriteNumber("type", (int)request.Type);
     });
 
+    // Set only when Load has installed the chart; never label old pixels with a requested target.
+    public JsonElement? DocumentTarget { get; set; }
+    public long BaseRevision { get; set; } = -1;
     public long LoadRevision { get; set; } = -1;
     public void SendKey(Key key, bool ctrl, bool shift, bool alt, bool pressed = true, bool echo = false) => Emit("key", writer =>
     {
@@ -152,7 +164,7 @@ public sealed class EditorStageIpc : IDisposable
     });
 
     public void SendAudioSnapshot(long requestId, double second, double audioSecond,
-        bool playing, bool paused, bool panSuspended, int loads, int restarts) => Emit("audioSnapshot", writer =>
+        bool playing, bool paused, bool panSuspended, int loads, int restarts, string? audioSha256) => Emit("audioSnapshot", writer =>
         {
             writer.WriteNumber("requestId", requestId);
             writer.WriteNumber("second", second);
@@ -160,6 +172,7 @@ public sealed class EditorStageIpc : IDisposable
             writer.WriteBoolean("audioPlaying", playing);
             writer.WriteBoolean("audioPaused", paused);
             writer.WriteBoolean("panSuspended", panSuspended);
+            writer.WriteString("audioSha256", audioSha256);
             writer.WriteNumber("audioLoads", loads);
             writer.WriteNumber("audioRestarts", restarts);
         });
@@ -176,6 +189,7 @@ public sealed class EditorStageIpc : IDisposable
     public void Dispose()
     {
         _stopping = true;
+        _shutdown.Cancel();
         try { _reader?.Dispose(); }
         catch (Exception) { }
         _reader = null;
@@ -190,11 +204,11 @@ public sealed class EditorStageIpc : IDisposable
             {
                 var line = _reader?.ReadLine();
                 if (line is null) break;
-                _pending.Enqueue(line);
+                _pending.Add(line, _shutdown.Token);
             }
         }
         catch (Exception) { }
-        Ended = !_stopping;
+        _inputEnded = !_stopping;
     }
 
     private void Emit(string name, Action<Utf8JsonWriter> body)
@@ -208,6 +222,13 @@ public sealed class EditorStageIpc : IDisposable
             writer.WriteStartObject();
             writer.WriteString("event", name);
             writer.WriteNumber("workbenchEpoch", WorkbenchEpoch);
+            // Frame ticks already carry their own revision. Stamp every authoring route,
+            // including keyboard shortcuts that may mutate the document or its history.
+            if (name is "selection" or "place" or "pathAdd" or "pathMove" or "noteMove" or "noteResize" or "key" or "contextAction")
+            {
+                if (DocumentTarget is { } target) { writer.WritePropertyName("target"); target.WriteTo(writer); }
+                writer.WriteNumber("baseRevision", BaseRevision);
+            }
             body(writer);
             writer.WriteEndObject();
         }

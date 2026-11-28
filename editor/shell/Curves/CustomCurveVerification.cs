@@ -30,6 +30,7 @@ internal static class CustomCurveVerification
         try
         {
             w.Show(); await w.OpenPackageForVerification(pack); Dispatcher.UIThread.RunJobs();
+            w.StageEventForVerification("ready", "{\"hwnd\":0}");
             var doc = w.CurrentDocument!; var version = doc.ChangeVersion;
             var timing = w.Timing; var inspector = w.GetVisualDescendants().OfType<InspectorView>().Single();
             var sc = timing.FindControl<ComboBox>("ScrollCurveChoice")!; var pc = inspector.FindControl<ComboBox>("CurveChoice")!;

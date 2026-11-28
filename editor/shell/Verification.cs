@@ -45,7 +45,13 @@ internal static class Verification
         var window = new MainWindow(Path.Combine(root, "user-data"));
         try
         {
+            await ChartAuthorImpactVerification.Run(Path.Combine(root, "chart-author-intent"), Check);
+            if (Environment.GetCommandLineArgs().Contains("--author-intent")) return failed ? 1 : 0;
             await SaveInteractionVerification.Run(Path.Combine(root, "save-interactions"), Check);
+            await SaveConflictVerification.Run(Path.Combine(root, "save-conflicts"), Check);
+            await StageBoundaryVerification.Run(Path.Combine(root, "stage-boundaries"), Check);
+            await WorkbenchRecoveryVerification.Run(Path.Combine(root, "author-recovery"), Check);
+            StageCommandOutboxVerification.Run(Check);
             await CustomCurveVerification.Run(Path.Combine(root, "custom-curves"), Check);
             await AddDifficultyFormVerification.Run(Path.Combine(root, "difficulty-form"), Check);
             await WorkbenchModalVerification.Run(Path.Combine(root, "modal-host"), Check);
@@ -66,6 +72,7 @@ internal static class Verification
             TypographyVerification.CheckTitle(window, "StatusText", "Main UI", Check);
             TypographyVerification.CheckArtwork(Check);
             await window.OpenPackageForVerification(source);
+            window.StageEventForVerification("ready", "{\"hwnd\":0}");
             Dispatcher.UIThread.RunJobs();
             Check("Shell opens a strict v2 package", window.CurrentDocument?.Title == "Shell Fixture" &&
                 window.CurrentDocument.SelectedChart.Notes.Count == 1);
@@ -682,11 +689,17 @@ internal static class Verification
         Dispatcher.UIThread.RunJobs();
     }
 
-    internal static StageMessage StageFixtureMessage(string name, string json, long? epoch)
+    internal static StageMessage StageFixtureMessage(string name, string json, long? epoch,
+        StageDocumentTarget? target = null, long baseRevision = -1)
     {
-        // A normal fixture event models new native input. Explicit old or absent epochs stay testable.
+        // Model what the currently loaded stage would emit; never replace an explicit stale field.
         var payload = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
         if (epoch is { } value && !payload.ContainsKey("workbenchEpoch")) payload["workbenchEpoch"] = value;
+        if (target is not null && StageDocumentBinding.IsInteraction(name))
+        {
+            if (!payload.ContainsKey("target")) payload["target"] = System.Text.Json.JsonSerializer.SerializeToNode(target.Wire);
+            if (!payload.ContainsKey("baseRevision")) payload["baseRevision"] = baseRevision;
+        }
         return new StageMessage(name, System.Text.Json.JsonSerializer.SerializeToElement(payload));
     }
 

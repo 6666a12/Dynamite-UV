@@ -253,10 +253,22 @@ public partial class GameplayStageRenderer : Node2D
             note.BarTime - _previewBar) * _remainingScale;
     }
 
+    /// <summary>The editor owns visible slots, but uses the same clipping, caps and tessellated geometry.</summary>
+    public void PositionEditorPreviewLink(Note from, Note to, Polygon2D body, SustainOutline? frame,
+        float fromRemaining, float toRemaining) => ApplyLinkGeometry((from, to, body, frame),
+            GameplayVisualMapper.PositionAt(from, fromRemaining, MirrorEnabled),
+            GameplayVisualMapper.PositionAt(to, toRemaining, MirrorEnabled));
+
     private void UpdateLink((Note From, Note To, Polygon2D Body, SustainOutline? Frame) link)
     {
         var a = GameplayVisualMapper.PositionAt(link.From, Remaining(link.From), MirrorEnabled);
         var b = GameplayVisualMapper.PositionAt(link.To, Remaining(link.To), MirrorEnabled);
+        ApplyLinkGeometry(link, a, b);
+    }
+
+    private void ApplyLinkGeometry((Note From, Note To, Polygon2D Body, SustainOutline? Frame) link,
+        Vector2 a, Vector2 b)
+    {
         var wa = GameplayVisualMapper.LinkHalfFor(link.From);
         var wb = GameplayVisualMapper.LinkHalfFor(link.To);
         var ghostLink = _ghostNoteIds.Contains(link.From.Id) || _ghostNoteIds.Contains(link.To.Id);

@@ -355,6 +355,9 @@ public static class V2SemanticValidator
 /// <summary>Optional I/O hooks used by cross-file package validation.</summary>
 public sealed record V2PackageValidationHooks
 {
+    /// <summary>Authoring only: work may be empty or outside the current recording's playable bounds.
+    /// Consumers that play, publish or export must retain the default (false).</summary>
+    public bool Editable { get; init; }
     /// <summary>Returns a decoded chart for the entry. Decoder/semantic errors are propagated.</summary>
     public required Func<V2ChartEntry, V2Chart> LoadChart { get; init; }
     /// <summary>Checks that a package-relative regular file exists after safe package resolution.</summary>
@@ -418,7 +421,7 @@ public static class V2PackageValidator
             throw new V2DiagnosticException(sourceName, pointer + "/file",
                 "chart loader returned null");
         RequireSupportedChartMinor(pack, chart, entry.File);
-        V2SemanticValidator.ValidateChart(chart, entry.File);
+        V2SemanticValidator.ValidateChart(chart, entry.File, requireMainJudgement: !hooks.Editable);
         if (!string.Equals(chart.ChartId, entry.Id, StringComparison.Ordinal))
             throw new V2DiagnosticException(entry.File, "/chartId",
                 $"chartId '{chart.ChartId}' does not match pack entry ID '{entry.Id}'");
@@ -431,7 +434,7 @@ public static class V2PackageValidator
             if (!double.IsFinite(duration.Value) || duration.Value < 0.0)
                 throw new V2DiagnosticException(sourceName, pointer + "/audio",
                     "audio duration hook returned an invalid duration");
-            ValidateAudioBounds(pack, entry, chart, duration.Value, sourceName, pointer);
+            if (!hooks.Editable) ValidateAudioBounds(pack, entry, chart, duration.Value, sourceName, pointer);
         }
         return new V2ResolvedChart(entry, chart, audio,
             pack.ResolvePreview(entry), new V2BpmTimeline(chart.Bpms, chart.AudioOffsetSec));

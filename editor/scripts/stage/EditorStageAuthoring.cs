@@ -18,7 +18,8 @@ public sealed record StageNoteMoveRequest(string NoteId, double StartBar, double
 /// <summary>SELECT-tool edge resize. <paramref name="Edge"/> is the target chart coordinate of the
 /// grabbed edge (magnetic-snapped on the stage); the Shell resolves the span with
 /// <see cref="EditorStagePlacement.ResizeFromEdge"/> so the opposite edge stays fixed.</summary>
-public sealed record StageNoteResizeRequest(string NoteId, bool MoveStartEdge, double Edge, double WidthStep = .05d);
+public sealed record StageNoteResizeRequest(string NoteId, bool MoveStartEdge, double Edge, double WidthStep,
+    double FixedEdge, EditorTrack Track, V2NoteType Type);
 
 public sealed class EditorStageAuthoring
 {
@@ -472,7 +473,9 @@ public sealed class EditorStageAuthoring
             currentTime, playerSpeed, drag.GroupRuntimeIds, drag.Note.V2Metadata!.ParentSourceId,
             drag.MoveStartEdge ? -1 : 1, resize: true);
         return new StageNoteResizeRequest(drag.Note.V2Metadata!.ParentSourceId, drag.MoveStartEdge,
-            snapped ?? edge, snapped is null ? WidthStep : 0);
+            snapped ?? edge, snapped is null ? WidthStep : 0,
+            drag.Note.Position + (drag.MoveStartEdge ? drag.Note.Width : 0),
+            ToEditorTrack(drag.Note.Track), drag.Note.V2Metadata.SourceType);
     }
 
     private StageNoteMoveRequest MoveRequest(SelectDrag drag, Vector2 point,

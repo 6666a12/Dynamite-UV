@@ -7,6 +7,7 @@
 - **Editor/Internal → 设置 → 画面与动效 → Storyboard**，默认开启；Public 无这组设置。关闭、或界面动效设为减弱／关闭时，在读取索引前返回，保留原游戏背景。打击特效设置独立。**演出内存预算**有 128／256 MiB 两档（分别为移动／桌面默认），下局生效；每档最多 128 槽，见[流式驻留](#流式驻留)。
 - **演出亮度**可在同页调到 0–100%，默认 100%（保持作者亮度）。它只调制 Storyboard 与替换底色的 RGB；原有背景（`keep`）、脚本的 Alpha、判定线、音符及 HUD 不变。0% 只是画成黑色，仍会加载和更新；降低设备负担应关闭 Storyboard。不会按 Note 或休息段自动切换亮度。
 - 目前只发现 Editor/Internal 中用户本地的严格 v2 目录谱包，跳过商店安装包和 `res://` 资源。显式绑定放在包内 `storyboard/index.json`，结构为 `{"version":0,"charts":{"精确差分ID":"对应脚本.uvsb"}}`；脚本路径相对 `storyboard/`。脚本根素材路径相对脚本所在目录，首轮为 PNG。用[原创 Prism Relay 生成器](../tools/storyboard-demo/README.md)可重建样片，不需改现有谱。
+- DynaMaker 改名或删除差分时会先列出受影响的现有绑定，与差分在同一次显式保存里更新；复制差分不会自动继承演出。它不编辑脚本，不在制谱舞台播放演出，也不把演出带入视频导出。
 - 手写或生成脚本后，先用[只读 UVSB 检查器](<../tools/storyboard-tool/README.md>)做 `check`（单文件）或 `check-pack`（按绑定差分检查 PNG／MP4 元数据与时间线）。通过不等于完整媒体解码或实机验收。
 - [Motion Study 样片](../tools/storyboard-demo/README.md#motion-fixture-easing-and-animated-window)另生成一个本地谱包，分别观察跨 BPM 的自定义缓动超调、双层旋转裁切下的开窗与闭合；不改 Prism Relay 原样片或性能基线。
 - [Fragment Study 样片](../tools/storyboard-demo/README.md#fragment-fixture-reference-vs-manual-expansion)提供单独的本地谱包。两种差分共用录音和谱面，使用 `fragment`／`clip use` 的版本应与手动展开版同画面；可在变速前后、连续重复边界和两处灯光重合时对照。

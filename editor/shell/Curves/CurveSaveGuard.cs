@@ -39,9 +39,11 @@ internal sealed class CurveSaveGuard
         finally { foreach (var p in _panels) p.Locked = false; }
     }
 
-    internal Task<bool> ConfirmVersion(EditorDocument doc)
+    internal Task<bool> ConfirmVersion(EditorDocument doc) => ConfirmVersion(doc.SourceFormatMinor, doc.FormatMinor);
+
+    internal Task<bool> ConfirmVersion(int sourceMinor, int targetMinor)
     {
-        if (doc.SourceFormatMinor >= 1 || doc.FormatMinor < 1) return Task.FromResult(true);
+        if (sourceMinor >= 1 || targetMinor < 1) return Task.FromResult(true);
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _modal.Show((cancel, close) =>
         {

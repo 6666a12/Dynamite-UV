@@ -7,22 +7,36 @@ using DynamiteUniverse.Shared.Chart.V2;
 namespace DynamiteUniverse.Shared.Storyboard;
 
 /// <summary>One local binding index. No chart-specific work is done while reading it.</summary>
-internal static class StoryboardAttachmentIndex
+public static class StoryboardAttachmentIndex
 {
-    internal const string SourceName = "storyboard/index.json";
-    private const int MaxIndexBytes = 64 * 1024;
+    public const string SourceName = "storyboard/index.json";
+    public const int MaxIndexBytes = 64 * 1024;
 
     internal static Dictionary<string, string> Read(string packRoot)
     {
-        var bindings = new Dictionary<string, string>(StringComparer.Ordinal);
         var root = Path.Combine(packRoot, "storyboard");
         try
         {
-            if (!StoryboardLocalFiles.Exists(root, directory: true)) return bindings;
+            if (!StoryboardLocalFiles.Exists(root, directory: true)) return new(StringComparer.Ordinal);
             StoryboardLocalFiles.CheckDirectoryChain(root);
             var path = Path.Combine(root, "index.json");
-            if (!StoryboardLocalFiles.Exists(path)) return bindings;
-            using var document = JsonDocument.Parse(StoryboardLocalFiles.Read(path, MaxIndexBytes), new JsonDocumentOptions { MaxDepth = 4 });
+            if (!StoryboardLocalFiles.Exists(path)) return new(StringComparer.Ordinal);
+            return Decode(StoryboardLocalFiles.Read(path, MaxIndexBytes));
+        }
+        catch (Exception error) when (StoryboardAttachmentException.IsReadFailure(error) && error is not StoryboardAttachmentException)
+        {
+            throw Invalid(error.Message);
+        }
+    }
+
+    /// <summary>Strict, case-sensitive binding projection. Does not open scripts or assets.</summary>
+    public static Dictionary<string, string> Decode(ReadOnlyMemory<byte> bytes)
+    {
+        if (bytes.Length is 0 or > MaxIndexBytes) throw Invalid("Invalid Storyboard index size.");
+        var bindings = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 4 });
             if (document.RootElement.ValueKind != JsonValueKind.Object) throw Invalid("Storyboard index must be an object.");
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var charts = default(JsonElement);
