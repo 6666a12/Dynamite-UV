@@ -2,11 +2,8 @@
 import importlib.util
 import json
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -53,50 +50,6 @@ class ReviewedToolTests(unittest.TestCase):
             draw.write_text('using Alias = JudgeEngine;\n' + draw.read_text(encoding='utf-8'), encoding='utf-8')
             errors, _, _ = checker.inspect(root, policy)
             self.assertTrue(any('render components must not depend' in error for error in errors))
-
-    def test_pack_media_cannot_overwrite_chart(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            chart = root / 'chart.json'
-            audio = root / 'audio.wav'
-            cover = root / 'chart_hard.json'
-            chart.write_text('{}')
-            audio.write_bytes(b'audio')
-            cover.write_bytes(b'cover')
-            output = root / 'out'
-            result = subprocess.run([sys.executable, '-I', str(ROOT / 'tools/pack_chart.py'),
-                '--id', 'fixture', '--title', 'Fixture', '--diff', 'hard', '--level', '1',
-                '--chart', str(chart), '--audio', str(audio), '--cover', str(cover), '--out', str(output)],
-                capture_output=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertFalse(output.exists())
-
-    def test_range_validation_and_source_bound_resume(self):
-        downloader = load('pardl_checked', 'tools/pardl.py')
-
-        class Response:
-            def __init__(self, status=206, content_range='bytes 4-7/8', data=b'DATA'):
-                self.status, self.headers, self.data = status, {'Content-Range': content_range}, data
-            def __enter__(self): return self
-            def __exit__(self, *args): pass
-            def read(self, size):
-                value, self.data = self.data[:size], self.data[size:]
-                return value
-
-        with tempfile.TemporaryDirectory() as folder, patch.object(downloader.time, 'sleep'), patch('builtins.print'):
-            destination = Path(folder) / 'part'
-            for status, header in [(200, 'bytes 4-7/8'), (206, 'bytes 0-3/8')]:
-                with patch.object(downloader.urllib.request, 'urlopen', side_effect=lambda *a, **k: Response(status, header)):
-                    with self.assertRaises(RuntimeError):
-                        downloader.fetch_range('https://example.invalid/first', 4, 7, destination, [0], 0)
-            with patch.object(downloader.urllib.request, 'urlopen', side_effect=lambda *a, **k: Response()) as network:
-                downloader.fetch_range('https://example.invalid/first', 4, 7, destination, [0], 0, '"v1"')
-                downloader.fetch_range('https://example.invalid/first', 4, 7, destination, [0], 0, '"v1"')
-                self.assertEqual(network.call_count, 1)
-                downloader.fetch_range('https://example.invalid/second', 4, 7, destination, [0], 0, '"v1"')
-                self.assertEqual(network.call_count, 2)
-                downloader.fetch_range('https://example.invalid/second', 4, 7, destination, [0], 0, '"v2"')
-                self.assertEqual(network.call_count, 3)
 
     def test_asset_allowlist_excludes_stale_and_outcomes(self):
         # Only load the pure output-list function, without importing Pillow or running generation.

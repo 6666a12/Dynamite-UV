@@ -200,8 +200,8 @@ public partial class GameplayMain
 			Good = _engine.CountGood, Miss = _engine.CountMiss,
 			Bleed = _onlineRun.Bleed, Mirror = _onlineRun.Mirror,
 		};
-		// Snapshot the previous best before saving; AUTO must never write scores.
-		var isNewRecord = !_auto && (hasIdentity
+		// Keep the result visible in debug runs, but only eligible play can update BEST.
+		var isNewRecord = _scoreEligibility.CanSaveLocal && (hasIdentity
 			? GameSession.Scores.TryUpdate(identity, record, _onlineRun.Mode)
 			: GameSession.Scores.TryUpdate(_run.PackId, _run.LegacyScoreKey, record, _onlineRun.Mode));
 		if (isNewRecord)
@@ -220,7 +220,7 @@ public partial class GameplayMain
 		_results.Begin(new ResultScreenData(_run, record, _plan.HeadlineUnitCount,
 			previousBest, isNewRecord, _auto,
 			_onlineRun.Mode == "hardcore", _onlineRun.Bleed, _onlineRun.Mirror, texture, outcome,
-			_onlineRun.Finish(record, _engine.Score, _plan.TheoreticalMax, _auto, stageFailure, _verification is not null, _startSecond > 0)),
+			_onlineRun.Finish(record, _engine.Score, _plan.TheoreticalMax, stageFailure, _scoreEligibility)),
 			() =>
 			{
 				_stageRoot.Visible = false;

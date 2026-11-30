@@ -75,8 +75,8 @@ public sealed partial class StoryboardVideoVerification : Node2D
             run.MemoryPressure();
             Sample(4.25);
             Require(!run.VideoPresenting && run.ActiveItems == 1, "memory pressure removes video before the PNG");
-            run.Sample(20, true);
-            Require(!run.VideoPresenting && run.ActiveItems == 0, "natural end hides all performance");
+            run.Sample(run.PlaybackEndSeconds);
+            Require(!run.VideoPresenting && run.ActiveItems == 0, "authored end hides all performance");
             run.Stop();
             await Until(() => StoryboardResidencyLedger.Snapshot() is { Bytes: 0, Slots: 0, Worker: false }, "GPU and worker retirement");
             Require(_peakBytes > 0 && _peakBytes <= Budget && _peakSlots is 2 or 3,
@@ -208,7 +208,7 @@ public sealed partial class StoryboardVideoVerification : Node2D
 
     private void Sample(double time)
     {
-        _performance!.Sample(time, false);
+        _performance!.Sample(time);
         Observe();
     }
 

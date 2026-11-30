@@ -9,6 +9,10 @@ public partial class SongSelect
 {
     private SongPreviewPlayer _previewPlayer = null!;
     private readonly SongDetailRequest<LoadedChart> _detailRequest = new();
+    private ChartSelection? _preparedChart;
+
+    private LoadedChart? GetPreparedChart(ChartPack pack, ChartDiff diff) =>
+        _preparedChart is { } prepared && prepared.Matches(pack, diff) ? prepared.LoadedChart : null;
 
     private void ApplyEmptySelection()
     {
@@ -27,22 +31,15 @@ public partial class SongSelect
 
     // ---- 预览播放 ----
 
-    private void StartPreview()
+    private void StartPreview(int generation, ChartPack pack, ChartDiff diff, LoadedChart loaded)
     {
         StopPreview();
         if (_skipVideoPreview)
             return;
-        var pack = CurrentPack;
-        if (pack == null || pack.Charts.Count == 0)
-            return;
-        var diff = pack.Charts[Mathf.Clamp(_diffIdx, 0, pack.Charts.Count - 1)];
-        var loaded = GameSession.GetPreload(pack, diff);
-        if (loaded == null)
-            return;
 
         _detailCard.ShowPreviewLoading();
-        var key = new SongPreviewKey(_detailRequest.CurrentGeneration, pack.LibraryId, diff.ChartId, loaded.ResolvedAudioPath);
-        if (_previewPlayer.Load(key, pack.PreviewFor(diff)) is { } immediate)
+        var key = new SongPreviewKey(generation, pack.LibraryId, diff.ChartId, loaded.ResolvedAudioPath);
+        if (_previewPlayer.Load(key, pack.PreviewFor(diff), loaded.DecodedAudio) is { } immediate)
             ApplyPreviewLoadResult(immediate);
     }
 
@@ -101,6 +98,7 @@ public partial class SongSelect
     {
         StopPreview();
         var generation = _detailRequest.Begin();
+        _preparedChart = null;
         var pack = CurrentPack;
         for (var i = 0; i < _rows.Count; i++)
             _rows[i].Selected = i == _packIdx;
@@ -149,7 +147,7 @@ public partial class SongSelect
         if (!StringComparer.Ordinal.Equals(diff.ChartId, chartId))
             return;
 
-        if (GameSession.GetPreload(pack, diff) is { } cached)
+        if (GameSession.GetPreloadForNewSelection(pack, diff) is { } cached)
         {
             CompleteChartDetails(generation, pack, diff, cached);
             return;
@@ -165,31 +163,17 @@ public partial class SongSelect
         if (!_detailRequest.TryTakeCompleted(out var result))
             return;
 
-        var generation = result.Key.Generation;
-        var packId = result.Key.PackId;
-        var chartId = result.Key.ChartId;
-        var loaded = result.Value;
-        if (!_detailRequest.IsCurrentGeneration(generation))
+        if (!IsInsideTree() || CurrentPack is not { } pack || pack.Charts.Count == 0)
             return;
+        var diff = pack.Charts[Mathf.Clamp(_diffIdx, 0, pack.Charts.Count - 1)];
+        if (!_detailRequest.IsCurrent(result.Key, pack.LibraryId, diff.ChartId))
+            return;
+
         if (result.Error is { } error)
-            GD.PushWarning($"SongSelect: detail loading {packId}/{chartId} failed: {error.Message}");
-        if (loaded is not null &&
-            CurrentPack is { } loadedPack &&
-            StringComparer.Ordinal.Equals(loadedPack.LibraryId, packId) &&
-            loadedPack.ChartOf(chartId) is { } loadedDiff)
-            GameSession.CachePreload(loadedPack, loadedDiff, loaded);
-
-        // 缓存先写、身份后判：即使当前选择已经换了，刚加载到的谱面也已进缓存。
-        if (!IsInsideTree() || !_expanded ||
-            CurrentPack is not { } pack || pack.Charts.Count == 0)
-            return;
-        var currentChartId = pack.Charts[Mathf.Clamp(_diffIdx, 0, pack.Charts.Count - 1)].ChartId;
-        if (!_detailRequest.IsCurrent(new SongDetailKey(generation, packId, chartId),
-                pack.LibraryId, currentChartId))
-            return;
-
-        var diff = pack.Charts[_diffIdx];
-        CompleteChartDetails(generation, pack, diff, loaded);
+            GD.PushWarning($"SongSelect: detail loading {pack.LibraryId}/{diff.ChartId} failed: {error.Message}");
+        if (result.Value is { } loaded)
+            GameSession.CachePreload(pack, diff, loaded);
+        CompleteChartDetails(result.Key.Generation, pack, diff, result.Value);
     }
 
     private void CompleteChartDetails(int generation, ChartPack pack, ChartDiff diff,
@@ -197,29 +181,34 @@ public partial class SongSelect
     {
         if (!_detailRequest.IsCurrentGeneration(generation))
             return;
+        // Preview, START and BEST use the same prepared snapshot, even while the card is folded.
+        _preparedChart = loaded is null ? null : new ChartSelection(pack, diff, loaded);
+        _startBtn.Disabled = loaded is null;
+        UpdateBestScore(pack, diff, loaded);
+
         if (loaded is not null)
         {
             var bpms = loaded.RuntimeChart.Sections.Select(s => s.Bpm).Where(b => b > 0 && double.IsFinite(b)).ToArray();
             _detailCard.SetTempo(bpms.Length == 0 ? "" : bpms.Min() == bpms.Max() ? $"{bpms[0]:0.##} BPM" : $"{bpms.Min():0.##}–{bpms.Max():0.##} BPM");
-            _startBtn.Disabled = false;
-            _detailCard.SetTransportEnabled(true);
+            _detailCard.SetTransportEnabled(_detailCard.CanPreview);
         }
         else
         {
-            _startBtn.Disabled = true;
             _detailCard.SetTransportEnabled(false);
             _detailCard.ShowChartUnavailable();
-            GameSession.ClearPreload();
         }
 
-        // 加载完成后封面从 0 淡入（Full/Reduced），Off 瞬时；代际守卫保证只有当前请求走到这里。
+        // 即使详情未展开，START 的过场仍使用这张封面；试听只在展开且未收拢时启动。
         _detailCard.ShowCover(CoverTextureCache.Load(pack.CoverPath));
-        // Complete 在 Begin 后一帧就到，文字淡出多半还在半途：不打断它，
+        // 缓存命中或读谱很快时，文字淡出可能还在半途：不打断它，
         // 让"淡出落零→代际守卫换文→淡入"自然走完；提前落 alpha 反而会把旧文本定格在卡上。
         _detailCard.SettleTextDim();
         if (_detailCard.CanPreview && loaded is not null)
-            StartPreview();
+            StartPreview(generation, pack, diff, loaded);
+    }
 
+    private void UpdateBestScore(ChartPack pack, ChartDiff diff, LoadedChart? loaded)
+    {
         ScoreRecord? rec = null;
         if (loaded != null && loaded.TryGetScoreIdentity(out var identity))
             rec = GameSession.Scores.Get(identity);

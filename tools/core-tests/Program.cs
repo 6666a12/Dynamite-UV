@@ -75,6 +75,7 @@ public static class Program
             V2ChartTests.TestV2ExactBarTimeAndLegacyConversion();
             V2ChartTests.TestV2GeometryJudgementAndSync();
             V2ChartTests.TestV2CurvesMixerAndDigest();
+            LocalRecordingSnapshotTests.Run(Check);
             ExactRoundingTests.Run();
             CustomCurvePrecisionTests.Run();
             CustomCurveRuntimeTests.Run();
@@ -105,6 +106,7 @@ public static class Program
             MixerTests.Run(Check);
             BleedHealthTests.Run(Check);
             GameplayEndConditionTests.Run(Check);
+            GameplayScoreEligibilityTests.Run(Check);
             GameplayHudStateTests.Run(Check);
             NoteScrollTests.Run();
             FlacDecoderTests.Run(Check);

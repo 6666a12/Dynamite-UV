@@ -406,9 +406,8 @@ Signal Lock 与 handoff 三板原样保留。
 - 前 2 颗 note 为热身：读数灰显、不入样；热身归属按「偏差指向的那颗 note」（最近小节头）判定，
   提前 ≤150ms 的击打不会被误记给前一颗。
 - |偏差| > 150ms 的击打是 stray tap：读数显示 `—`（1 秒后消隐），不入样。
-- 建议偏移 = **当前值 − 中位数** → 5ms 步进（半档远离零）→ ±300 钳制。符号推导：
-  `JudgeEngine` 偏差 = inputTime − noteTime（正 = 晚），inputTime 含 `+UserOffsetMs`，
-  所以打得晚要把偏移往回拉（减）。全项目只有 `CalibrationStats.SuggestedOffsetMs` 一处持有该约定。
+- 建议偏移采用[玩法规格的绝对偏移口径](<gameplay-spec.md#10-设置音频与持久化>)；页面仍显示「当前 → 应用后」。
+  样本相同就给出相同建议，重复校准不会累加修正。
 - 计时与游玩同源：`GetPlaybackPosition + TimeSinceLastMix − OutputLatency`（**不叠加** userOffset，
   那是被测量本身），headless 回退系统计时器；节拍音是程序合成的 2s 无缝循环
   （120BPM、4 click/小节、小节头 2000Hz 加重，88200 采样点整，Music 总线）。

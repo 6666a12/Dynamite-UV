@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Dynamix Universe 谱面统计脚本。
 
-对 `_rev/extracted/Charts/*.asset.json` 全部谱面做结构化统计，
-输出 Markdown 报告（chart_stats_report.md）。
+统计明确指定目录中的 legacy `*.asset.json` 谱面。
+输出仅供本地开发使用的详细 Markdown 报告，包含逐条谱面样本；不得提交或分发。
 
 用法:
-    python3 chart_stats.py [--charts DIR] [--out FILE]
+    python3 chart_stats.py --charts DIR --out FILE
 """
 import argparse
 import json
@@ -18,8 +18,7 @@ from pathlib import Path
 # ---- 可配置常量（相对本脚本位置解析）----
 TOOLS_DIR = Path(__file__).resolve().parent
 COMMUNITY_DIR = TOOLS_DIR.parent
-DEFAULT_CHARTS_DIR = COMMUNITY_DIR.parent / "_rev" / "extracted" / "Charts"
-DEFAULT_OUT = TOOLS_DIR / "chart_stats_report.md"
+LOCAL_REPORT_DIR = COMMUNITY_DIR / ".tmp" / "chart-stats"
 
 TRACK_KEYS = ["NotesLeft", "NotesCenter", "NotesRight"]
 
@@ -46,12 +45,25 @@ def fmt_float(v, nd=6):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--charts", default=str(DEFAULT_CHARTS_DIR))
-    ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap = argparse.ArgumentParser(description="Generate a private detailed chart report. Do not commit or distribute it.")
+    ap.add_argument("--charts", required=True, type=Path, metavar="DIR",
+                    help="directory containing explicitly selected legacy *.asset.json files")
+    ap.add_argument("--out", required=True, type=Path, metavar="FILE",
+                    help="new file outside the community checkout or under its ignored .tmp/chart-stats/ directory")
     args = ap.parse_args()
-    charts_dir = Path(args.charts)
-    out_path = Path(args.out)
+    charts_dir = args.charts
+    if not charts_dir.is_dir():
+        ap.error(f"--charts must be an existing directory: {charts_dir}")
+    try:
+        out_path = args.out.resolve()
+        if out_path.is_relative_to(COMMUNITY_DIR) and not out_path.is_relative_to(LOCAL_REPORT_DIR):
+            ap.error("--out must be outside the community checkout or under .tmp/chart-stats/")
+        if not out_path.parent.is_dir():
+            ap.error(f"--out parent directory does not exist: {out_path.parent}")
+        if out_path.exists():
+            ap.error(f"--out must name a new file: {out_path}")
+    except (OSError, RuntimeError) as exc:
+        ap.error(f"cannot resolve --out: {exc}")
 
     files = sorted(charts_dir.glob("*.asset.json"))
     if not files:
@@ -359,9 +371,8 @@ def main():
 
     L.append("## 3. Baked_TotalMainNote 与 MainNote 公式\n")
     L.append(f"- `Baked_TotalMainNote == 三轨音符行总数` 的谱面: "
-             f"{len(files) - len(total_main_note_mismatch)} / {len(files)}"
-             "（即大多数谱面 TotalMainNote ≠ 音符行数）")
-    L.append("- 统计发现公式: `MainNote = 链头数 + Type3数 + Type6数 - Type9数`")
+             f"{len(files) - len(total_main_note_mismatch)} / {len(files)}")
+    L.append("- 用本次样本核对旧研究公式: `MainNote = 链头数 + Type3数 + Type6数 - Type9数`")
     L.append("  - 链头 = Id 不被任何 SubNoteId 引用的音符")
     L.append("  - 语义解读（推测）: Chain(Type3)/Hold(Type6) 头计 2 次（头+尾各一次判定），"
              "MixerSub(Type9) 不计入主音符")
@@ -378,13 +389,7 @@ def main():
     for (code, pid), cnt in sorted(judgesettings_map.items(),
                                    key=lambda kv: (kv[0][0], kv[0][1])):
         L.append(f"| {code} | {pid} | {cnt} |")
-    L.append("\n已知 PathID 对应（AllAssets 实检）: "
-             "-4017723247194766367=JudgeSettings_1 Casual, "
-             "-1254297515179712648=JudgeSettings_2 Normal, "
-             "-7567386502407530553=JudgeSettings_3 Hard, "
-             "5172049694144183429=JudgeSettings_16 Tutorial。")
-    L.append("即: Casual→Casual, Normal→Normal, Tutorial→Tutorial, "
-             "其余全部难度(Hard/Mega/Giga/Tech/Tera/Legacy/Another)→Hard 档判定。\n")
+    L.append("\n仅统计本次输入的引用；不读取 JudgeSettings 资产，也不推断实际判定档。\n")
 
     L.append("## 4. Type 取值（按轨频次）\n")
     all_types = sorted({t for k in TRACK_KEYS for t in type_by_track[k]
@@ -498,7 +503,11 @@ def main():
             L.append("```")
         L.append("")
 
-    out_path.write_text("\n".join(L), encoding="utf-8")
+    try:
+        with out_path.open("x", encoding="utf-8") as report:
+            report.write("\n".join(L))
+    except OSError as exc:
+        ap.error(f"cannot write --out: {exc}")
     print(f"wrote {out_path} ({len(L)} lines)")
 
 

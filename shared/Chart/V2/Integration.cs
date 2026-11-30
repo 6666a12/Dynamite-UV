@@ -65,7 +65,16 @@ public static class V2Integration
     public static V2LoadedPackageChart LoadV2PackageChart(
         string packageDirectory, string chartId) => LoadStrict(packageDirectory, chartId);
 
-    public static V2LoadedPackageChart LoadStrict(string packageDirectory, string chartId)
+    public static V2LoadedPackageChart LoadStrict(string packageDirectory, string chartId) =>
+        LoadStrict(packageDirectory, chartId, null);
+
+    /// <summary>
+    /// Loads a filesystem package and optionally verifies the selected audio with a host decoder.
+    /// The hook receives the exact bytes used for the digest and their SHA-256; it must not mutate
+    /// the buffer or reopen the path. It returns the duration of the stream it will actually play.
+    /// </summary>
+    public static V2LoadedPackageChart LoadStrict(string packageDirectory, string chartId,
+        Func<string, byte[], string, double?>? decodeAudio)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(chartId);
@@ -97,19 +106,22 @@ public static class V2Integration
                 break;
             }
         }
+        string? audioPath = null;
+        string? audioHash = null;
         var selected = V2PackageValidator.ValidateEntry(pack, entry,
             new V2PackageValidationHooks
             {
                 LoadChart = declaration => V2JsonDecoder.DecodeChartFile(
                     ResolvePackagePath(root, declaration.File)),
-                ValidateResolvedAudio = (declaration, relative) =>
+                AudioDurationSeconds = relative =>
                 {
-                    ResolvePackagePath(root, relative);
+                    audioPath = ResolvePackagePath(root, relative);
+                    var bytes = File.ReadAllBytes(audioPath);
+                    audioHash = V2GameplayDigest.Sha256Hex(bytes);
+                    return decodeAudio?.Invoke(audioPath, bytes, audioHash);
                 },
             }, entryIndex, metaPath);
-        var audioPath = ResolvePackagePath(root, selected.ResolvedAudio);
-        var audioBytes = File.ReadAllBytes(audioPath);
-        return BuildLoaded(pack, entry, selected.Chart, audioBytes, audioPath);
+        return BuildLoaded(pack, entry, selected.Chart, audioHash!, audioPath!);
     }
 
     /// <summary>Strict in-memory entry point suitable for virtual/package filesystems.</summary>
@@ -331,10 +343,14 @@ public static class V2Integration
     }
 
     private static V2LoadedPackageChart BuildLoaded(V2Pack pack, V2ChartEntry entry,
-        V2Chart chart, ReadOnlySpan<byte> audioBytes, string resolvedAudioPath)
+        V2Chart chart, ReadOnlySpan<byte> audioBytes, string resolvedAudioPath) =>
+        BuildLoaded(pack, entry, chart, V2GameplayDigest.Sha256Hex(audioBytes), resolvedAudioPath);
+
+    private static V2LoadedPackageChart BuildLoaded(V2Pack pack, V2ChartEntry entry,
+        V2Chart chart, string audioSha256, string resolvedAudioPath)
     {
         V2PackageValidator.RequireSupportedChartMinor(pack, chart, entry.File);
-        var digest = V2GameplayDigest.Compute(chart, entry, audioBytes);
+        var digest = V2GameplayDigest.Compute(chart, entry.JudgePreset, audioSha256);
         var adapted = V2RuntimeAdapter.Adapt(chart, pack.Title, DifficultyNumber(entry.Difficulty));
         return new V2LoadedPackageChart
         {

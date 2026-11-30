@@ -8,8 +8,10 @@ namespace DynamiteUniverse.Game;
 /// <summary>Per-song ownership of a visual-only performance, its streaming work and its fallback.</summary>
 internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedStoryboard performance,
     StoryboardTextureStore textures, double audioLength, int tierMiB, StoryboardVideoPlayback? video,
-    StoryboardVideoPilot? pilot, Action restoreStockBackdrop, string identity, GameplayStoryboardHud? hud)
+    StoryboardVideoPilot? pilot, Action<bool> showPerformance, string identity, GameplayStoryboardHud? hud)
 {
+    public double PlaybackEndSeconds => performance.PlaybackEndSeconds;
+    private double DisplayEndSeconds => PlaybackEndSeconds > 0 ? PlaybackEndSeconds : audioLength;
     private bool _insidePlayback, _disposed, _gradientUnavailable;
     private readonly long _mountedAt = System.Diagnostics.Stopwatch.GetTimestamp();
     private long _seekAt;
@@ -63,14 +65,14 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
                 node.AddChild((Node?)video?.View ?? pilot!);
                 node.AddChild(canvas);
             }
-            var restoreBackdrop = stage.AttachStoryboard(node, stageOffsetY, replacement, brightness);
+            var showPerformance = stage.AttachStoryboard(node, stageOffsetY, replacement, brightness);
             GD.Print(string.Create(CultureInfo.InvariantCulture,
                 $"STORYBOARD_LOAD chart={chart.ChartId} bytes={loaded.SourceBytes} read_ms={loaded.ReadMs:F3} parse_ms={loaded.ParseMs:F3} preflight_ms={loaded.AssetPreflightMs:F3} compile_ms={loaded.CompileMs:F3} backdrop={backdrop.Mode} declarations={loaded.Document.Assets.Count} tier_mib={tierMiB}"));
             ReportSet(loaded.TexturePlan);
             var hud = gameplayHud is not null && loaded.Sampler.HasHudOverrides
                 ? new GameplayStoryboardHud(loaded.Sampler, gameplayHud, stage, settings) : null;
-            var session = new GameplayStoryboardSession(canvas, loaded, textures, audioLength, tierMiB, video, pilot, restoreBackdrop, identity, hud);
-            video?.BeginPreflight(loaded, audioLength);
+            var session = new GameplayStoryboardSession(canvas, loaded, textures, audioLength, tierMiB, video, pilot, showPerformance, identity, hud);
+            video?.BeginPreflight(loaded);
             return session;
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or
@@ -131,7 +133,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
     public bool Prime(double mediaSeconds)
     {
         if (_disposed) return true;
-        if (!double.IsFinite(mediaSeconds) || mediaSeconds < 0 || mediaSeconds >= audioLength)
+        if (!double.IsFinite(mediaSeconds) || mediaSeconds < 0 || mediaSeconds >= DisplayEndSeconds)
         {
             hud?.Reset();
             return true;
@@ -161,25 +163,29 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
         textures.MemoryPressure();
     }
 
-    public void Sample(double mediaSeconds, bool naturallyEnded)
+    public void Sample(double mediaSeconds)
     {
         if (_disposed) return;
-        if (naturallyEnded || !double.IsFinite(mediaSeconds) || mediaSeconds < 0 || mediaSeconds >= audioLength)
+        if (!double.IsFinite(mediaSeconds) || mediaSeconds < 0 || mediaSeconds >= DisplayEndSeconds)
         {
             if (_insidePlayback) textures.InvalidateRequests();
             _insidePlayback = false;
+            // Keep the opening backdrop during output-latency pre-roll.
+            if (mediaSeconds >= DisplayEndSeconds) showPerformance(false);
             hud?.Reset();
             canvas.Hide();
             video?.LeavePlaybackRange();
             pilot?.LeavePlaybackRange();
             return;
         }
+        if (!_insidePlayback) showPerformance(true);
         _insidePlayback = true;
         var gradientsReady = PrepareGradients();
         textures.Tick(mediaSeconds, video: video?.Reservation ?? default);
         if (CheckFailure()) return;
         hud?.Sample(mediaSeconds);
-        pilot?.Sync(mediaSeconds);
+        if (mediaSeconds < audioLength) pilot?.Sync(mediaSeconds);
+        else pilot?.LeavePlaybackRange();
         var imagesReady = gradientsReady && textures.CurrentReady;
         video?.Tick(mediaSeconds, imagesReady, textures);
         if (imagesReady)
@@ -236,7 +242,6 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
     {
         if (textures.Failure is not { } error) return false;
         GD.PushWarning($"Storyboard for {identity} skipped: {error}");
-        restoreStockBackdrop();
         Stop();
         return true;
     }
@@ -245,6 +250,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
     {
         if (_disposed) return;
         _disposed = true;
+        showPerformance(false);
         hud?.Reset();
         video?.Dispose();
         pilot?.Stop();

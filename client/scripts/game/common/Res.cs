@@ -13,7 +13,9 @@ public static class Res
     private const int MaxRawTextureHeight = 4096;
     private const long MaxRawTexturePixels = 16_000_000;
     private const int MaxCachedAudio = 4;
-    private static readonly PathResourceCache<AudioStream> AudioCache = new(MaxCachedAudio);
+    private sealed record CachedAudio(AudioStream Stream, string? Sha256);
+
+    private static readonly PathResourceCache<CachedAudio> AudioCache = new(MaxCachedAudio);
     private static readonly object AudioLock = new();
     private static readonly object VirtualFileLock = new();
 
@@ -40,13 +42,13 @@ public static class Res
             lock (AudioLock)
             {
                 if (AudioCache.TryGet(path, out var cached))
-                    return cached;
+                    return cached!.Stream;
             }
         }
 
         AudioStream? Load()
         {
-            // the original wav/ogg/mp3/flac file may no longer exist in the APK.
+            // The original wav/ogg/mp3/flac file may no longer exist in the APK.
             if (isResourcePath && ResourceLoader.Exists(path))
                 return GD.Load<AudioStream>(path);
 
@@ -70,9 +72,32 @@ public static class Res
         if (loaded != null && !isResourcePath)
         {
             lock (AudioLock)
-                AudioCache.Set(path, loaded);
+            {
+                if (AudioCache.TryGet(path, out var cached))
+                    return cached!.Stream;
+                AudioCache.Set(path, new CachedAudio(loaded, null));
+            }
         }
         return loaded;
+    }
+
+    /// <summary>Only reuse a local stream if it was decoded from this exact content hash.</summary>
+    internal static AudioStream DecodeAudioSnapshot(string path, byte[] bytes, string sha256)
+    {
+        lock (AudioLock)
+        {
+            if (AudioCache.TryGet(path, out var cached) && cached!.Sha256 == sha256)
+                return cached.Stream;
+        }
+
+        var decoded = GodotRawAudioLoader.LoadBytes(path, bytes);
+        lock (AudioLock)
+        {
+            if (AudioCache.TryGet(path, out var cached) && cached!.Sha256 == sha256)
+                return cached.Stream;
+            AudioCache.Set(path, new CachedAudio(decoded, sha256));
+        }
+        return decoded;
     }
 
     public static bool EvictAudio(string path)

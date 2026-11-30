@@ -70,6 +70,8 @@ internal static class StoryboardUsageTests
             ["atlas"] = new(40, 10), ["alias"] = new(40, 10), ["b"] = new(20, 10), ["unused"] = new(1, 1)
         });
         var usage = sampler.BuildTextureUsage(10);
+        check(sampler.PlaybackEndSeconds(2.5) == 4.3 && sampler.PlaybackEndSeconds(10) == 4.3,
+            "UVSB outro follows the clipped repeated drawable window, not recording length, bare declarations or visibility flags");
         check(usage.Select(use => use.Path).SequenceEqual(["b.png", "textures/atlas.png"]) &&
              usage[0].Intervals.SequenceEqual([new(1.3, 1.5), new(2.8, 3)]) &&
              usage[1].Intervals.SequenceEqual([new(1.25, 1.3), new(1.5, 2.2), new(2.7, 2.8), new(3, 3.4), new(4.2, 4.3)]),
@@ -101,6 +103,9 @@ internal static class StoryboardUsageTests
                 }
             }
             """), Sizes(), timeline);
+        check(sampler.PlaybackEndSeconds(4) == 4.5 && sampler.BuildTextureUsage(4.5).Any(use =>
+                  use.Intervals.Any(interval => interval.Until == 4.5)),
+            "UVSB bound bar outro follows the actual BPM/offset and preserves textures beyond audio");
         var usage = sampler.BuildTextureUsage(4.4).ToDictionary(use => use.Path, use => use.Intervals);
         check(usage["a.png"].SequenceEqual([new(0, .5), new(2, 2.2), new(2.5, 2.7), new(3, 3.2), new(3.75, 3.95), new(4.25, 4.4)]) &&
               usage["b.png"].SequenceEqual([new(2.2, 2.5), new(2.7, 3), new(3.2, 3.5), new(3.95, 4.25)]),

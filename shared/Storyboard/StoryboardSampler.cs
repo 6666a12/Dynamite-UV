@@ -57,6 +57,53 @@ public sealed class StoryboardSampler
         }
     }
 
+    /// <summary>Last authored drawable or HUD boundary in media seconds, independent of asset readiness.
+    /// Parent windows clip their children. Particle ancestry has a deterministic lifetime bound.
+    /// An unbounded drawable uses the recording duration; declarations and empty groups add no time.</summary>
+    internal double PlaybackEndSeconds(double recordingSeconds)
+    {
+        var end = 0d;
+        foreach (var root in _roots) Visit(root.Node, root.Moments, 0, double.PositiveInfinity);
+        foreach (var windows in _hud)
+            if (windows is not null) end = Math.Max(end, windows[^1].Window.Until);
+        return end;
+
+        void Visit(SamplerNode node, SamplerTimeTable moments, double from, double until)
+        {
+            if (node.Windows is { } repeats)
+            {
+                foreach (var window in repeats)
+                {
+                    var start = Math.Max(from, window.From);
+                    var stop = Math.Min(until, window.Until);
+                    if (start >= stop) continue;
+                    foreach (var child in node.Children) Visit(child, window.Moments, start, stop);
+                }
+                return;
+            }
+            if (node.Emitter is { } emitter)
+            {
+                end = Math.Max(end, emitter.PlaybackEndSeconds);
+                return;
+            }
+            if (node.First >= 0)
+            {
+                from = Math.Max(from, moments[node.First].Seconds);
+                until = Math.Min(until, moments[node.Last].Seconds);
+            }
+            if (from >= until) return;
+            if (node.Kind == NodeKind.Group)
+            {
+                foreach (var child in node.Children) Visit(child, moments, from, until);
+            }
+            else
+            {
+                var stop = double.IsPositiveInfinity(until) ? recordingSeconds : until;
+                if (stop > from) end = Math.Max(end, stop);
+            }
+        }
+    }
+
     /// <summary>Returns conservative usage by declared texture path. Aliases and atlas regions of the same
     /// path are merged; a host that allocates cropped copies should use <see cref="BuildImageUsage"/>.</summary>
     public IReadOnlyList<StoryboardTextureUsage> BuildTextureUsage(double mediaDurationSeconds) =>

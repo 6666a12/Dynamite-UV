@@ -434,10 +434,11 @@ public static class V2PackageValidator
             if (!double.IsFinite(duration.Value) || duration.Value < 0.0)
                 throw new V2DiagnosticException(sourceName, pointer + "/audio",
                     "audio duration hook returned an invalid duration");
-            if (!hooks.Editable) ValidateAudioBounds(pack, entry, chart, duration.Value, sourceName, pointer);
         }
-        return new V2ResolvedChart(entry, chart, audio,
-            pack.ResolvePreview(entry), new V2BpmTimeline(chart.Bpms, chart.AudioOffsetSec));
+        var timeline = new V2BpmTimeline(chart.Bpms, chart.AudioOffsetSec);
+        if (!hooks.Editable && duration is double audioDuration)
+            ValidateAudioBounds(pack, entry, chart, timeline, audioDuration, sourceName, pointer);
+        return new V2ResolvedChart(entry, chart, audio, pack.ResolvePreview(entry), timeline);
     }
 
     /// <summary>Full validation retained for editor, writer, and explicit verification paths.</summary>
@@ -453,7 +454,7 @@ public static class V2PackageValidator
     }
 
     private static void ValidateAudioBounds(V2Pack pack, V2ChartEntry entry, V2Chart chart,
-        double audioDuration, string sourceName, string pointer)
+        V2BpmTimeline timeline, double audioDuration, string sourceName, string pointer)
     {
         var preview = pack.ResolvePreview(entry);
         if (preview is not null && preview.StartSec + preview.DurationSec > audioDuration)
@@ -461,45 +462,32 @@ public static class V2PackageValidator
                 entry.Preview is null ? "/preview" : pointer + "/preview",
                 "resolved preview extends beyond decoded audio duration");
 
-        var timeline = new V2BpmTimeline(chart.Bpms, chart.AudioOffsetSec);
         double? latest = null;
         foreach (var (_, note) in chart.AllNotes)
         {
-            IEnumerable<ExactBarTime> times = note.Type switch
+            if (note.Type == V2NoteType.BarLine) continue;
+            Observe(note.Time);
+            if (note.Type == V2NoteType.Hold)
             {
-                V2NoteType.BarLine => [],
-                V2NoteType.Hold => HoldTimes((V2PathNote)note),
-                V2NoteType.Mixer => MixerTimes((V2PathNote)note),
-                _ => [note.Time],
-            };
-            foreach (var time in times)
-            {
-                var second = timeline.ToSeconds(time);
-                if (second < 0.0)
-                    throw new V2DiagnosticException(entry.File, "/",
-                        $"main judgement at {time} maps before audio start ({second:R}s)");
-                latest = latest is null ? second : Math.Max(latest.Value, second);
+                foreach (var node in ((V2PathNote)note).Nodes)
+                    if (node.Judge == true) Observe(node.Time);
             }
+            // Positive BPM makes the media map monotone. The head is the earliest
+            // judgement and the final grid tick is the latest (not the visual tail).
+            else if (note.Type == V2NoteType.Mixer && V2MixerTicks.LastTick((V2PathNote)note) is { } last)
+                Observe(last);
         }
         if (latest > audioDuration + 0.050)
             throw new V2DiagnosticException(entry.File, "/",
                 $"last main judgement at {latest:R}s exceeds audio duration {audioDuration:R}s plus 0.050s tolerance");
-    }
 
-    private static IEnumerable<ExactBarTime> HoldTimes(V2PathNote hold)
-    {
-        yield return hold.Time;
-        foreach (var node in hold.Nodes)
+        void Observe(ExactBarTime time)
         {
-            if (node.Judge == true)
-                yield return node.Time;
+            var second = timeline.ToSeconds(time);
+            if (second < 0.0)
+                throw new V2DiagnosticException(entry.File, "/",
+                    $"main judgement at {time} maps before audio start ({second:R}s)");
+            latest = latest is null ? second : Math.Max(latest.Value, second);
         }
-    }
-
-    private static IEnumerable<ExactBarTime> MixerTimes(V2PathNote mixer)
-    {
-        yield return mixer.Time;
-        foreach (var tick in V2MixerTicks.Enumerate(mixer))
-            yield return tick;
     }
 }

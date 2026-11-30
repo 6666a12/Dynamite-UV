@@ -11,6 +11,7 @@ internal static class CalibrationStatsTests
         OutlierRejection(check);
         Quantize(check);
         Clamp(check);
+        RepeatedCalibration(check);
         InsufficientSamples(check);
         TargetSamples(check);
         LoopUnwrap(check);
@@ -83,19 +84,40 @@ internal static class CalibrationStatsTests
 
     private static void Clamp(Action<bool, string> check)
     {
-        // 修正方向是「减」：判定时钟含 +UserOffsetMs，打得晚（正中位数）要把偏移往回拉。
         check(CalibrationStats.SuggestedOffsetMs(0.0, 21.0) == -20,
-            "suggestion subtracts the median, rounded to 5ms");
-        check(CalibrationStats.SuggestedOffsetMs(-285.0, 40.0) == -300,
-            "late hits on a negative offset clamp at -300ms");
-        check(CalibrationStats.SuggestedOffsetMs(285.0, -40.0) == 300,
-            "early hits on a positive offset clamp at +300ms");
-        check(CalibrationStats.SuggestedOffsetMs(290.0, 50.0) == 240,
-            "in-range suggestion is untouched by clamping");
+            "late raw hits yield a negative absolute offset, rounded to 5ms");
+        check(CalibrationStats.SuggestedOffsetMs(0.0, 305.0) == -300,
+            "an out-of-range direct suggestion clamps at -300ms");
+        check(CalibrationStats.SuggestedOffsetMs(0.0, -305.0) == 300,
+            "an out-of-range direct suggestion clamps at +300ms");
+        check(CalibrationStats.SuggestedOffsetMs(290.0, 50.0) == -50,
+            "in-range suggestion depends on the raw median, not the previous offset");
         check(CalibrationStats.SuggestedOffsetMs(37.0, double.NaN) == 35,
             "non-finite median falls back to the current offset");
         check(CalibrationStats.ClampOffset(300.4) == 300 && CalibrationStats.ClampOffset(-300.4) == -300,
             "clamp limit is inclusive");
+    }
+
+    private static void RepeatedCalibration(Action<bool, string> check)
+    {
+        CalibrationStats Measure(double rawBiasMs)
+        {
+            var stats = new CalibrationStats();
+            foreach (var jitterMs in new[] { -2.0, 0.0, 2.0 })
+                stats.TryAdd(rawBiasMs + jitterMs);
+            return stats;
+        }
+
+        foreach (var (bias, expected) in new[] { (21.0, -20), (-21.0, 20) })
+        {
+            var first = Measure(bias).SuggestedOffset(0);
+            check(first == expected, $"raw bias {bias:+0;-0}ms yields {expected:+0;-0}ms on first calibration");
+            check(Measure(bias).SuggestedOffset(expected) == expected,
+                $"repeat calibration with unchanged raw bias {bias:+0;-0}ms keeps the applied offset");
+        }
+
+        check(Measure(0).SuggestedOffset(35) == 0,
+            "zero raw bias recommends zero even if a nonzero offset was previously saved");
     }
 
     private static void InsufficientSamples(Action<bool, string> check)

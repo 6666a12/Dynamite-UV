@@ -69,6 +69,10 @@ internal static class StoryboardParticleGraphTests
         sampler.Sample(.1, items);
         sampler.Sample(1.25, items);
         check(items.SequenceEqual(saved), "UVSB particle chain: backward seeks preserve complete draw records");
+        var particleOnly = Compile(authored[..authored.IndexOf("shape \"below\"", StringComparison.Ordinal)],
+            new Dictionary<string, StoryboardTextureSize> { ["debris"] = new(8, 8) });
+        check(particleOnly.PlaybackEndSeconds(1) == 1.625,
+            "UVSB outro includes bounded delayed particle descendants, not just the initial birth window");
         var usage = sampler.BuildImageUsage(3);
         check(usage is [var only] && only.Image.Crop == new StoryboardCrop(1, 1, 2, 2) && only.Intervals.SequenceEqual([new(1.125, 1.625)]),
             "UVSB particle chain: only the reachable child crop is prepared in its delayed lifetime window");

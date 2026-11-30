@@ -1,3 +1,4 @@
+using System.Reflection;
 using DynamiteUniverse.Shared.Chart.V2;
 using DynamiteUniverse.Shared.Storyboard;
 using static CoreTests.StoryboardTests;
@@ -16,6 +17,8 @@ internal static class StoryboardFragmentTests
         ScopedIds(check);
         UnusedDefinitions(check);
         ReusedGradient(check);
+        SequenceTableBindings(check);
+        SequenceTableWorkload(check);
         RejectedDeclarationsAndPlacements(check);
         PlacementBounds(check);
         ExpansionBudgets(check);
@@ -225,6 +228,114 @@ internal static class StoryboardFragmentTests
         check(unplaced.Diagnostic is { Code: "UVSB042", FragmentId: "unused", ClipId: null, ObjectId: "panel" },
             "UVSB fragments: unplaced geometry is validated even without a BPM timeline");
     }
+
+    private static void SequenceTableBindings(Action<bool, string> check)
+    {
+        var document = Parse("""
+            storyboard 0
+            asset "a" file="a.png"
+            asset "b" file="b.png"
+            clip "first" use="cue" at=0
+            clip "later" use="cue" at=50 order=-1
+            sprite "different" clock="media-ms" order=1 {
+                active from=0 until=100
+                sequence mode="once-hold" { frame "b" duration-ms=40; frame "a" duration-ms=40 }
+            }
+            fragment "cue" clock="media-ms" duration=100 {
+                sprite "local" {
+                    active from=0 until=100
+                    sequence mode="once-hold" { frame "a" duration-ms=40; frame "b" duration-ms=40 }
+                }
+            }
+            """);
+        var sizes = new Dictionary<string, StoryboardTextureSize> { ["a"] = new(8, 4), ["b"] = new(8, 4) };
+        var sampler = Compile(document, sizes);
+        var roots = CompiledRoots(sampler).ToDictionary(root => root.Node.Id, root => root.Node);
+        var first = roots["first"];
+        var later = roots["later"];
+        var firstChild = first.Children.Single();
+        var laterChild = later.Children.Single();
+        var table = firstChild.Frames;
+        check(table is not null && ReferenceEquals(table, laterChild.Frames) && !ReferenceEquals(firstChild, laterChild) &&
+              !ReferenceEquals(first.Windows![0].Moments, later.Windows![0].Moments),
+            "UVSB fragments: identical source and image binding share one frame table but not instance nodes or moments");
+        check(!ReferenceEquals(table, roots["different"].Frames),
+            "UVSB fragments: identical frame timing with a different ordered image binding does not share a frame table");
+
+        sizes["a"] = sizes["b"] = new(12, 6);
+        var rebound = Compile(document, sizes);
+        var reboundTable = CompiledRoots(rebound).Single(root => root.Node.Id == "first").Node.Children.Single().Frames;
+        check(reboundTable is not null && !ReferenceEquals(table, reboundTable),
+            "UVSB fragments: recompiling the same authored sequence with different resolved dimensions does not alias");
+        sizes["b"] = new(8, 4);
+        check(StoryboardSampler.Compile(document, sizes).Diagnostic is { Code: "UVSB053" },
+            "UVSB fragments: recompiling still checks frame dimensions after a successful bind");
+
+        var items = new List<StoryboardDrawItem>();
+        var reboundItems = new List<StoryboardDrawItem>();
+        sampler.Sample(.06, items);
+        rebound.Sample(.06, reboundItems);
+        check(items.Count == 3 && items.Select(item => item.Image?.AssetId).SequenceEqual(["a", "b", "a"]) &&
+              items.Select(item => item.Id).SequenceEqual(["local", "local", "different"]) &&
+              items[0].Instance is { ClipId: "later", RepeatIndex: 0 } &&
+              items[1].Instance is { ClipId: "first", RepeatIndex: 0 } && items[2].Instance is null &&
+              items.All(item => item is { Width: 8, Height: 4 }) &&
+              reboundItems.Select(item => item.Image).SequenceEqual(items.Select(item => item.Image)) &&
+              reboundItems.All(item => item is { Width: 12, Height: 6 }),
+            "UVSB fragments: sharing retains stable order, placement-local frame selection and rebound dimensions");
+    }
+
+    private static void SequenceTableWorkload(Action<bool, string> check)
+    {
+        const int placementCount = 96, frameCount = 1024, placementStep = 1200;
+        var frames = string.Join('\n', Enumerable.Range(0, frameCount).Select(i =>
+            $"frame \"{(i % 2 == 0 ? "a" : "b")}\" duration-ms=1"));
+        var clips = string.Join('\n', Enumerable.Range(0, placementCount).Select(i =>
+            $"clip \"p{i}\" use=\"cue\" at={i * placementStep}"));
+        var document = Parse($$"""
+            storyboard 0
+            asset "a" file="a.png"
+            asset "b" file="b.png"
+            fragment "cue" clock="media-ms" duration={{frameCount}} {
+                sprite "local" {
+                    active from=0 until={{frameCount}}
+                    sequence mode="loop" {
+                        {{frames}}
+                    }
+                }
+            }
+            {{clips}}
+            """);
+        var sampler = Compile(document, new Dictionary<string, StoryboardTextureSize> { ["a"] = new(1, 1), ["b"] = new(1, 1) });
+        var roots = CompiledRoots(sampler);
+        var shared = roots[0].Node.Children.Single().Frames;
+        check(roots.Length == placementCount && shared is not null && shared.Frames.Length == frameCount &&
+              roots.All(root => ReferenceEquals(shared, root.Node.Children.Single().Frames)),
+            "UVSB fragments: 96 placements retain one 1024-frame table instead of 98,304 compiled frames");
+
+        var items = new List<StoryboardDrawItem>();
+        var matches = true;
+        for (var i = placementCount - 1; i >= 0; i--)
+        {
+            sampler.Sample((i * placementStep + 1.5) / 1000, items);
+            matches &= items.Count == 1 && items[0] is { Id: "local", Image.AssetId: "b", Instance.RepeatIndex: 0 } &&
+                items[0].Instance?.ClipId == $"p{i}";
+            sampler.Sample((i * placementStep + frameCount) / 1000d, items);
+            matches &= items.Count == 0;
+        }
+        check(matches, "UVSB fragments: the many-placement workload seeks backwards with independent IDs, starts, and half-open ends");
+
+        var uses = sampler.BuildImageUsage(placementCount * placementStep / 1000d);
+        var endMs = (placementCount - 1) * placementStep + frameCount;
+        check(uses.Count == 2 && uses.All(use => use.Intervals.Count == placementCount * frameCount / 2) &&
+              uses[0].Intervals[0] == new StoryboardTextureInterval(0, .001) &&
+              uses[1].Intervals[^1] == new StoryboardTextureInterval((endMs - 1) / 1000d, endMs / 1000d),
+            "UVSB fragments: shared storage preserves all 98,304 exact image-usage spans across placements");
+    }
+
+    // Reference identity is internal to compilation; do not add a runtime sampler API for the assertion.
+    private static SamplerRoot[] CompiledRoots(StoryboardSampler sampler) => (SamplerRoot[])typeof(StoryboardSampler)
+        .GetField("_roots", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sampler)!;
 
     private static void RejectedDeclarationsAndPlacements(Action<bool, string> check)
     {

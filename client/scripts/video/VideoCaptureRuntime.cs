@@ -147,7 +147,7 @@ public partial class VideoCaptureRuntime : Node
         if (!pack.TryLoadChart(diff, out var loaded) || loaded is null)
             throw new InvalidDataException($"chart '{invocation.ChartId}' could not be loaded");
         // Resolve both media resources before the first streamed frame, outside timed stages.
-        var audio = VideoCaptureAudio.Load(loaded.ResolvedAudioPath)
+        var audio = VideoCaptureAudio.Load(loaded)
             ?? throw new InvalidDataException($"The selected chart audio could not be decoded: '{invocation.ChartId}'");
         CoverTextureCache.Load(pack.CoverPath);
         GameSession.CachePreload(pack, diff, loaded);

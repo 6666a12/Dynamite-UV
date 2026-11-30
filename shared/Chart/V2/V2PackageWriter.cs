@@ -51,6 +51,35 @@ public sealed record V2PackageWriteResult(string DestinationDirectory, IReadOnly
     public string? DestructionEpoch { get; init; }
 }
 
+/// <summary>Names and streaming file hashes observed in a recovered package under the writer lease.
+/// File contents are not kept here; readers that reopen a file must verify the bytes they adopt.</summary>
+public sealed class V2PackageReadSnapshot
+{
+    private readonly WriterTree _tree;
+    public string Directory { get; }
+    public string Generation { get; }
+    public string? DestructionEpoch { get; }
+
+    internal V2PackageReadSnapshot(string directory, WriterTree tree, string? destructionEpoch)
+    {
+        Directory = directory;
+        _tree = tree;
+        Generation = tree.Generation();
+        DestructionEpoch = destructionEpoch;
+    }
+
+    public string? GetFileHash(string relative)
+    {
+        if (_tree.Files.TryGetValue(relative, out var hash)) return hash;
+        // Ordinary Windows directories resolve case aliases. The captured tree already excludes collisions.
+        if (WriterFiles.PathComparison == StringComparison.Ordinal) return null;
+        return _tree.Files.FirstOrDefault(item => WriterFiles.Same(item.Key, relative)).Value;
+    }
+
+    public bool HasDirectory(string relative) => _tree.Dirs.Contains(relative) ||
+        (WriterFiles.PathComparison != StringComparison.Ordinal && _tree.Dirs.Any(name => WriterFiles.Same(name, relative)));
+}
+
 /// <summary>Verifies a sparse candidate and publishes only its authorized changes. Save As and Create
 /// publish an entire adjacent, verified directory by rename, never by merging into another package.</summary>
 public static class V2PackageWriter
@@ -67,6 +96,25 @@ public static class V2PackageWriter
         var warnings = new List<string>();
         WriterTransaction.Recover(root, warnings);
         return warnings;
+    }
+
+    /// <summary>Recover, fingerprint and read under one lease against cooperating package writers.
+    /// The callback runs synchronously and must not call transaction entrypoints for this package.</summary>
+    public static T ReadRecovered<T>(string directory, Func<V2PackageReadSnapshot, T> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var root = WriterFiles.Root(directory);
+        using var lease = WriterLock.Acquire(root);
+        WriterFiles.RequireDirectory(root);
+        WriterTransaction.Recover(root, []);
+        var snapshot = new V2PackageReadSnapshot(root, WriterTree.Capture(root), WriterTransaction.ReadEpoch(root));
+        var result = read(snapshot);
+        // The lease cannot stop unrelated programs. Reject persistent tree changes as well as
+        // mismatched consumed bytes (which the reader verifies against this snapshot).
+        if (WriterTree.Capture(root).Generation() != snapshot.Generation ||
+            WriterTransaction.ReadEpoch(root) != snapshot.DestructionEpoch)
+            throw WriterFiles.Conflict(root);
+        return result;
     }
 
     /// <summary>Streaming SHA-256 tree identity of the recovered directory, including author attachments.</summary>

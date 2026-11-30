@@ -1,8 +1,12 @@
 using ChartTool.IsolatedV2;
 using DynamiteUniverse.Shared.Chart;
+using DynamiteUniverse.Shared.Chart.V2;
 using DynamiteUniverse.Shared.Judge;
 
 namespace ChartTool;
+
+internal sealed record LegacyChartAudit(string Difficulty, bool Converted,
+    DiagnosticBag Diagnostics, AuditMetrics? Metrics);
 
 internal static class LegacyConverter
 {
@@ -18,33 +22,47 @@ internal static class LegacyConverter
         };
 
     public static ConvertedPack? ConvertPack(LegacyPack pack, long revision,
-        DiagnosticBag packDiagnostics, out IReadOnlyDictionary<string, DiagnosticBag> chartDiagnostics,
-        out IReadOnlyDictionary<string, AuditMetrics> chartAudits)
+        DiagnosticBag packDiagnostics, out IReadOnlyList<LegacyChartAudit> chartAudits)
     {
-        var diagnosticsByChart = new Dictionary<string, DiagnosticBag>(StringComparer.Ordinal);
-        var auditsByChart = new Dictionary<string, AuditMetrics>(StringComparer.Ordinal);
+        var reports = new List<LegacyChartAudit>();
         var entries = new List<ConvertedChartEntry>();
         foreach (var entry in pack.Charts)
         {
             var diagnostics = new DiagnosticBag();
-            diagnosticsByChart[entry.Diff] = diagnostics;
             if (entry.Level == 0)
             {
                 diagnostics.Warning("meta.json", entry.Pointer + "/level",
                     "legacy level 0 maps to unrated:true and omits level");
             }
             var legacy = LegacyParser.ParseChart(entry, pack.SourceDirectory, diagnostics);
-            if (legacy is null)
-                continue;
-            var converted = ConvertChart(pack, entry, legacy, diagnostics, out var audit);
-            auditsByChart[entry.Diff] = audit;
+            AuditMetrics? metrics = null;
+            var converted = legacy is null
+                ? null
+                : ConvertChart(pack, entry, legacy, diagnostics, out metrics);
+            if (converted is not null)
+            {
+                // Audit the same chart semantics that the encoder requires for publication.
+                try
+                {
+                    V2SemanticValidator.ValidateChart(V2OutputProjection.ToChart(converted.Chart), entry.File);
+                }
+                catch (V2DiagnosticException ex)
+                {
+                    diagnostics.Error(ex.SourceName, ex.JsonPointer, ex.Reason);
+                }
+            }
+            if (diagnostics.HasErrors)
+                converted = null;
             if (converted is not null)
                 entries.Add(converted);
+            reports.Add(new LegacyChartAudit(entry.Diff, converted is not null, diagnostics, metrics));
         }
-        chartDiagnostics = diagnosticsByChart;
-        chartAudits = auditsByChart;
-        ValidateCrossChartMetadata(entries, packDiagnostics);
-        return new ConvertedPack
+        chartAudits = reports;
+        ValidateOutputPaths(pack, packDiagnostics);
+        if (entries.Count != pack.Charts.Count)
+            return null;
+
+        var candidate = new ConvertedPack
         {
             Id = pack.Id,
             Revision = revision,
@@ -54,21 +72,30 @@ internal static class LegacyConverter
             Cover = pack.CoverPath,
             Charts = entries,
         };
+        try
+        {
+            V2SemanticValidator.ValidatePack(V2OutputProjection.ToPack(candidate));
+        }
+        catch (V2DiagnosticException ex)
+        {
+            packDiagnostics.Error(ex.SourceName, ex.JsonPointer, ex.Reason);
+        }
+        return packDiagnostics.HasErrors ? null : candidate;
     }
 
-    private static void ValidateCrossChartMetadata(
-        IReadOnlyList<ConvertedChartEntry> entries, DiagnosticBag diagnostics)
+    private static void ValidateOutputPaths(LegacyPack pack, DiagnosticBag diagnostics)
     {
-        var customKeys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entry in entries.Where(item => item.DifficultyKey is not null))
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "meta.json" };
+        CheckPath(pack.AudioPath, "/audio");
+        if (pack.CoverPath is not null)
+            CheckPath(pack.CoverPath, "/cover");
+        foreach (var chart in pack.Charts)
+            CheckPath(chart.File, chart.Pointer + "/file");
+
+        void CheckPath(string path, string pointer)
         {
-            var folded = entry.DifficultyKey!.Normalize(System.Text.NormalizationForm.FormC)
-                .ToUpperInvariant().ToLowerInvariant();
-            if (!customKeys.Add(folded))
-            {
-                diagnostics.Error("meta.json", "/charts",
-                    $"custom difficultyKey '{entry.DifficultyKey}' duplicates another key after NFC and case folding");
-            }
+            if (!paths.Add(path))
+                diagnostics.Error("meta.json", pointer, $"output package path collision: {path}");
         }
     }
 

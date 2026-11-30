@@ -1,5 +1,4 @@
 using DynamiteUniverse.Shared.Chart.V2;
-using System.Buffers.Binary;
 
 namespace ChartTool;
 
@@ -116,11 +115,6 @@ internal sealed class V2PackageContext
                 Resolve(_root, entry.File, requireFile: true)),
             FileExists = packagePath => IsRegularPackageFile(packagePath),
             AudioDurationSeconds = ProbeAudioDuration,
-            ValidateResolvedAudio = (entry, audio) =>
-            {
-                if (Path.GetExtension(audio).Equals(".wav", StringComparison.OrdinalIgnoreCase))
-                    ProbeAudioDuration(audio);
-            },
         });
 
     public byte[] ReadPackageFile(string path) =>
@@ -150,7 +144,7 @@ internal sealed class V2PackageContext
             _durationCache[path] = null;
             return null;
         }
-        var duration = WaveDuration.Read(full, path);
+        var duration = V2BuiltInAudioProbe.ProbeFile(full, path).DurationSeconds;
         _durationCache[path] = duration;
         return duration;
     }
@@ -209,56 +203,4 @@ internal sealed class PackageDiagnosticException(string file, string pointer, st
     public string File { get; } = file;
     public string Pointer { get; } = pointer;
     public string Reason { get; } = reason;
-}
-
-internal static class WaveDuration
-{
-    public static double Read(string fullPath, string displayPath)
-    {
-        using var stream = File.OpenRead(fullPath);
-        using var reader = new BinaryReader(stream);
-        if (stream.Length < 12 || reader.ReadUInt32() != 0x46464952 ||
-            reader.ReadUInt32() + 8L > stream.Length || reader.ReadUInt32() != 0x45564157)
-            throw new PackageDiagnosticException(displayPath, "/", "invalid RIFF/WAVE audio file");
-        uint? byteRate = null;
-        long dataBytes = 0;
-        var foundData = false;
-        while (stream.Position + 8 <= stream.Length)
-        {
-            var id = reader.ReadUInt32();
-            var size = reader.ReadUInt32();
-            var chunkStart = stream.Position;
-            var chunkEnd = chunkStart + size;
-            if (chunkEnd > stream.Length)
-                throw new PackageDiagnosticException(displayPath, "/", "truncated RIFF/WAVE chunk");
-            if (id == 0x20746d66)
-            {
-                if (size < 16)
-                    throw new PackageDiagnosticException(displayPath, "/", "invalid WAVE fmt chunk");
-                var format = reader.ReadUInt16();
-                var channels = reader.ReadUInt16();
-                var sampleRate = reader.ReadUInt32();
-                var rate = reader.ReadUInt32();
-                var blockAlign = reader.ReadUInt16();
-                var bits = reader.ReadUInt16();
-                if (format is not (1 or 3) || channels == 0 || sampleRate == 0 || rate == 0 ||
-                    blockAlign == 0 || bits == 0)
-                    throw new PackageDiagnosticException(displayPath, "/",
-                        "unsupported or invalid WAVE format (PCM/IEEE-float required)");
-                byteRate = rate;
-            }
-            else if (id == 0x61746164)
-            {
-                foundData = true;
-                dataBytes = checked(dataBytes + size);
-            }
-            stream.Position = chunkEnd + (size & 1);
-        }
-        if (byteRate is null || !foundData)
-            throw new PackageDiagnosticException(displayPath, "/", "WAVE fmt or data chunk is missing");
-        var duration = dataBytes / (double)byteRate.Value;
-        if (!double.IsFinite(duration) || duration < 0)
-            throw new PackageDiagnosticException(displayPath, "/", "invalid WAVE duration");
-        return duration;
-    }
 }

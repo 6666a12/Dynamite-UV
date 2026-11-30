@@ -153,7 +153,7 @@ internal readonly record struct VideoClipDeclaration(StoryboardVideoClip Clip, S
 internal static class StoryboardVideoPreflight
 {
     internal static (IReadOnlyList<StoryboardPreparedVideoClip> Clips, IReadOnlyList<StoryboardDiagnostic> Diagnostics)
-        PreparePlayback(StoryboardDocument document, string scriptDirectory, double audioDuration, CancellationToken cancellationToken)
+        PreparePlayback(StoryboardDocument document, string scriptDirectory, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (document.VideoClips.Count == 0)
@@ -161,7 +161,7 @@ internal static class StoryboardVideoPreflight
 
         var diagnostics = new List<StoryboardDiagnostic>();
         var clips = Prepare(document, scriptDirectory, diagnostics.Add, cancellationToken);
-        return (CheckChartBounds(document, clips, audioDuration, diagnostics.Add, cancellationToken), diagnostics.AsReadOnly());
+        return (clips, diagnostics.AsReadOnly());
     }
 
     internal static IReadOnlyList<StoryboardPreparedVideoClip> Prepare(StoryboardDocument document, string scriptDirectory,
@@ -214,26 +214,6 @@ internal static class StoryboardVideoPreflight
             prepared.Add(new(clip, asset));
         }
         return prepared.AsReadOnly();
-    }
-
-    internal static IReadOnlyList<StoryboardPreparedVideoClip> CheckChartBounds(StoryboardDocument document,
-        IReadOnlyList<StoryboardPreparedVideoClip> prepared, double audioDuration, Action<StoryboardDiagnostic>? reportPlaybackError,
-        CancellationToken cancellationToken = default)
-    {
-        HashSet<string>? rejected = null;
-        foreach (var (clip, point) in document.VideoClipDeclarations)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!double.IsFinite(audioDuration) || clip.UntilMilliseconds / 1000d > audioDuration)
-            {
-                var error = BoundsError(document, clip, point, "Video interval extends past the chart audio duration.");
-                if (reportPlaybackError is null) throw error;
-                reportPlaybackError(error.Diagnostic);
-                (rejected ??= new(StringComparer.Ordinal)).Add(clip.Id);
-            }
-        }
-        cancellationToken.ThrowIfCancellationRequested();
-        return rejected is null ? prepared : Array.AsReadOnly(prepared.Where(c => !rejected.Contains(c.Clip.Id)).ToArray());
     }
 
     internal static void CheckSourceBounds(StoryboardDocument document, StoryboardVideoClip clip, SourcePoint point,

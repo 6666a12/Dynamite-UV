@@ -7,13 +7,14 @@ namespace DynamiteUniverse.Game;
 internal sealed class SongPlayback
 {
     private readonly AudioStreamPlayer _player;
+    private bool _ended;
 
-    public SongPlayback(Node parent, string audioPath, double userOffsetMs,
+    public SongPlayback(Node parent, LoadedChart chart, double userOffsetMs,
         V2IntegrationVerification? verification)
     {
         _player = new AudioStreamPlayer
         {
-            Stream = Video.VideoCaptureAudio.Load(audioPath),
+            Stream = Video.VideoCaptureAudio.Load(chart),
             Bus = "Music",
         };
         parent.AddChild(_player);
@@ -36,17 +37,34 @@ internal sealed class SongPlayback
     /// <summary>真音频时钟才可能观察到"流播完"；固定帧/headless 回退时钟没有这个信号。</summary>
     public bool TracksNaturalEnd => !Clock.FixedFrameEnabled && !Clock.ManualFallback;
 
-    public double ProgressEndSeconds(double chartEnd) => GameplayProgressState.EndSeconds(
-        chartEnd, _player.Stream?.GetLength() ?? 0, Clock.UserOffsetMs / 1000.0, TracksNaturalEnd);
-
-    public bool HasNaturallyEnded => TracksNaturalEnd && Clock.IsPlaying && !_player.Playing;
+    public bool HasNaturallyEnded => _ended || (TracksNaturalEnd && Clock.IsPlaying && !_player.Playing);
     public bool IsAudioPlaying => _player.Playing;
     public double AudioDurationSeconds => _player.Stream?.GetLength() ?? 0;
 
-    public void Play(double startSecond) => Clock.Play(startSecond);
-    public void Pause() => Clock.Pause();
-    public void Resume() => Clock.Resume();
-    public void Seek(double second) => Clock.Seek(second);
+    public void Play(double startSecond)
+    {
+        _ended = false;
+        Clock.Play(startSecond);
+    }
+
+    public void Pause()
+    {
+        _ended = HasNaturallyEnded;
+        Clock.Pause();
+    }
+
+    public void Resume()
+    {
+        if (!_ended) Clock.Resume();
+    }
+
+    public void Seek(double second)
+    {
+        var resumeTail = _ended && !Clock.IsPlaying;
+        _ended = false;
+        if (resumeTail) Clock.Play(second);
+        else Clock.Seek(second);
+    }
     public void AdvanceFrame(double delta)
     {
         Clock.AdvanceFixedFrame();

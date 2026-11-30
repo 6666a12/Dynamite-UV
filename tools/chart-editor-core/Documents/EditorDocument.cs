@@ -178,9 +178,9 @@ public sealed partial class EditorDocument
     public string? Cover { get; set; }
     public V2Preview? Preview { get; set; }
     public List<EditableChart> Charts { get; } = [];
-    private sealed record PendingImport(string Source, long Revision);
+    internal sealed record EditorPendingMedia(string Source, long Revision);
     private long _nextMediaRevision;
-    private readonly Dictionary<string, PendingImport> _pendingResourceReplacements = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, EditorPendingMedia> _pendingResourceReplacements = new(StringComparer.OrdinalIgnoreCase);
     public string SelectedChartId { get; private set; } = string.Empty;
     public EditorSelection Selection { get; private set; } = EditorSelection.None;
     public int GridDivisor { get; set; } = DefaultGridDivisor;
@@ -316,10 +316,19 @@ public sealed partial class EditorDocument
     internal void RemovePendingResource(string packageRelativePath) =>
         _pendingResourceReplacements.Remove(packageRelativePath);
 
-    internal string? GetPendingResource(string packageRelativePath) =>
-        _pendingResourceReplacements.TryGetValue(packageRelativePath, out var import) ? import.Source : null;
+    internal EditorPendingMedia? GetPendingMedia(string slot) => _pendingResourceReplacements.GetValueOrDefault(slot);
 
-    internal long PendingResourceRevision(string slot) => _pendingResourceReplacements.TryGetValue(slot, out var import) ? import.Revision : 0;
+    internal void RestorePendingMedia(string slot, EditorPendingMedia? import)
+    {
+        // Undo/rollback restores this exact selection, rather than re-reading the picker path
+        // as a new import. Keep the allocation counter monotonic for future selections.
+        if (import is null) RemovePendingResource(slot);
+        else _pendingResourceReplacements[slot] = import;
+    }
+
+    internal string? GetPendingResource(string packageRelativePath) => GetPendingMedia(packageRelativePath)?.Source;
+
+    internal long PendingResourceRevision(string slot) => GetPendingMedia(slot)?.Revision ?? 0;
 
     internal void InsertChart(int index, EditableChart chart)
     {

@@ -1,7 +1,7 @@
 using Godot;
 using DynamiteUniverse.Game;
-using DynamiteUniverse.Shared.Score;
 using DynamiteUniverse.Shared.Judge;
+using DynamiteUniverse.Shared.Score;
 
 namespace DynamiteUniverse;
 
@@ -13,9 +13,15 @@ public sealed class ScoreStore
 {
     private const string SavePath = "user://scores.json";
     private readonly ModeScoreStore _core = new();
+    private readonly DeferredScoreSave _save;
     private ModeScoreFile? _persistence;
     private ModeScoreFile Persistence => _persistence ??= new(
         ProjectSettings.GlobalizePath(SavePath), _core);
+
+    public ScoreStore() => _save = new(() => Persistence.Save(), DeferSave, WarnSaveFailure);
+
+    /// <summary>Whether the in-memory BEST scores still need a successful file commit.</summary>
+    public bool HasPendingSave => _save.IsDirty;
 
     public static string KeyOf(string packId, string diff) => ScoreStoreCore.KeyOf(packId, diff);
     public static string GradeOf(double clearPercent) => ScoreStoreCore.GradeOf(clearPercent);
@@ -23,14 +29,13 @@ public sealed class ScoreStore
     public static string CurrentMode => GameSession.Settings.GameplayMode == GameplayMode.Hardcore ? "hardcore" : "standard";
     public ScoreRecord? Get(ScoreIdentity identity, string? mode = null) => _core.For(mode ?? CurrentMode).Get(identity);
 
-    // TryUpdate 不再同步写盘：成功后由调用方 SaveDeferred，避免结算首帧被 IO 阻塞。
     public bool TryUpdate(ScoreIdentity identity, ScoreRecord candidate, string? mode = null) =>
-        _core.For(mode ?? CurrentMode).TryUpdate(identity, candidate);
+        _save.AfterScoreAttempt(_core.For(mode ?? CurrentMode).TryUpdate(identity, candidate));
 
     public ScoreRecord? Get(string packId, string diff, string? mode = null) => _core.For(mode ?? CurrentMode).GetLegacy(packId, diff);
 
     public bool TryUpdate(string packId, string diff, ScoreRecord candidate, string? mode = null) =>
-        _core.For(mode ?? CurrentMode).TryUpdateLegacy(packId, diff, candidate);
+        _save.AfterScoreAttempt(_core.For(mode ?? CurrentMode).TryUpdateLegacy(packId, diff, candidate));
 
     public void Load()
     {
@@ -47,17 +52,22 @@ public sealed class ScoreStore
     public void LoadJson(string json) => _core.LoadJson(json);
     public string SaveJson() => _core.SaveJson();
 
-    public void SaveDeferred() => Callable.From(Save).CallDeferred();
+    public void SaveDeferred() => _save.Request();
 
-    private void Save()
+    private static void DeferSave(double seconds, Action save)
     {
-        try
+        if (seconds == 0)
         {
-            Persistence.Save();
+            Callable.From(save).CallDeferred();
+            return;
         }
-        catch (Exception e)
-        {
-            GD.PushWarning($"ScoreStore: 写入 {SavePath} 失败。{e.Message}");
-        }
+
+        // The timer belongs to the process scene tree, not the results/gameplay node.
+        if (Engine.GetMainLoop() is not SceneTree tree)
+            throw new InvalidOperationException("No scene tree for score save retry.");
+        tree.CreateTimer(seconds, ignoreTimeScale: true).Timeout += () => save();
     }
+
+    private static void WarnSaveFailure(Exception error, bool retry) => GD.PushWarning(
+        $"ScoreStore: {SavePath} 尚未保存，" + (retry ? "将自动重试。" : "将在后续结算时重试。") + error.Message);
 }

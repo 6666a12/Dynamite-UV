@@ -59,7 +59,8 @@ public sealed partial class PackageSettingsDialog : Window
         this.FindControl<TextBox>("CustomKeyValue")!.Text = _chart.DifficultyKey ?? "";
         this.FindControl<NumericUpDown>("LevelValue")!.Value = _chart.Level ?? 12;
         this.FindControl<CheckBox>("UnratedValue")!.IsChecked = _chart.Unrated;
-        this.FindControl<TextBox>("ChartersValue")!.Text = string.Join(", ", _chart.Charters);
+        var charters = this.FindControl<TextBox>("ChartersValue")!;
+        charters.Text = string.Join(charters.NewLine, _chart.Charters);
         LoadNumber("OffsetValue", _chart.AudioOffsetSec);
         this.FindControl<TextBox>("ChartAudioPathValue")!.Text = _chart.Audio ?? "";
         this.FindControl<CheckBox>("ChartAudioEnabledValue")!.IsChecked = _chart.Audio is not null;
@@ -77,9 +78,9 @@ public sealed partial class PackageSettingsDialog : Window
 
     private EditorPackageSettingsRequest BuildRequest()
     {
+        // CR and LF are forbidden in v2 display names; commas and semicolons are ordinary text.
         var charters = this.FindControl<TextBox>("ChartersValue")!.Text?
-            .Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToArray() ?? Array.Empty<string>();
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
         var chartPreviewEnabled = this.FindControl<CheckBox>("ChartPreviewEnabledValue")!.IsChecked == true;
         var chartAudioEnabled = this.FindControl<CheckBox>("ChartAudioEnabledValue")!.IsChecked == true;
         return new EditorPackageSettingsRequest(

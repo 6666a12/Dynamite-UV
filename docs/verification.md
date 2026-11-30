@@ -98,6 +98,44 @@ Auto 预览对象回归：`<Godot-Mono> --headless --path editor -- --verify-aut
 
 ## 最近验证记录
 
+### 2026-11-30 · 工具目录整理（Windows）
+
+- [全仓非图形验证](<../.tmp/tools-cleanup-verify.log>) `python -B tools/verify.py --no-restore` 退出 0；包含旧谱统计 5 项和 Storyboard profile 5 项，APK/Windows 发布辅助回归只用合成夹具，不出候选包。发布测试减少的 2 项仅对应退役的旧谱打包和分段下载脚本。
+- [工具索引与档案](<../tools/README.md>)已核对本地链接、标题锚点和现行调用方；剔除[退役文件](<../tools/docs/retired-tools.md>)后未发现悬空现行引用。历史归档不改；没有打开 Godot 窗口、实际录制、重生成公开资产、读受控语料或部署。
+
+### 2026-11-30 · ZIP 预检、Storyboard 帧表与启动器（Windows）
+
+- [Windows 全仓非图形验证](<../.tmp/review-batch-5-final-verify.log>) `python -B tools/verify.py --no-restore` 退出 0，含新增启动器 6 项和共享 ZIP 安装回归。H2/H4 暂缓项见[交接](<handoff.md#待决策暂缓与静态疑点>)，未改相关实现。
+- [ZIP 回归](<../.tmp/review-batch-5-zip-tests.log#L32-L40>)在 Windows／.NET 10 验证普通 ZIP（含最大长度注释）、单盘 ZIP64 与 1,024 项可正常提取；1,025 项、零项、声明与实际数量不符、目录字段越界或预检取消时不创建提取目录。没有改变解压大小预算或安装协议。单独的 net9.0 探针可编译，本机未装独立 .NET 9 运行时，[未运行 .NET 9 专项](<../.tmp/review-batch-5-net9/verify.log>)。
+- [Storyboard 隔离 Release 测试](<../.tmp/m7-core-tests/storyboard-tests.log>)通过。96 次放置同一个 1,024 帧序列只保留一份帧表，并仍生成 98,304 个精确纹理使用区间；验证不同绑定不混用、各实例的播放锚点／绘制 ID／顺序不变。未做画面、GPU 或设备性能验收。
+- [Windows 启动器合成用例](<../tools/editor-release/test_launcher.py>) 6 项通过。覆盖无日志环境、目录或文件打不开、实际写入故障、运行时优先级和真实 Win32 进程错误。原生 GUI 目标用 MinGW x64 搭配发布脚本参数编译通过；测试不弹窗，未验证真实发行包、无 .NET 干净机器或 MSVC 工具链。
+
+### 2026-11-30 · Mixer 时长、Smooth 路径与同名录音（Windows）
+
+- [Windows 全仓非图形验证](<../.tmp/review-batch-4-final-verify.log>)退出 0，最终客户端构建 0 警告、0 错误。核心测试覆盖相同文件名、大小和时间戳仍能识别差异，以及录音路径在解码回调中被替换时校验、PCM 和 Digest 仍来自同一份字节。
+- [隔离 Release 核心回归](<../.tmp/review-batch-4-isolated-core/verify.log>)通过：Mixer 的音频边界校验跨 BPM、覆盖不对齐的尾、50 ms 容差及合成超长路径；没有新增判定硬上限，极端长谱在游玩仍会展开。Smooth 的采样数值、接触边界、Digest 和 Mixer 实际判定回放与旧版一致；合成 16,384 段路径专项的 5 次中位数构造约 397 → 11 ms，校验约 2,255 → 6 ms。数字不代表整首加载或实机帧率。
+- [无窗口选曲旧版反证](<../.tmp/production-migration-qa/runs/20261130-225144-song-load-a7229aba/result.json>)：同路径且等大小的合成 WAV 被替换后，重新展开选中差分仍试听旧 PCM，功能断言失败。修复后 [Reduced](<../.tmp/production-migration-qa/runs/20261130-230125-song-load-0c7ee8bc/result.json>) 和 [Full](<../.tmp/production-migration-qa/runs/20261130-230141-song-load-c5304086/result.json>) 均通过：已准备的试听不变，重选拿到新 PCM，再次替换文件后 START 仍把准备好的 PCM 交给游玩播放器。无窗口游玩使用回退时钟，不输出游戏录音；未做设备听感、其他编码格式或发布包复验。测试运行在独立 `user://`，不读取受控曲库。
+
+### 2026-11-30 · 制谱数据完整性、早判显示与工具门禁（Windows）
+
+- [全仓非图形验证](<../.tmp/review-batch-3-final-verify.log>) `python -B tools/verify.py --no-restore` 退出 0。编辑器合成夹具验证了合作写入在读盘期间被排除、外部程序临时替换又还原时，实际读入的 meta／谱面／Storyboard 索引不能混进旧基线；[失败的包设置](<../tools/chart-editor-tests/Documents/EditorRecoveryTests.cs#L277-L313>)保留旧导入代，恢复时仍取已保护的 WAV。未做真实断电或外部程序锁定验收。
+- [早判 Godot 无窗口回归](<../.tmp/review-batch-3-red-e74b0482/early-views.log>)在修复前因 Tap 重生退出 1；[修复后](<../.tmp/review-batch-3-native-0d345dd2/early-views.log>)退出 0，两种落速路径均验证 Tap 不重生、Hold 本体唯一且连线仍正常生成。两份 BLEED 着色器哈希一致，负坐标平方改为乘法；未做真实 GPU 像素对比。调试跳转的本机／在线资格用纯 C# 回归核对，未在发布包上演练 F12。
+- 谱面统计 4 项回归通过：不默认输出、不覆盖摘要或已有文件，只写仓库外或忽略的本地目录；仅使用合成输入。谱面 CLI 自测通过，WAV 采用生产共享探测器，RIFF 报错和音频长度一致。未碰受控原始数据、未开可见窗口、未出包或改其他平台。
+
+### 2026-11-30 · 游玩自然收尾、写盘重试与选曲修复（Windows）
+
+- [全仓非图形验证](<../.tmp/review-batch-2-verify.log>) `python -B tools/verify.py --no-restore` 退出 0，客户端构建 0 警告、0 错误。[尾段核心回归](<../tools/core-tests/Gameplay/GameplayEndConditionTests.cs>)覆盖音频、Storyboard、谱末 +2 秒各自最后结束，EOF 位置归零、校准、静音 Tap／Hold／Mixer 及固定帧回退；附带 SDK／视频容器用例验证允许超出录音范围的无声片段、仍拒绝源片越界。[BEST 持久化回归](<../tools/core-tests/IO/ScoreFilePersistenceTests.cs>)覆盖临时失败、重试耗尽后较低分重新触发，及损坏原件逐字节备份。
+- 最终客户端的 Godot 无窗口选曲 [Reduced](<../.tmp/production-migration-qa/runs/20261130-220513-song-load-3182081c/result.json>)／[Full](<../.tmp/production-migration-qa/runs/20261130-220525-song-load-76e6ef18/result.json>)均通过：卡片折叠不影响 START 就绪，不擅自试听；Full 动效收完恢复普通歌曲行。[HUD 原生节点](<../.tmp/review-batch-2-native-094736ee/gameplay_hud.log>)和[演出驻留](<../.tmp/review-batch-2-native-094736ee/storyboard_residency.log>)也通过；后者用模拟 EOF 驱动实际 Godot 演出画布，验证录音末尾之后的 8 张纹理、演出半开末端与跳回。没有可见窗口、真实音频设备 EOF 和暂停听感测试、GPU 视频像素验收、出包或其他平台验证。
+
+### 2026-11-30 · 仓库审查首批修复（Windows）
+
+- [全仓非图形验证](<../.tmp/review-batch-1-verify.log>) `python -B tools/verify.py --no-restore` 退出 0，游戏、原生舞台和 Shell 构建均 0 错误。统一检查现包含 [chart-tool 自测](<../tools/chart-tool/Program.cs#L220-L284>)：合成包有差分失败、包级冲突时，审核和转换都返回失败、保留诊断且不写目标；有效谱包仍可转换、严格验证并计算 Digest。
+- [菜单 QA 离线回归](<../tools/client-menu-qa/test_run.py#L85-L116>) 9 项通过，覆盖录像头有效但客户端失败、无窗口专用日志例外和商店请求序列。Shell 无窗口验证[谱师署名](<../editor/shell/PackageSettingsVerification.cs#L174-L212>)与[冒烟夹具隔离](<../editor/shell/Verification.cs#L707-L733>)通过。没有启动 Godot 或可见编辑器、没有出包或测其他平台；不据此追认历史窗口 QA 的 `PASS`。
+
+### 2026-11-30 · 重复校准不累加偏移
+
+- Windows [核心回归](<../tools/core-tests/Ui/CalibrationStatsTests.cs#L101-L120>)先在旧公式下验证三项新增断言失败（重复早按、重复晚按、已有偏移但原始样本无偏差），修正后 `python -B tools/verify.py --no-restore` 退出 0，游戏构建 0 错误。未启动游戏、未做设备试打或 Android 回归；已有校准设置不迁移。
+
 ### 2026-11-30 · UVSB 粒子收尾与 AFTERLIGHT 展示
 
 - [粒子图和力场核心回归](<../tools/core-tests/Storyboard/StoryboardParticleGraphTests.cs>)通过：多级分支、死亡接点、速度继承、延迟、乱序 seek、素材尾段、预算、无效公式与环检测。Windows Clang 和 GCC 的[双 SDK 对照](<../tools/storyboard-sdk-cpp/examples/run_parity.py>)各匹配 707 个采样时刻与 8 个非脚本文件，重建后的 worker v3 协议回归和[全仓非图形验证](<../.tmp/afterlight-particles/repository-verify.log>)通过。
@@ -321,14 +359,20 @@ dotnet build editor/DynaMakerUv.Editor.csproj
 dotnet build editor/shell/DynaMakerUv.Editor.Shell.csproj
 dotnet build tools/storyboard-tool/StoryboardTool.csproj
 dotnet build tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj
+dotnet build tools/storyboard-sdk-cpp/host/StoryboardCppHost.csproj
 python -B tools/storyboard-tool/smoke_cli.py
+dotnet run --project tools/chart-tool/ChartTool.csproj -- self-test
 dotnet run --project tools/core-tests/CoreTests.csproj
 dotnet run --project tools/chart-editor-tests/ChartEditorTests.csproj
 dotnet run --project tools/server-tests/ServerTests.csproj
 dotnet run --project tools/store-browse-tests/StoreBrowseTests.csproj
 dotnet run --no-build --project editor/shell/DynaMakerUv.Editor.Shell.csproj -- --headless
 python -B -m unittest discover -s tools/release/tests -p "test_*.py"
+python -B -m unittest discover -s tools/editor-release -p test_capture_build.py
+python -B -m unittest discover -s tools/editor-release -p test_launcher.py
 python -O -B -m unittest discover -s tools/client-menu-qa -p test_run.py
+python -B -m unittest discover -s tools/storyboard-demo -p test_profile_windows.py
+python -B -m unittest discover -s tools/chart-stats-tests -p test_chart_stats.py
 git diff --check
 ```
 
@@ -387,7 +431,7 @@ ffmpeg -y -f gdigrab -offset_x 0 -offset_y 0 -video_size 1600x900 -i desktop -fr
 ffmpeg -y -f gdigrab -offset_x 0 -offset_y 0 -video_size 1600x900 -framerate 30 -i desktop -t 45 -c:v libx264 -pix_fmt yuv420p -preset veryfast tmp_shots/demo.mp4
 ```
 
-`-frames:v` 放在 `-i` 后；yuv420p 尺寸须为偶数。开发 gameplay 可用 `DYNAMITE_UNIVERSE_START_SEC` 定位，Esc 暂停，F12 跳至谱尾前 3 秒。
+`-frames:v` 放在 `-i` 后；yuv420p 尺寸须为偶数。Esc 暂停。只有 Editor/Internal 的非录制游玩可用 `DYNAMITE_UNIVERSE_START_SEC` 指定非零起点，或按 F12 跳至谱尾前 3 秒；用过任一跳转的本局不写 BEST 或上传。
 headless SongClock 使用系统计时器/固定验证时钟，不代替窗口音频结束、真实 I/O、听感、GPU 像素或真机触控验证。
 
 ## Storyboard A1–A3 Windows 验证（2026-11-27）

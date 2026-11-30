@@ -230,7 +230,8 @@ public sealed class SongCardMotion
                 var progress = Math.Clamp((float)(_resizeElapsed / ResizeDuration), 0f, 1f);
                 _shownHeight = Lerp(_resizeFrom, _targetHeight,
                     UiEase.CubicBezier(progress, 0.33f, 1f, 0.68f, 1f));
-                if (progress >= 1f)
+                // 插值可能在计时结束前已舍入到目标高度；同一帧必须交还行位并清掉收拢状态。
+                if (progress >= 1f || _shownHeight == _targetHeight)
                 {
                     _shownHeight = _targetHeight;
                     if (_collapsing)

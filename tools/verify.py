@@ -22,6 +22,8 @@ def main() -> int:
                     "tools/storyboard-sdk-cpp/host/StoryboardCppHost.csproj"):
         commands.append(["dotnet", "build", project, "--configuration", args.configuration, *restore])
     commands.append([sys.executable, "-B", "tools/storyboard-tool/smoke_cli.py", "--configuration", args.configuration])
+    commands.append(["dotnet", "run", "--project", "tools/chart-tool/ChartTool.csproj",
+                     "--configuration", args.configuration, *restore, "--", "self-test"])
     for project in ("tools/core-tests/CoreTests.csproj", "tools/chart-editor-tests/ChartEditorTests.csproj",
                     "tools/server-tests/ServerTests.csproj", "tools/store-browse-tests/StoreBrowseTests.csproj"):
         commands.append(["dotnet", "run", "--project", project, "--configuration", args.configuration, *restore])
@@ -30,7 +32,10 @@ def main() -> int:
     commands.extend([
         [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tools/release/tests", "-p", "test_*.py"],
         [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tools/editor-release", "-p", "test_capture_build.py"],
+        [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tools/editor-release", "-p", "test_launcher.py"],
         [sys.executable, "-O", "-B", "-m", "unittest", "discover", "-s", "tools/client-menu-qa", "-p", "test_run.py"],
+        [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tools/storyboard-demo", "-p", "test_profile_windows.py"],
+        [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tools/chart-stats-tests", "-p", "test_chart_stats.py"],
         ["git", "diff", "--check"],
     ])
     for command in commands:

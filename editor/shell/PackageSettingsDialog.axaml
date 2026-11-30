@@ -97,7 +97,10 @@
               </StackPanel>
               <StackPanel Grid.Column="1" Spacing="4">
                 <TextBlock Classes="eyebrow" Text="{local:Tr Create.Charter}" />
-                <TextBox x:Name="ChartersValue" Classes="workbench-field" AutomationProperties.Name="{local:Tr Create.Charter}" />
+                <TextBox x:Name="ChartersValue" Classes="workbench-field" AcceptsReturn="True" MinLines="2" MaxLines="3"
+                         TextWrapping="Wrap" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="{local:Tr Create.Charter}" AutomationProperties.HelpText="{local:Tr Settings.ChartersHint}" />
+                <TextBlock x:Name="ChartersHint" Classes="caption" Text="{local:Tr Settings.ChartersHint}" TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
             <StackPanel x:Name="CustomKeyField" Spacing="4">

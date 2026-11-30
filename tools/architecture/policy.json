@@ -176,6 +176,7 @@
         "../../presentation/game/hud/JudgmentLineTimeline.cs",
         "../../presentation/game/hud/HudLightState.cs",
         "../../client/scripts/game/gameplay/GameplayEndCondition.cs",
+        "../../client/scripts/game/gameplay/GameplayScoreEligibility.cs",
         "../../client/scripts/ui/results/ResultOutcome.cs",
         "../../client/scripts/ui/results/ResultPreludeTimeline.cs",
         "../../client/scripts/ui/results/ResultInputGuard.cs",

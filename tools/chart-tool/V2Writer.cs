@@ -178,14 +178,6 @@ internal static class PackageWriter
                 V2JsonEncoder.EncodeChart(V2OutputProjection.ToChart(entry.Chart)), null));
         }
 
-        var collision = files.GroupBy(item => item.PackagePath, StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault(group => group.Count() > 1);
-        if (collision is not null)
-        {
-            diagnostics.Error(output, "", $"output package path collision: {collision.Key}");
-            return false;
-        }
-
         var staging = output + ".chart-tool-staging-" + Guid.NewGuid().ToString("N");
         try
         {

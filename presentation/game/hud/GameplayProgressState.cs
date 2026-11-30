@@ -8,9 +8,10 @@ public sealed class GameplayProgressState
     public double Fraction { get; private set; }
     public ProgressRunStatus Status { get; private set; }
 
-    public static double EndSeconds(double chartEnd, double audioLength, double offset, bool tracksAudio) =>
-        Math.Max(chartEnd + 2, tracksAudio && double.IsFinite(audioLength) && audioLength > 0
-            ? audioLength + offset : 0);
+    public static double EndSeconds(double chartEnd, double audioLength, double offset, bool tracksAudio,
+        double storyboardEnd = 0) => Math.Max(chartEnd + 2, Math.Max(
+            tracksAudio && double.IsFinite(audioLength) && audioLength > 0 ? audioLength + offset : 0,
+            double.IsFinite(storyboardEnd) && storyboardEnd > 0 ? storyboardEnd + offset : 0));
 
     public void Observe(double time, double end, int great, int good, int miss)
     {

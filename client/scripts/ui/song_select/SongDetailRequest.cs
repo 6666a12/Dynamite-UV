@@ -27,7 +27,7 @@ public sealed class SongDetailRequest<TChart> : IDisposable where TChart : class
     /// <summary>开始一次新刷新：取消在途/待取的旧请求并推进代际，返回本次请求的代际号。</summary>
     public int Begin() => AdvanceGeneration();
 
-    /// <summary>作废当前代际（收起卡等）：取消在途/待取的请求并推进代际，
+    /// <summary>清空选中谱面时作废当前代际：取消在途/待取的请求并推进代际，
     /// 让尚未消费的完成结果与旧的试听身份一起失效。</summary>
     public int Invalidate() => AdvanceGeneration();
 

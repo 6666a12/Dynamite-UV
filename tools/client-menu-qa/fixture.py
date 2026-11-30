@@ -12,8 +12,10 @@ RELEASE_ID='134ecc9a-759a-4df4-b1c5-60af3bbba800'
 TITLE='Synthetic Pulse'
 def digest(data): return hashlib.sha256(data).hexdigest()
 def encode(x): return json.dumps(x,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-def create_songs(user):
+def create_songs(user, *, song_load_motion=None):
     # Small strict v2 charts written from scratch; neither original game data nor formal client/testdata is read.
+    if song_load_motion is not None:
+        (user/'settings.json').write_bytes(encode({'motionMode': song_load_motion}))
     titles=['Copper Steps','Glass Triads','Violet Echo','Signal Room','Arc Current','Pulse Ladder','North Circuit','Cobalt Sequence','Quiet Relay','Prism Return','Green Detent','Copper Coda']
     for k,title in enumerate(titles):
         dest=user/'charts'/f'migration-{k+1}';dest.mkdir(parents=True,exist_ok=False)
@@ -25,7 +27,11 @@ def create_songs(user):
         with wave.open(str(dest/'audio.wav'),'wb') as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(rate);w.writeframes(data.tobytes())
         def bt(n,num=0,den=1):return dict(bar=n,numerator=num,denominator=den)
         chart=dict(format='dynamite-uv-chart',formatVersion=2,chartId='normal',audioOffsetSec=0.,timing={'bpms':[{'time':bt(0),'bpm':120}]},scrollSpeeds=[],notesLeft=[],notesRight=[],notesCenter=[dict(id=f'tap-{n}',type='tap',time=bt(n,1,4),center=2.5,width=.9) for n in range(3)])
-        meta=dict(format='dynamite-uv-pack',formatVersion=2,id=f'qa.migration.{k+1}',revision=1,title=title,artist='Community QA / synthesized audio',audio='audio.wav',preview={'startSec':.1,'durationSec':6.5},charts=[dict(id='normal',difficulty='normal',level=1,charters=['Fixture author'],file='normal.json')]);(dest/'normal.json').write_bytes(encode(chart));(dest/'meta.json').write_bytes(encode(meta))
+        meta=dict(format='dynamite-uv-pack',formatVersion=2,id=f'qa.migration.{k+1}',revision=1,title=title,artist='Community QA / synthesized audio',audio='audio.wav',preview={'startSec':.1,'durationSec':6.5},charts=[dict(id='normal',difficulty='normal',level=1,charters=['Fixture author'],file='normal.json')]);(dest/'normal.json').write_bytes(encode(chart))
+        if song_load_motion is not None and title == 'Arc Current':  # First title in the client’s sorted library.
+            meta['charts'].append(dict(id='hard', difficulty='hard', level=2, charters=['Fixture author'], file='hard.json'))
+            (dest/'hard.json').write_bytes(encode(dict(chart, chartId='hard')))
+        (dest/'meta.json').write_bytes(encode(meta))
 
 def release_data():
     folder=SRC/'schemas/chart-format-v2/examples/golden-pack';vector=json.loads((SRC/'schemas/chart-format-v2/vectors/gameplay-digest-v1.json').read_bytes());meta=json.loads((folder/'meta.json').read_bytes());meta['charts']=[meta['charts'][0]];chart=meta['charts'][0];audio=(folder/meta['audio']).read_bytes();assert digest(audio)==vector['audioSha256'];b=io.BytesIO()

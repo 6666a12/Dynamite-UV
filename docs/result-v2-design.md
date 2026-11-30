@@ -2,21 +2,21 @@
 
 > 当前流程：正常完成或 BLEED 耗尽 → 结果字标前奏 → 不透明屏风 → 评级与成绩揭晓。玩法与评级规则以[玩法规格](<gameplay-spec.md>)和 shared 为准；全局动效约定见 [UI 动效规格](<ui-motion.md>)。本文不代表重新运行了测试、通过 Android 专项或获准发布 APK。
 
-## 1. 正常完成：谱末 +2 秒与音频自然结束取晚
+## 1. 正常完成：等到音频和 Storyboard 都结束，至少谱末 +2 秒
 
-正常局等到 `JudgePlan.Plan.EndTime + 2` 秒且音频流已自然结束。两个条件分别锁存，先满足的一方不会回退，也不会提前触发结算。
+正常局同时等三件事：实际录音自然结束、已挂载的 Storyboard 到达其编排终点、判定时钟至少到达 `JudgePlan.Plan.EndTime + 2` 秒。最后一帧的判定扫尾完成后才冻结成绩。未挂载演出时不等演出；资源就绪、画面是否透明或解码完成都不是结算条件。
 
-[GameplayEndCondition](<../client/scripts/game/gameplay/GameplayEndCondition.cs>) 在 `GameplayMain._Process` 的结束检测步骤接收谱面时间、`SongPlayback.HasNaturallyEnded` 和帧间隔。谱面时间取已采样的最大值；音频先结束时，以当时的谱面时间为锚点，继续累加实际帧间隔（每帧至多 0.5 秒）。取两条时间的较大值判断谱末条件。Godot 流结束后播放位置会归零，`SongClock` 的单调过滤可能把读数冻结在谱末之前，不能改成 `songTime >= EndTime + 2 && audioEnded` 的瞬时判断。
+音频设备在 EOF 会冻结或重置播放位置。[GameplayEndCondition](<../client/scripts/game/gameplay/GameplayEndCondition.cs>) 从录音时长和最后已知位置择较晚者接上静音时钟，从下一帧开始每帧最多补 0.5 秒。未校准的媒体秒供演出，叠加玩家校准的判定秒供音符、尾段输入、持续判定与 HUD。两者暂停时一同冻结，静音段恢复不会重启音频。
 
-- 固定帧验证和无音频设备的 headless 回退时钟不产生音频自然结束信号（`TracksNaturalEnd == false`），只等谱末锁存。
-- 音频较长时，谱末 +2 秒后仍正常播放，不提前盖住音频尾段对应的演出。正常结束不主动调用暂停；离开或重开由原导航负责停止播放。
-- 缺失音频流且仍走可观察音频结束的时钟时，静态推演为开始播放后即满足音频条件、谱面时间停在起点，靠实际帧间隔等到谱末 +2 秒。可暂停返回，不为坏包改成取早；尚未做坏包实测。
+- 音频更长时，演出先结束并复原原背景和 HUD，继续播放音频到自然结束。
+- 演出更长时，合法的静音尾奏可以跨过音频 EOF，走到自身终点。不等图片或视频后台任务，也不改变判定规则。
+- 固定帧和无音频设备的 headless 回退时钟没有音频 EOF 信号，只等谱末和已挂载的演出；缺失流的真实设备路径没有可靠录音长度时从最后已知位置继续。
 
 <a id="2-bleed-耗尽已实现"></a>
 
 ## 2. BLEED 耗尽
 
-耗尽当帧先完成判定和 Mixer 收尾，再暂停音频并立即调用 `ShowResults(stageFailure: true)`。不等谱末或音频结束，前奏分类固定为 `STAGE FAILURE`，随后复用普通结算页。扣血/回血见[玩法规格 §4.3](<gameplay-spec.md#43-游玩模式>)，血条显示见 [HUD v8](<gameplay-hud-v8.md>)。失败局不上传；专用失败页、字标音效及音乐淡出尚未实现。
+耗尽当帧先完成判定和 Mixer 收尾，再暂停音频并立即调用 `ShowResults(stageFailure: true)`。不等谱末、音频或演出结束，前奏分类固定为 `STAGE FAILURE`，随后复用普通结算页。扣血/回血见[玩法规格 §4.3](<gameplay-spec.md#43-游玩模式>)，血条显示见 [HUD v8](<gameplay-hud-v8.md>)。失败局不上传；专用失败页、字标音效及音乐淡出尚未实现。
 
 ## 3. 结果分类与成绩快照
 

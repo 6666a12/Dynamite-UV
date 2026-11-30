@@ -1,6 +1,9 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using DynamiteUniverse.ChartEditor.Core;
 using DynamiteUniverse.Shared.Chart.V2;
@@ -25,6 +28,7 @@ internal static class PackageSettingsVerification
             VerifyInherited(check, text);
             VerifyMissingDefaults(check, text);
             VerifyAuthoredOverrides(check);
+            VerifyCharters(check);
         }
         finally { text.SetLanguage(language); }
     }
@@ -55,10 +59,11 @@ internal static class PackageSettingsVerification
             {
                 text.SetLanguage(locale);
                 Dispatcher.UIThread.RunJobs();
-                check($"Package settings localize target, inheritance and unchanged media warning ({locale})",
+                check($"Package settings localize target, inheritance, charter hint and unchanged media warning ({locale})",
                     Control<TextBlock>(dialog, "TargetChartIdLabel").Text == text["Settings.TargetChartId"] && target.Text == TargetId &&
                     Control<TextBlock>(dialog, "InheritedPreviewSource").Text == text["Settings.InheritedPreview"] &&
                     Control<TextBlock>(dialog, "InheritedAudioSource").Text == text["Settings.InheritedAudio"] &&
+                    Control<TextBlock>(dialog, "ChartersHint").Text == text["Settings.ChartersHint"] &&
                     Control<TextBlock>(dialog, "UndoHint").Text == text["Settings.UndoHint"]);
                 if (locale == "zh-CN" && WorkbenchLayoutVerification.PreviewRequested)
                 {
@@ -166,7 +171,51 @@ internal static class PackageSettingsVerification
         finally { dialog.Close(); }
     }
 
-    private static EditorDocument Fixture(string? packAudio, V2Preview? packPreview, string? chartAudio, V2Preview? chartPreview)
+    private static void VerifyCharters(Action<string, bool> check)
+    {
+        string[] original = ["Name, Jr.; Studio", "同  好"];
+        var document = Fixture(PackAudio, PackPreview, null, null, original);
+        var dialog = new PackageSettingsDialog(document);
+        dialog.Show();
+        try
+        {
+            var names = Control<TextBox>(dialog, "ChartersValue");
+            Control<TextBox>(dialog, "TitleValue").Text = "Revised title";
+            var titleOnly = dialog.RequestForVerification();
+            check("A title-only package settings edit preserves exact charter names with punctuation",
+                names.Text == string.Join(names.NewLine, original) && titleOnly.Charters.SequenceEqual(original) &&
+                EditorPackageSettings.Apply(document, TargetId, titleOnly) && document.Title == "Revised title" &&
+                document.SelectedChart.Charters.SequenceEqual(original));
+
+            names.Focus();
+            names.SelectAll();
+            dialog.KeyTextInput("  Revised, Jr.  ");
+            dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            dialog.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            dialog.KeyTextInput("Crew; East");
+            check("Enter in the charter field starts a new line without submitting package settings",
+                names.Text == $"  Revised, Jr.  {names.NewLine}Crew; East" && dialog.Result is null);
+            names.Text += "\r\n\r\n  谱师；三  \n";
+            string[] edited = ["Revised, Jr.", "Crew; East", "谱师；三"];
+            var editedRequest = dialog.RequestForVerification();
+            check("Edited charter lines preserve punctuation and order, trimming edges and ignoring blank lines",
+                editedRequest.Charters.SequenceEqual(edited) && EditorPackageSettings.Apply(document, TargetId, editedRequest) &&
+                document.SelectedChart.Charters.SequenceEqual(edited));
+
+            var rejected = new[] { "Name\rStudio", "Name\nStudio" }.Count(name =>
+            {
+                try { EditorPackageSettings.Apply(document, TargetId, editedRequest with { Charters = [name] }); }
+                catch (V2DiagnosticException ex) when (ex.JsonPointer == "/charts/1/charters/0") { return true; }
+                return false;
+            });
+            check("Package metadata validation rejects CR and LF within one charter name",
+                rejected == 2 && document.SelectedChart.Charters.SequenceEqual(edited));
+        }
+        finally { dialog.Close(); }
+    }
+
+    private static EditorDocument Fixture(string? packAudio, V2Preview? packPreview, string? chartAudio, V2Preview? chartPreview,
+        IReadOnlyList<string>? targetCharters = null)
     {
         var pack = new V2Pack
         {
@@ -176,7 +225,7 @@ internal static class PackageSettingsVerification
             [
                 new V2ChartEntry { Id = "hard", Difficulty = V2Difficulty.Hard, Charters = ["Reviewer"],
                     Level = 12, File = "charts/hard.json", Audio = packAudio is null ? "audio/hard.wav" : null },
-                new V2ChartEntry { Id = TargetId, Difficulty = V2Difficulty.Giga, Charters = ["Reviewer"],
+                new V2ChartEntry { Id = TargetId, Difficulty = V2Difficulty.Giga, Charters = targetCharters ?? ["Reviewer"],
                     Level = 15, File = "charts/giga.json", Audio = chartAudio, Preview = chartPreview },
             ],
         };

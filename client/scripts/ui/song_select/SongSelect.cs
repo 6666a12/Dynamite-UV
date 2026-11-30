@@ -131,19 +131,9 @@ public partial class SongSelect : Node2D
         BeginRefreshAll();
     }
 
-    private LoadedChart? GetOrCacheChart(ChartPack pack, ChartDiff diff)
-    {
-        if (GameSession.GetPreload(pack, diff) is { } cached)
-            return cached;
-        if (!pack.TryLoadChart(diff, out var loaded) || loaded is null)
-            return null;
-        GameSession.CachePreload(pack, diff, loaded);
-        return loaded;
-    }
-
     private void CommitAndStart()
     {
-        if (_localTransitionBusy || TransitionDirector.IsBusy)
+        if (_localTransitionBusy || TransitionDirector.IsBusy || _startBtn.Disabled)
             return;
         var pack = CurrentPack;
         if (pack == null || pack.Charts.Count == 0)
@@ -151,7 +141,7 @@ public partial class SongSelect : Node2D
 
         _browse.ClampDifficulty(pack.Charts.Count);
         var diff = pack.Charts[_diffIdx];
-        var loaded = GetOrCacheChart(pack, diff);
+        var loaded = GetPreparedChart(pack, diff);
         if (loaded is null)
             return;
 
@@ -206,7 +196,7 @@ public partial class SongSelect : Node2D
         _diffBtn.Disabled = !enabled;
         _startBtn.Disabled = !enabled ||
             (CurrentPack is not { } pack || pack.Charts.Count == 0 ||
-             GameSession.GetPreload(pack, pack.Charts[Mathf.Clamp(
+             GetPreparedChart(pack, pack.Charts[Mathf.Clamp(
                  _diffIdx, 0, pack.Charts.Count - 1)]) is null);
         foreach (var row in _rows)
             row.MouseFilter = enabled ? Control.MouseFilterEnum.Stop : Control.MouseFilterEnum.Ignore;

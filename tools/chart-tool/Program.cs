@@ -1,5 +1,8 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using DynamiteUniverse.Shared.Chart.V2;
 
 namespace ChartTool;
 
@@ -46,9 +49,8 @@ internal static class Program
             packDiagnostics.Print(Console.Out, "  ");
             return 1;
         }
-        var converted = LegacyConverter.ConvertPack(pack, 1, packDiagnostics,
-            out var chartDiagnostics, out var chartAudits);
-        PrintAudit(pack, converted, packDiagnostics, chartDiagnostics, chartAudits);
+        var converted = LegacyConverter.ConvertPack(pack, 1, packDiagnostics, out var chartAudits);
+        PrintAudit(pack, converted is null, packDiagnostics, chartAudits, Console.Out);
         return converted is null ? 1 : 0;
     }
 
@@ -76,20 +78,19 @@ internal static class Program
             packDiagnostics.Print(Console.Error, "  ");
             return 1;
         }
-        var converted = LegacyConverter.ConvertPack(pack, revision, packDiagnostics,
-            out var chartDiagnostics, out var chartAudits);
+        var converted = LegacyConverter.ConvertPack(pack, revision, packDiagnostics, out var chartAudits);
         if (converted is null)
         {
-            PrintAudit(pack, null, packDiagnostics, chartDiagnostics, chartAudits);
+            PrintAudit(pack, true, packDiagnostics, chartAudits, Console.Out);
             Console.Error.WriteLine("conversion blocked; no output was written");
             return 1;
         }
         if (!PackageWriter.Write(args[3], pack, converted, packDiagnostics))
         {
-            packDiagnostics.Print(Console.Error);
+            PrintAudit(pack, true, packDiagnostics, chartAudits, Console.Error);
             return 1;
         }
-        PrintAudit(pack, converted, packDiagnostics, chartDiagnostics, chartAudits);
+        PrintAudit(pack, false, packDiagnostics, chartAudits, Console.Out);
         Console.WriteLine($"WROTE: {Path.GetFullPath(args[3])}");
         return 0;
     }
@@ -115,32 +116,24 @@ internal static class Program
         return SelfTests.Run();
     }
 
-    private static void PrintAudit(LegacyPack pack, ConvertedPack? converted,
-        DiagnosticBag packDiagnostics,
-        IReadOnlyDictionary<string, DiagnosticBag> chartDiagnostics,
-        IReadOnlyDictionary<string, AuditMetrics> chartAudits)
+    private static void PrintAudit(LegacyPack pack, bool blocked, DiagnosticBag packDiagnostics,
+        IReadOnlyList<LegacyChartAudit> chartAudits, TextWriter writer)
     {
-        Console.WriteLine($"PACK: {pack.Id}");
-        packDiagnostics.Print(Console.Out, "  ");
-        foreach (var entry in pack.Charts)
+        writer.WriteLine($"PACK: {pack.Id}{(blocked ? " (blocked)" : "")}");
+        packDiagnostics.Print(writer, "  ");
+        foreach (var chart in chartAudits)
         {
-            chartDiagnostics.TryGetValue(entry.Diff, out var diagnostics);
-            var convertedEntry = converted?.Charts.FirstOrDefault(chart =>
-                string.Equals(chart.Id, entry.Diff, StringComparison.Ordinal));
-            var status = convertedEntry is not null && diagnostics is { HasErrors: false }
-                ? "converted"
-                : "blocked";
-            Console.WriteLine($"CHART {entry.Diff}: {status}");
-            if (chartAudits.TryGetValue(entry.Diff, out var audit))
+            writer.WriteLine($"CHART {chart.Difficulty}: {(chart.Converted ? "converted" : "blocked")}");
+            if (chart.Metrics is { } audit)
             {
-                Console.WriteLine($"  main judgements: baked={audit.BakedTotal} " +
+                writer.WriteLine($"  main judgements: baked={audit.BakedTotal} " +
                     $"derived={(audit.DerivedTotal?.ToString(CultureInfo.InvariantCulture) ?? "unavailable")}");
-                Console.WriteLine($"  sync flags: baked={audit.BakedSyncCount} " +
+                writer.WriteLine($"  sync flags: baked={audit.BakedSyncCount} " +
                     $"derivable={audit.DerivableSyncCount} mismatches={audit.SyncMismatchCount}");
-                Console.WriteLine($"  BPM continuity errors: {audit.ContinuityErrorCount}");
-                Console.WriteLine($"  cross-BPM sustains: {audit.CrossBpmSustainCount}");
+                writer.WriteLine($"  BPM continuity errors: {audit.ContinuityErrorCount}");
+                writer.WriteLine($"  cross-BPM sustains: {audit.CrossBpmSustainCount}");
             }
-            diagnostics?.Print(Console.Out, "  ");
+            chart.Diagnostics.Print(writer, "  ");
         }
     }
 
@@ -175,6 +168,7 @@ internal static class SelfTests
         {
             var first = Path.Combine(temp, "first");
             var second = Path.Combine(temp, "second");
+            Check(InvokeCommand("audit-legacy", fixture).Status == 0, "valid fixture audit exits 0");
             if (!Convert(fixture, first) || !Convert(fixture, second))
                 return 1;
             var firstHashes = HashTree(first);
@@ -213,6 +207,9 @@ internal static class SelfTests
                     item.Pointer == "/id" && item.Reason.Contains("duplicate", StringComparison.Ordinal)),
                 "duplicate-key diagnostic includes JSON Pointer");
 
+            CheckBlockedLegacyCommands(fixture, temp);
+            CheckValidateV2Audio(first, Path.Combine(temp, "audio-probe"));
+
             Console.WriteLine("SELF-TEST PASS");
             return 0;
         }
@@ -223,42 +220,191 @@ internal static class SelfTests
         }
     }
 
+    private static void CheckBlockedLegacyCommands(string fixture, string temp)
+    {
+        var source = Path.Combine(temp, "mixed");
+        var output = Path.Combine(temp, "blocked-output");
+        CopyDirectory(fixture, source);
+        var metaPath = Path.Combine(source, "meta.json");
+        var meta = JsonNode.Parse(File.ReadAllText(metaPath))!;
+        var charts = meta["charts"]!.AsArray();
+        var validChartPath = Path.Combine(source, "chart_hard.json");
+        var invalidChartPath = Path.Combine(source, "chart_mega.json");
+        charts.Insert(0, new JsonObject { ["diff"] = "mega", ["level"] = 9, ["file"] = "chart_mega.json" });
+        File.WriteAllText(metaPath, meta.ToJsonString());
+
+        var invalidChart = JsonNode.Parse(File.ReadAllText(validChartPath))!;
+        invalidChart["TimeLine"]!["BakedBarSections"]![1]!["Seconds"] = 5;
+        File.WriteAllText(invalidChartPath, invalidChart.ToJsonString());
+        CheckBlockedPack(source, output, "mixed valid/invalid charts",
+            "CHART mega: blocked", "BPM continuity errors: 1",
+            "error: chart_mega.json /TimeLine/BakedBarSections/1/Seconds:",
+            "CHART hard: converted", "main judgements: baked=");
+
+        File.WriteAllText(invalidChartPath, "{");
+        CheckBlockedPack(source, output, "chart rejected during parsing",
+            "CHART mega: blocked", "CHART hard: converted", "error: chart_mega.json /: invalid JSON:");
+
+        File.WriteAllText(invalidChartPath, """
+            {"name":"Synthetic no-judgement chart",
+             "TimeLine":{"BakedBarSections":[{"BPM":120,"BarTime":0,"Seconds":0}]},
+             "NotesLeft":[],"NotesCenter":[],"NotesRight":[]}
+            """);
+        CheckBlockedPack(source, output, "chart rejected by encoder semantics",
+            "CHART mega: blocked", "CHART hard: converted",
+            "error: chart_mega.json /: chart must contain at least one main judgement unit");
+
+        File.Copy(validChartPath, invalidChartPath, overwrite: true);
+        charts[0]!["diff"] = "Challenge";
+        charts[1]!["diff"] = "challenge";
+        File.WriteAllText(metaPath, meta.ToJsonString());
+        CheckBlockedPack(source, output, "duplicate custom difficulty keys",
+            "CHART Challenge: converted", "CHART challenge: converted",
+            "error: meta.json /charts/1/difficultyKey:");
+
+        charts[0]!["diff"] = "mega";
+        charts[1]!["diff"] = "hard";
+        meta["cover"] = "audio.wav";
+        File.WriteAllText(metaPath, meta.ToJsonString());
+        CheckBlockedPack(source, output, "package output path collision",
+            "CHART mega: converted", "CHART hard: converted",
+            "error: meta.json /cover: output package path collision: audio.wav");
+    }
+
+    private static void CheckBlockedPack(string source, string output, string description,
+        params string[] expectedReport)
+    {
+        var audit = InvokeCommand("audit-legacy", source);
+        var convert = InvokeCommand("convert-legacy", source, "--out", output);
+        Check(audit.Status == 1 && convert.Status == 1, $"{description}: audit and convert exit 1");
+        Check(audit.Report == convert.Report &&
+              audit.Report.Contains("(blocked)", StringComparison.Ordinal) &&
+              expectedReport.All(line => audit.Report.Contains(line, StringComparison.Ordinal)),
+            $"{description}: audit and convert retain the expected diagnostics and chart statuses");
+        Check(!Path.Exists(output) && !convert.Report.Contains("WROTE:", StringComparison.Ordinal) &&
+              convert.Error.Contains("no output was written", StringComparison.Ordinal),
+            $"{description}: convert leaves the destination absent");
+    }
+
+    private static void CheckValidateV2Audio(string converted, string package)
+    {
+        CopyDirectory(converted, package);
+        const string audio = "audio.wav";
+        var wavePath = Path.Combine(package, audio);
+        var validWave = SilentWave(8);
+        File.WriteAllBytes(wavePath, validWave);
+        var accepted = InvokeCommand("validate-v2", package);
+        Check(V2BuiltInAudioProbe.ProbeFile(wavePath, audio).DurationSeconds == 8 &&
+              accepted.Status == 0 && accepted.Error.Length == 0 &&
+              accepted.Report.StartsWith("VALID:", StringComparison.Ordinal),
+            "validate-v2 and the shared probe accept an 8s PCM WAV");
+
+        // The chunk physically fits the file, but not the RIFF container it belongs to.
+        BinaryPrimitives.WriteInt32LittleEndian(validWave.AsSpan(4), validWave.Length - 9);
+        File.WriteAllBytes(wavePath, validWave);
+        var sharedError = "";
+        try
+        {
+            V2BuiltInAudioProbe.ProbeFile(wavePath, audio);
+        }
+        catch (V2DiagnosticException ex)
+        {
+            sharedError = $"error: {ex.SourceName} {ex.JsonPointer}: {ex.Reason}{Environment.NewLine}";
+        }
+        var rejected = InvokeCommand("validate-v2", package);
+        Check(sharedError.Contains("truncated RIFF/WAVE chunk", StringComparison.Ordinal) &&
+              rejected.Status == 1 && rejected.Report.Length == 0 && rejected.Error == sharedError,
+            "validate-v2 preserves the shared diagnostic for a chunk crossing the RIFF boundary");
+
+        // A whole extra data chunk after RIFF does not extend the usable audio for late notes.
+        File.WriteAllBytes(wavePath, [.. SilentWave(1), .. SilentWave(7).AsSpan(36)]);
+        var tooShort = InvokeCommand("validate-v2", package);
+        Check(V2BuiltInAudioProbe.ProbeFile(wavePath, audio).DurationSeconds == 1 &&
+              tooShort.Status == 1 && tooShort.Error.Contains(
+                  "exceeds audio duration 1s plus 0.050s tolerance", StringComparison.Ordinal),
+            "validate-v2 uses the shared duration for note bounds, ignoring data outside RIFF");
+
+        var metaPath = Path.Combine(package, "meta.json");
+        var meta = JsonNode.Parse(File.ReadAllText(metaPath))!;
+        foreach (var otherAudio in new[] { "audio.mp3", "audio.ogg", "audio.flac" })
+        {
+            meta["audio"] = otherAudio;
+            File.WriteAllText(metaPath, meta.ToJsonString());
+            File.WriteAllBytes(Path.Combine(package, otherAudio), [0]); // duration is intentionally unprobed
+            var unprobed = InvokeCommand("validate-v2", package);
+            Check(unprobed.Status == 0 && unprobed.Error.Length == 0 && unprobed.Report.Contains(
+                    $"warning: {otherAudio}: audio duration was not probed (only RIFF/WAVE probing is built in)",
+                    StringComparison.Ordinal),
+                $"validate-v2 preserves warning-only duration handling for {otherAudio}");
+        }
+    }
+
+    private static byte[] SilentWave(int seconds)
+    {
+        const int sampleRate = 8_000;
+        const int byteRate = sampleRate * 2;
+        var dataBytes = seconds * byteRate;
+        using var memory = new MemoryStream();
+        using var writer = new BinaryWriter(memory);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + dataBytes);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16); // fmt payload length
+        writer.Write((ushort)1); // PCM
+        writer.Write((ushort)1); // mono
+        writer.Write(sampleRate);
+        writer.Write(byteRate);
+        writer.Write((ushort)2); // block alignment
+        writer.Write((ushort)16); // bits/sample
+        writer.Write("data"u8);
+        writer.Write(dataBytes);
+        writer.Write(new byte[dataBytes]);
+        return memory.ToArray();
+    }
+
+    private static (int Status, string Report, string Error) InvokeCommand(params string[] args)
+    {
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        using var report = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        try
+        {
+            Console.SetOut(report);
+            Console.SetError(error);
+            return (Program.Main(args), report.ToString(), error.ToString());
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+        }
+    }
+
     private static ConvertedPack ReadConvertedPack(string fixture)
     {
         var diagnostics = new DiagnosticBag();
         var pack = LegacyParser.ParsePack(fixture, diagnostics);
         if (pack is null)
             throw new InvalidOperationException("SELF-TEST FAIL: fixture pack parsing failed.");
-        var converted = LegacyConverter.ConvertPack(pack, 7, diagnostics,
-            out var chartDiagnostics, out _);
+        var converted = LegacyConverter.ConvertPack(pack, 7, diagnostics, out var chartAudits);
         if (converted is not null)
             return converted;
 
         diagnostics.Print(Console.Error);
-        foreach (var item in chartDiagnostics.Values)
-            item.Print(Console.Error);
+        foreach (var item in chartAudits)
+            item.Diagnostics.Print(Console.Error);
         throw new InvalidOperationException("SELF-TEST FAIL: fixture conversion failed.");
     }
 
     private static bool Convert(string fixture, string output)
     {
-        var diagnostics = new DiagnosticBag();
-        var pack = LegacyParser.ParsePack(fixture, diagnostics);
-        if (pack is null)
-        {
-            diagnostics.Print(Console.Error);
-            return false;
-        }
-        var converted = LegacyConverter.ConvertPack(pack, 7, diagnostics,
-            out var chartDiagnostics, out _);
-        if (converted is null)
-        {
-            diagnostics.Print(Console.Error);
-            foreach (var item in chartDiagnostics.Values)
-                item.Print(Console.Error);
-            return false;
-        }
-        return PackageWriter.Write(output, pack, converted, diagnostics);
+        var command = InvokeCommand("convert-legacy", fixture, "--out", output, "--revision", "7");
+        if (command.Status == 0)
+            return true;
+        Console.Error.Write(command.Report);
+        Console.Error.Write(command.Error);
+        return false;
     }
 
     private static IEnumerable<string> HashTree(string root)

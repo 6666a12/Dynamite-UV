@@ -91,7 +91,7 @@ ffmpeg -y -framerate 24 -i design/grades/v5_current/delivery/preview_frames/%04d
 | Penpot Grade Directions/Lighting v4/v5 | 对照板，不自动替换当前结算 |
 | Penpot Grade Surface Current / Grade Set v5 Current | 当前资产方向参考 |
 
-历史重建命令及阶段验证见 [归档](<archive/README.md>)。本轮只整理文档，不移动或删掉这些资产及脚本。
+历史重建命令及阶段验证见 [归档](<archive/README.md>)。旧预览和 v6 试验入口已从活跃工具移除，见[退役记录](<../tools/docs/retired-tools.md>)；现行重建入口、共享合成模块和既有资产保留。
 
 ## 6. Blender 5.2 安全约定
 

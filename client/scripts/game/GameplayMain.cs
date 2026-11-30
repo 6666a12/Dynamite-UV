@@ -81,8 +81,9 @@ public partial class GameplayMain : Node2D
 	// BLEED 血量：仅 BleedEffective 时创建（HARDCORE 强制开启并取 Hardcore 数值）。
 	private BleedHealth? _bleed;
 	private SongPlayback _playback = null!;
-	// 正常结束双锁存：谱末 +2 秒与音频自然结束分别单调锁存，两者都到才结算。
+	// 正常结束取谱末 +2 秒、录音和已挂载演出中的最晚者。
 	private GameplayEndCondition _endCondition = null!;
+	private GameplayScoreEligibility _scoreEligibility = null!;
 	private V2IntegrationVerification? _verification;
 	private V2IntegrationTrace? _trace;
 
@@ -106,14 +107,12 @@ public partial class GameplayMain : Node2D
 		NoteVisualSpec.BurstFollowsNote = GameSession.Settings.BurstColorFollowsNote;
 
 		// Chart source: editor/internal verification override, selected package, or internal fallback.
-		string songPath;
 		_verification = V2IntegrationVerification.FromEnvironment();
 		if (_verification is { } verification)
 		{
 			var selection = verification.Load();
 			ApplyLoadedSelection(selection.Pack, selection.Diff, selection.Loaded);
 			_loaded = selection.Loaded;
-			songPath = _loaded.ResolvedAudioPath;
 			_auto = verification.Auto;
 		}
 		else if (GameSession.CurrentSelection is { } selection)
@@ -124,7 +123,6 @@ public partial class GameplayMain : Node2D
 				cached.Preset == V2Integration.PresetFor(diff.Difficulty) ? cached : pack.LoadChart(diff);
 			GameSession.CommitSelection(pack, diff, _loaded);
 			ApplyLoadedSelection(pack, diff, _loaded);
-			songPath = _loaded.ResolvedAudioPath;
 			_auto = GameSession.Settings.AutoEnabled;
 		}
 		else if (ChartPack.IsEditorOrInternal)
@@ -144,7 +142,6 @@ public partial class GameplayMain : Node2D
 				Preset = fallbackPreset,
 				SyncAccentRuntimeIds = V2Integration.DeriveLegacySyncAccents(chart),
 			};
-			songPath = _loaded.ResolvedAudioPath;
 			_auto = true; // 编辑器/Internal 演示默认 AUTO
 		}
 		else
@@ -155,6 +152,8 @@ public partial class GameplayMain : Node2D
 			return;
 		}
 
+		_scoreEligibility = new GameplayScoreEligibility(_auto, _verification is not null,
+			ChartPack.IsEditorOrInternal && !OS.HasFeature("public_release"), Video.VideoCaptureInvocation.Active);
 		_onlineRun = new GameplayOnlineRun(_loaded, _verification is not null);
 		BuildStage();
 		GameplayHitParticles.Prewarm(_noteRoot, Video.VideoCaptureInvocation.Active);
@@ -199,17 +198,19 @@ public partial class GameplayMain : Node2D
 				 $"units={_plan.Units.Count} headline={_plan.HeadlineUnitCount} " +
 				 $"theoreticalMax={_plan.TheoreticalMax} speed={fallSpeedLevel}");
 
-		_playback = new SongPlayback(this, songPath, GameSession.Settings.TimingOffsetMs,
+		_playback = new SongPlayback(this, _loaded, GameSession.Settings.TimingOffsetMs,
 			_verification);
 		PrepareStoryboard();
-		_endCondition = new GameplayEndCondition(_plan.EndTime + 2.0, _playback.TracksNaturalEnd);
-		_progressEnd = _playback.ProgressEndSeconds(_plan.EndTime);
+		var storyboardEnd = _storyboard?.PlaybackEndSeconds ?? 0;
+		_endCondition = new GameplayEndCondition(_plan.EndTime + GameplayEndCondition.ChartGraceSeconds,
+			_playback.TracksNaturalEnd, _playback.AudioDurationSeconds, storyboardEnd);
+		_progressEnd = GameplayProgressState.EndSeconds(_plan.EndTime, _playback.AudioDurationSeconds,
+			_playback.Clock.UserOffsetMs / 1000.0, _playback.TracksNaturalEnd, storyboardEnd);
 		UpdateHud(0);
 		// 调试：DYNAMITE_UNIVERSE_START_SEC=起始秒（用于与录屏做同刻对比截图）
 		_startSecond = 0.0;
-		if (!Video.VideoCaptureInvocation.Active &&
-			double.TryParse(System.Environment.GetEnvironmentVariable("DYNAMITE_UNIVERSE_START_SEC"),
-				out var envStart) && envStart > 0)
+		if (double.TryParse(System.Environment.GetEnvironmentVariable("DYNAMITE_UNIVERSE_START_SEC"),
+				out var envStart) && double.IsFinite(envStart) && envStart > 0 && _scoreEligibility.TryMarkDebugSeek())
 			_startSecond = envStart;
 		_trace = _verification?.CreateTrace(_loaded);
 		if (_verification is not null)
@@ -288,8 +289,9 @@ public partial class GameplayMain : Node2D
 		}
 		_playback.AdvanceFrame(delta);
 		var audio = _playback.Clock.Sample();
-		var t = audio.JudgeSeconds;
-		UpdateStoryboard(audio.MediaSeconds, delta);
+		_endCondition.Observe(audio.MediaSeconds, audio.JudgeSeconds, _playback.HasNaturallyEnded, delta);
+		var t = _endCondition.EffectiveSeconds;
+		UpdateStoryboard(_endCondition.MediaSeconds, delta);
 		var profile = _storyboardBenchmark;
 		profile?.MarkNotes();
 		var currentBar = _noteRenderer.CurrentBarAt(t);
@@ -330,11 +332,8 @@ public partial class GameplayMain : Node2D
 					 $"hp={_engine.Health} activeViews={_noteRenderer.ActiveViews.Count}");
 		}
 
-		// 结束检测（取晚，不取早）：谱末 +2s 与音频自然结束分别锁存，两者都满足才结算。
-		// 音频自然结束后 SongTime 会冻结/归零，因此由 GameplayEndCondition 用音频结束后的
-		// 真实帧 delta 补足到谱末 +2s；回退/固定帧时钟只走可测试的谱末路径，不会死锁。
-		_endCondition.Observe(t, _playback.HasNaturallyEnded, delta);
-		if (_endCondition.ShouldFinish)
+		// Only publish a normal result after all three time gates and the last judge sweep.
+		if (_endCondition.ShouldFinish && _sweepCursor == _plan.Units.Count)
 			ShowResults();
 	}
 }

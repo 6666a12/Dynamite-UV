@@ -55,6 +55,7 @@ public static class GameSession
     /// <summary>Stores a successful selection-screen preload without changing the committed chart.</summary>
     public static void CachePreload(ChartPack pack, ChartDiff diff, LoadedChart loaded)
     {
+        if (NeedsFreshRecording(pack, loaded)) return;
         var key = (pack.LibraryId, diff.ChartId);
         if (Preloads.ContainsKey(key))
             PreloadOrder.Remove(key);
@@ -66,11 +67,9 @@ public static class GameSession
             PreloadOrder.RemoveFirst();
             Preloads.Remove(oldest);
         }
-        if (CurrentSelection is { } selection && selection.Matches(pack, diff))
-            SetSelection(new ChartSelection(pack, diff, loaded));
     }
 
-    public static LoadedChart? GetPreload(ChartPack pack, ChartDiff diff)
+    private static LoadedChart? GetPreload(ChartPack pack, ChartDiff diff)
     {
         var key = (pack.LibraryId, diff.ChartId);
         // Mode changes keep the cache, but cannot reuse a different judge preset.
@@ -82,17 +81,24 @@ public static class GameSession
         return preload.LoadedChart;
     }
 
+    // The capture worker deliberately reuses its preflighted chart. Project VFS assets
+    // and legacy-direct charts retain the normal preload policy.
+    private static bool NeedsFreshRecording(ChartPack pack, LoadedChart? loaded = null) =>
+        !Video.VideoCaptureInvocation.Active && !pack.DirPath.StartsWith("res://", StringComparison.Ordinal) &&
+        (pack.IsV2 || loaded?.V2Pack is not null);
+
+    internal static LoadedChart? GetPreloadForNewSelection(ChartPack pack, ChartDiff diff) =>
+        NeedsFreshRecording(pack) ? null : GetPreload(pack, diff);
+
     public static void ClearPreload()
     {
         Preloads.Clear();
         PreloadOrder.Clear();
-        if (CurrentSelection is { } selection)
-            SetSelection(selection with { LoadedChart = null });
     }
 
     /// <summary>Atomically commits the chart that will be used by the next gameplay scene.</summary>
     public static void CommitSelection(ChartPack pack, ChartDiff diff, LoadedChart? loaded = null) =>
-        SetSelection(new ChartSelection(pack, diff, loaded ?? GetPreload(pack, diff)));
+        SetSelection(new ChartSelection(pack, diff, loaded));
 
     public static void ClearSelection() => CurrentSelection = null;
 
@@ -108,7 +114,8 @@ public static class GameSession
         var next = Packs[(i + 1) % Packs.Count];
         if (next.Charts.Count == 0)
             return false;
-        CommitSelection(next, next.Charts[0]);
+        var diff = next.Charts[0];
+        CommitSelection(next, diff, GetPreloadForNewSelection(next, diff));
         return true;
     }
 }

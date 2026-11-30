@@ -39,7 +39,7 @@ public partial class GameplayMain
     {
         var watch = _storyboardBenchmark;
         var start = watch?.Begin();
-        _storyboard?.Sample(mediaSeconds, _playback.HasNaturallyEnded);
+        _storyboard?.Sample(mediaSeconds);
         if (watch is not null && start is { } timestamp)
         {
             watch.Frame(timestamp, mediaSeconds, delta, _storyboard?.ActiveItems ?? 0, _storyboard?.DrawRuns ?? 0,

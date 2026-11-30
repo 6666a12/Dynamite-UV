@@ -16,35 +16,55 @@ internal sealed record EditorPackageImage(V2Pack Pack, IReadOnlyDictionary<strin
 internal sealed record EditorDiskBaseline(string Directory, string Generation, EditorPackageImage Image,
     IReadOnlyDictionary<string, string> MediaHashes, byte[]? StoryboardIndex, string? StoryboardError, string? DestructionEpoch)
 {
-    internal static EditorDiskBaseline Capture(string directory)
+    internal static Action<string, string?>? ReadCheckpointForTest { get; set; }
+
+    internal static EditorDiskBaseline Capture(string directory) => V2PackageWriter.ReadRecovered(directory, Capture);
+
+    private static EditorDiskBaseline Capture(V2PackageReadSnapshot snapshot)
     {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        V2PackageWriter.Recover(root);
-        var generation = V2PackageWriter.GetGeneration(root);
-        var epoch = V2PackageWriter.GetDestructionEpoch(root);
-        var image = EditorPackageRepository.ReadImage(root);
+        var root = snapshot.Directory;
+        ReadCheckpointForTest?.Invoke(root, null);
+        var image = EditorPackageRepository.ReadImage(snapshot);
+        // Open adopts recording/cover references, not media buffers. Use the streamed tree hashes
+        // as their identities rather than fingerprinting the same paths in another disk version.
         var hashes = EditorPackageImage.Media(image.Pack).ToDictionary(p => p,
-            p => HashFile(V2PackageWriter.ResolveRegularFile(root, p)), StringComparer.OrdinalIgnoreCase);
+            p => snapshot.GetFileHash(p) ?? throw new FileNotFoundException("Missing package media.", p),
+            StringComparer.OrdinalIgnoreCase);
         byte[]? index = null; string? error = null;
         const string binding = StoryboardAttachmentIndex.SourceName;
-        try
+        // Only absence in the captured tree is an empty index. A directory, an unreadable
+        // file or an oversized index is not permission to replace it.
+        if (snapshot.HasDirectory(binding)) error = "Storyboard index is not a regular file";
+        else if (snapshot.GetFileHash(binding) is not null)
         {
-            // Only absence is an empty index. Directories, denied reads and oversized indexes are not permission to replace it.
-            var attributes = File.GetAttributes(Path.Combine(root, binding));
-            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                throw new IOException("Storyboard index is not a regular file");
-            using var stream = File.OpenRead(V2PackageWriter.ResolveRegularFile(root, binding));
-            if (stream.Length > StoryboardAttachmentIndex.MaxIndexBytes) throw new IOException("Storyboard index exceeds 64 KiB");
-            index = new byte[checked((int)stream.Length)]; stream.ReadExactly(index);
-            if (stream.ReadByte() != -1) throw new IOException("Storyboard index changed while reading");
+            try
+            {
+                byte[] bytes;
+                using (var stream = File.OpenRead(V2PackageWriter.ResolveRegularFile(root, binding)))
+                {
+                    var length = stream.Length;
+                    if (length > StoryboardAttachmentIndex.MaxIndexBytes) throw new IOException("Storyboard index exceeds 64 KiB");
+                    bytes = new byte[(int)length]; stream.ReadExactly(bytes);
+                    if (stream.ReadByte() != -1) throw Changed(binding);
+                }
+                VerifyBytes(snapshot, binding, bytes);
+                index = bytes;
+            }
+            catch (Exception e) when (e is not V2PackageGenerationConflictException && (e is IOException or UnauthorizedAccessException))
+            { error = e.Message; }
         }
-        catch (FileNotFoundException) { }
-        catch (DirectoryNotFoundException) { }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { error = e.Message; }
-        if (generation != V2PackageWriter.GetGeneration(root) || epoch != V2PackageWriter.GetDestructionEpoch(root))
-            throw new IOException("读取期间谱面包发生变化，请重试。 / The package changed while reading; retry.");
-        return new(root, generation, image, hashes, index, error, epoch);
+        return new(root, snapshot.Generation, image, hashes, index, error, snapshot.DestructionEpoch);
     }
+
+    internal static void VerifyBytes(V2PackageReadSnapshot snapshot, string relative, byte[] bytes)
+    {
+        ReadCheckpointForTest?.Invoke(snapshot.Directory, relative);
+        if (!string.Equals(snapshot.GetFileHash(relative), Convert.ToHexString(SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase))
+            throw Changed(relative);
+    }
+
+    internal static V2PackageGenerationConflictException Changed(string relative) =>
+        new($"读取期间谱面包发生变化，请重试。 / The package changed while reading; retry: {relative}");
 
     internal EditorDocument OpenDocument(EditorPackageImage? live = null)
     {

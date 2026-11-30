@@ -1,4 +1,5 @@
 using Godot;
+using DynamiteUniverse.Shared.Audio;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
 using DynamiteUniverse.Shared.Judge;
@@ -21,14 +22,18 @@ internal static class V2Integration
             return LoadLegacyDirect(pack, diff);
         }
         if (pack.IsV2)
-            return AdaptShared(LoadStrictV2(pack, diff), PresetFor(diff.Difficulty));
+        {
+            var snapshot = LoadStrictV2(pack, diff);
+            return AdaptShared(snapshot.Chart, PresetFor(diff.Difficulty), snapshot.Audio);
+        }
 
         // Normal legacy playback now converts in memory through the shared canonical semantic model.
         // Empty-timeline legacy charts cannot be represented in v2 and retain their established direct
         // path; explicit v2 packages never use this fallback.
         try
         {
-            return AdaptShared(LoadLegacyAsV2(pack, diff), PresetFor(diff.Difficulty));
+            var snapshot = LoadLegacyAsV2(pack, diff);
+            return AdaptShared(snapshot.Chart, PresetFor(diff.Difficulty), snapshot.Audio);
         }
         catch (InvalidDataException) when (mode == ChartLoadMode.Default)
         {
@@ -36,46 +41,25 @@ internal static class V2Integration
         }
     }
 
-    private static V2LoadedPackageChart LoadStrictV2(ChartPack pack, ChartDiff diff)
+    private sealed record LoadedAudioSnapshot(V2LoadedPackageChart Chart, AudioStream? Audio);
+
+    private static LoadedAudioSnapshot LoadStrictV2(ChartPack pack, ChartDiff diff)
     {
         // res:// 是 Godot 虚拟文件系统：Android 导出里它在 PCK 内，System.IO 完全不可见
         // （GlobalizePath 给出的 OS 路径不存在），必须走 FileAccess/ResourceLoader 的虚拟分支。
-        // user:// 与绝对路径在真机上是真实文件，沿用文件系统版。
         if (pack.DirPath.StartsWith("res://", StringComparison.Ordinal))
             return LoadStrictV2Virtual(pack, diff);
 
-        var root = ProjectSettings.GlobalizePath(pack.DirPath);
-        var loaded = SharedV2Integration.LoadStrict(root, diff.ChartId);
-
-        // Reuse the shared cross-file validator with Godot audio probing so preview and last-main-
-        // judgement duration bounds are enforced in addition to the bridge's path/tree checks.
-        string Resolve(string relative) => Path.Combine(root,
-            relative.Replace('/', Path.DirectorySeparatorChar));
-        double? AudioDurationSeconds(string relative)
-        {
-            var duration = Res.LoadAudio(Resolve(relative))?.GetLength();
-            return duration is > 0.0 ? duration : null;
-        }
-        V2PackageValidator.ValidatePackStructure(loaded.SemanticPack, new V2PackageValidationHooks
-        {
-            LoadChart = _ => throw new InvalidOperationException(),
-            FileExists = relative => File.Exists(Resolve(relative)),
-        }, Resolve("meta.json"));
-        var entry = loaded.SemanticPack.Charts.First(item =>
-            StringComparer.Ordinal.Equals(item.Id, diff.ChartId));
-        V2PackageValidator.ValidateEntry(loaded.SemanticPack, entry,
-            new V2PackageValidationHooks
+        AudioStream? audio = null;
+        var loaded = SharedV2Integration.LoadStrict(ProjectSettings.GlobalizePath(pack.DirPath),
+            diff.ChartId, (path, bytes, sha256) =>
             {
-                LoadChart = chartEntry => V2JsonDecoder.DecodeChartFile(Resolve(chartEntry.File)),
-                ValidateResolvedAudio = (_, relative) =>
-                {
-                    if (Res.LoadAudio(Resolve(relative)) == null)
-                        throw new InvalidDataException(
-                            $"Unsupported or undecodable v2 audio '{relative}'.");
-                },
-                AudioDurationSeconds = AudioDurationSeconds,
-            }, Array.FindIndex(loaded.SemanticPack.Charts.ToArray(), item => ReferenceEquals(item, entry)), Resolve("meta.json"));
-        return loaded;
+                audio = Res.DecodeAudioSnapshot(path, bytes, sha256);
+                var duration = audio.GetLength();
+                return duration > 0.0 ? duration : null;
+            });
+        return new LoadedAudioSnapshot(loaded, audio ??
+            throw new InvalidDataException("Strict v2 loading did not prepare an audio stream."));
     }
 
     /// <summary>
@@ -84,7 +68,7 @@ internal static class V2Integration
     /// digest 按空音频计算。desktop 的 res:// 也走这条路，两端身份一致；
     /// 正式分发的谱面包永远从 user:// 加载（文件系统版），digest 含完整音频。
     /// </summary>
-    private static V2LoadedPackageChart LoadStrictV2Virtual(ChartPack pack, ChartDiff diff)
+    private static LoadedAudioSnapshot LoadStrictV2Virtual(ChartPack pack, ChartDiff diff)
     {
         string Join(string relative) => $"{pack.DirPath}/{relative}";
         string ReadText(string relative)
@@ -102,39 +86,28 @@ internal static class V2Integration
             throw new InvalidDataException(
                 $"chart ID '{diff.ChartId}' is not declared by the pack");
         var audio = semanticPack.ResolveAudio(entry);
+        var audioPath = Join(audio);
         var loaded = SharedV2Integration.LoadStrict(metaJson, ReadText(entry.File), diff.ChartId,
-            ReadOnlySpan<byte>.Empty, Join(audio));
+            ReadOnlySpan<byte>.Empty, audioPath);
 
         // 与文件系统版相同的跨文件校验，hooks 换成 Godot 虚拟文件系统口径：json 是包内原始
         // 文件（FileAccess 可读），音频/曲绘是导入资源（ResourceLoader 的 remap 可见）。
-        double? AudioDurationSeconds(string relative)
+        AudioStream? stream = null;
+        var hooks = new V2PackageValidationHooks
         {
-            var duration = Res.LoadAudio(Join(relative))?.GetLength();
-            return duration is > 0.0 ? duration : null;
-        }
-        V2PackageValidator.ValidatePackStructure(loaded.SemanticPack, new V2PackageValidationHooks
-        {
-            LoadChart = _ => throw new InvalidOperationException(),
+            LoadChart = _ => loaded.SemanticChart,
             FileExists = relative => Res.WithVirtualFileAccess(() =>
-                Godot.FileAccess.FileExists(Join(relative))) || ResourceLoader.Exists(Join(relative)),
-        }, Join("meta.json"));
-        V2PackageValidator.ValidateEntry(loaded.SemanticPack, entry,
-            new V2PackageValidationHooks
-            {
-                LoadChart = chartEntry => V2JsonDecoder.DecodeChart(ReadText(chartEntry.File),
-                    Join(chartEntry.File)),
-                ValidateResolvedAudio = (_, relative) =>
-                {
-                    if (Res.LoadAudio(Join(relative)) == null)
-                        throw new InvalidDataException(
-                            $"Unsupported or undecodable v2 audio '{relative}'.");
-                },
-                AudioDurationSeconds = AudioDurationSeconds,
-            }, Array.FindIndex(semanticPack.Charts.ToArray(), item => ReferenceEquals(item, entry)), Join("meta.json"));
-        return loaded;
+                Godot.FileAccess.FileExists(Join(relative)) || ResourceLoader.Exists(Join(relative))),
+            ValidateResolvedAudio = (_, relative) => stream = Res.LoadAudio(Join(relative)) ??
+                throw new InvalidDataException($"Unsupported or undecodable v2 audio '{relative}'."),
+            AudioDurationSeconds = _ => stream!.GetLength() is > 0.0 and var duration ? duration : null,
+        };
+        V2PackageValidator.ValidatePackStructure(semanticPack, hooks, Join("meta.json"));
+        V2PackageValidator.ValidateEntry(semanticPack, entry, hooks, sourceName: Join("meta.json"));
+        return new LoadedAudioSnapshot(loaded, stream);
     }
 
-    private static V2LoadedPackageChart LoadLegacyAsV2(ChartPack pack, ChartDiff diff)
+    private static LoadedAudioSnapshot LoadLegacyAsV2(ChartPack pack, ChartDiff diff)
     {
         var legacy = DynamixChartLoader.Load(
             pack.ChartPathFor(diff).StartsWith("res://", StringComparison.Ordinal)
@@ -142,18 +115,29 @@ internal static class V2Integration
                 : Godot.FileAccess.GetFileAsString(pack.ChartPathFor(diff)));
         var audioPath = pack.AudioPathFor(diff);
         // res:// 音频在导出包里只剩导入重映射（原始字节不可得）：digest 按空音频计算，
-        // desktop 与设备走同一口径（与 v2 虚拟分支相同）；user:// 包仍是真实文件，照常读字节。
+        // desktop 与设备走同一口径；user:// 包使用与解码相同的一次性字节快照。
         var audioBytes = audioPath.StartsWith("res://", StringComparison.Ordinal)
-            ? ReadOnlySpan<byte>.Empty
+            ? null
             : Godot.FileAccess.GetFileAsBytes(audioPath);
-        return SharedV2Integration.ConvertLegacyPackageChart(legacy,
+        var loaded = SharedV2Integration.ConvertLegacyPackageChart(legacy,
             audioBytes, pack.Id, diff.ChartId,
             PresetFor(diff.Difficulty), audioPath);
+        if (audioBytes is null)
+            return new LoadedAudioSnapshot(loaded, null);
+        try
+        {
+            return new LoadedAudioSnapshot(loaded,
+                Res.DecodeAudioSnapshot(audioPath, audioBytes, loaded.DigestResult.AudioSha256));
+        }
+        catch (FlacDecodeException ex)
+        {
+            throw new InvalidDataException($"Could not decode legacy FLAC audio '{audioPath}'.", ex);
+        }
     }
 
     // preset 由调用方按难度 + 游玩模式（Hardcore 等）解析后传入；shared 侧的 entry.JudgePreset
     // 只反映语义难度，不知道运行时模式，不能直接用作判定预设。
-    private static LoadedChart AdaptShared(V2LoadedPackageChart shared, JudgePreset preset)
+    private static LoadedChart AdaptShared(V2LoadedPackageChart shared, JudgePreset preset, AudioStream? audio)
     {
         var metadata = shared.RuntimeChart.V2Metadata ??
             throw new InvalidDataException("shared v2 adapter omitted runtime metadata");
@@ -169,6 +153,7 @@ internal static class V2Integration
             RulesetId = shared.RulesetId,
             GameplayDigest = shared.GameplayDigest,
             ResolvedAudioPath = shared.ResolvedAudioPath,
+            DecodedAudio = audio,
             NoteCount = shared.NoteCount,
             DurationSec = DerivedMainDuration(shared.SemanticChart, metadata.BpmTimeline) + 2.0,
             Preset = preset,
@@ -229,8 +214,7 @@ internal static class V2Integration
                 V2NoteType.Hold => new[] { note.Time }.Concat(
                     ((V2PathNote)note).Nodes.Where(node => node.Judge == true)
                         .Select(node => node.Time)),
-                V2NoteType.Mixer => new[] { note.Time }.Concat(
-                    V2MixerTicks.Enumerate((V2PathNote)note)),
+                V2NoteType.Mixer => [V2MixerTicks.LastTick((V2PathNote)note) ?? note.Time],
                 _ => [note.Time],
             };
             foreach (var time in times)

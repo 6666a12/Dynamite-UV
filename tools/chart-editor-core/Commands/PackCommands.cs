@@ -88,7 +88,7 @@ public sealed class ReplaceChartResourceCommand(string chartId, bool packScope, 
     string packageRelativePath, string externalSourcePath) : IEditorCommand
 {
     private string? _oldReference;
-    private string? _oldPendingSource;
+    private EditorDocument.EditorPendingMedia? _oldPending;
 
     public void Execute(EditorDocument document)
     {
@@ -97,17 +97,13 @@ public sealed class ReplaceChartResourceCommand(string chartId, bool packScope, 
             throw new KeyNotFoundException($"Chart '{chartId}' is not open.");
         if (!File.Exists(externalSourcePath))
             throw new FileNotFoundException("External resource does not exist.", externalSourcePath);
-        _oldPendingSource ??= document.GetPendingResource(packageRelativePath);
+        _oldPending = document.GetPendingMedia(packageRelativePath);
+        _oldReference = packScope ? (coverScope ? document.Cover : document.Audio) : chart!.Audio;
         if (packScope)
         {
-            _oldReference ??= coverScope ? document.Cover : document.Audio;
             if (coverScope) document.Cover = packageRelativePath; else document.Audio = packageRelativePath;
         }
-        else
-        {
-            _oldReference ??= chart!.Audio;
-            chart!.Audio = packageRelativePath;
-        }
+        else chart!.Audio = packageRelativePath;
         try
         {
             document.SetPendingResource(packageRelativePath, externalSourcePath);
@@ -130,11 +126,7 @@ public sealed class ReplaceChartResourceCommand(string chartId, bool packScope, 
         RestorePending(document);
     }
 
-    private void RestorePending(EditorDocument document)
-    {
-        if (_oldPendingSource is null) document.RemovePendingResource(packageRelativePath);
-        else document.SetPendingResource(packageRelativePath, _oldPendingSource);
-    }
+    private void RestorePending(EditorDocument document) => document.RestorePendingMedia(packageRelativePath, _oldPending);
 }
 
 /// <summary>Removes Chart-level overrides so playback inherits Pack media/preview values.</summary>

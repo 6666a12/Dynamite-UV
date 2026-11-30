@@ -24,9 +24,9 @@
 | 资源和局生命周期 | [GameplayStoryboardLoader](<../client/scripts/game/gameplay/GameplayStoryboardLoader.cs>) 判定游戏渠道和本地来源，将绑定与 PNG 头交给[共享预检](<../shared/Storyboard/StoryboardAttachment.cs>)；[纹理调度器](<../client/scripts/game/gameplay/StoryboardTextureStore.cs>)负责窗口、后台解码、主线程提交和退役；[GameplayStoryboardSession](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>)管理首屏预热、跳转、降级和离场；[SongClock](<../client/scripts/audio/SongClock.cs>)一次读出媒体与判定时刻。 |
 | 绘制 | [GameplayStageRenderer](../presentation/game/GameplayStageRenderer.cs) 背景、演出、玩法装饰／Note 分开；[StoryboardCanvas](../presentation/game/storyboard/StoryboardCanvas.cs) 保序合并相邻绘制状态，[StoryboardGeometry](../presentation/game/storyboard/StoryboardGeometry.cs) 将裁切框变换到舞台坐标后裁多边形，不以轴对齐边界凑近似。演出图形不能越过判定线、Note、提示或 HUD。独立的 `hud` 轨道只覆盖六处原生节点的颜色和透明度，由游玩会话采样并在结束或失败时复原；不等待图片或视频就绪，不改变层级。 |
 
-首轮包括组／`clip`／`repeat`、媒体／拍时钟、基础属性轨、加色、图集与序列、矩形／椭圆、线性渐变、祖先矩形裁切以及直线／三次贝塞尔路径。逐场景淘汰不在 1920×1080 内的绘制项。渐变颜色轨和色标先按线性 RGB 求值；首轮交给现有 Godot SDR canvas 混合，不能据此宣称跨渲染器的逐像素线性光合成已冻结。椭圆及渐变分别使用多段几何和纹理查表，边缘不是理想解析曲线。游戏暂停冻结位置；自然结束/失败停止绘制，不延长结算。
+首轮包括组／`clip`／`repeat`、媒体／拍时钟、基础属性轨、加色、图集与序列、矩形／椭圆、线性渐变、祖先矩形裁切以及直线／三次贝塞尔路径。逐场景淘汰不在 1920×1080 内的绘制项。渐变颜色轨和色标先按线性 RGB 求值；首轮交给现有 Godot SDR canvas 混合，不能据此宣称跨渲染器的逐像素线性光合成已冻结。椭圆及渐变分别使用多段几何和纹理查表，边缘不是理想解析曲线。游戏暂停冻结位置。录音先结束时，媒体时钟可继续播到已编排的演出终点；演出到达终点后复原原背景与 HUD。正常结算取演出、录音和谱末 +2 秒中的最晚者，BLEED 失败当帧停止。
 
-片段定义不进入可见场景。只有 `clip use` 放置后，才按各次起点组成运行时窗口，并按放置与重复计入额度。各实例的身份由放置 ID、重复索引和局部对象 ID 组成；同一时刻可见多个放置，也不会共用播放进度。未放置的定义仍校验，但不会产生绘制项或纹理驻留窗口，也不要求提供该未放置片段的拍时钟。素材声明的包路径及 PNG 头仍按原规则预检；片段复用不改变驻留策略或绕过预算。
+片段定义不进入可见场景。只有 `clip use` 放置后，才按各次起点组成运行时窗口，并按放置与重复计入额度。各实例的身份由放置 ID、重复索引和局部对象 ID 组成；同一时刻可见多个放置，也不会共用播放进度。同一次编译里，同一序列与素材绑定只保留一份只读帧表；每次放置独立计算播放锚点、绘制顺序和纹理使用窗口。未放置的定义仍校验，但不会产生绘制项或纹理驻留窗口，也不要求提供该未放置片段的拍时钟。素材声明的包路径及 PNG 头仍按原规则预检；片段复用不改变驻留策略或绕过预算。
 
 粒子由 [共享运行时](<../shared/Storyboard/StoryboardEmitter.cs>)按根出生序号和当前媒体时刻求值；[死亡分支图](<../shared/Storyboard/StoryboardParticleGraph.cs>)提供保守的祖先窗口和预算，[运动求值](<../shared/Storyboard/StoryboardParticleMotion.cs>)只对有自定义力场的类型使用出生锚定的 120 Hz 中点积分。暂停不推进，跳转不回放之前的显示帧。预检的 8192 候选和 400 万积分工作权重是演出级上限，不是实机帧率目标。
 
@@ -52,7 +52,7 @@ Editor/Internal 的本地 v2 谱包已接入图片流式驻留。每脚本最多
 1. **元数据编译，不预解码全集。** [时域表](<../shared/Storyboard/StoryboardSampler.cs>)把 Bar、祖先活动区间、绝对 clip/repeat 和定毫秒序列折成半开媒体区间，合并重叠和相邻记录；不以动态透明度或画外位置收窄。极密序列超出表的细分预算时，用该段全帧素材的保守集合。`STORYBOARD_WORKING_SET` 报告最密时点与素材需求；编辑器接入这些诊断仍待做。
 2. **按截止时点预取。** 首屏音频启动前可预热最多 750 ms（外围谱包／脚本预检另计）；播放中不等待资源。通常 1 秒，近期 I/O＋解码／上传偏慢或两秒内待加载资产密集时扩到 2 秒；OS 内存压力收窄到 0.25 秒、取消推测请求并退役未固定缓存。全局一条后台 I/O／PNG 解码通道，先占槽和字节，再做工作；主线程每帧最多提交一张纹理。超过 **16 MiB 对齐字节**的单图仅在首屏预热时提交；后段若仍未就绪，作者需预切片或提供较小图，否则该段静态降级。不是任意 4K 图实时上传保证。
 3. **固定当前，按未来使用回收。** 区间边界更新就绪优先级；挤压时先退役无后续用途，再取下次使用最远、同距时更大的图。[画布](<../presentation/game/storyboard/StoryboardCanvas.cs>)先移除指向 RID 的绘制命令；[RD 账本](<../client/scripts/game/gameplay/StoryboardResidencyLedger.cs>)收到后台队列的 GPU 完成回调后才归还额度，不数固定帧。Windows Vulkan 已验；无 RD 的 OpenGL 兼容渲染回落原背景，headless 只用于行为验证。当前集不完整时整层演出停在静态底，不改绘制顺序；损坏 PNG 在后台发现时恢复原背景。`_Draw` 不读文件或创建图片。
-4. **显式跳转建新代际。** 旧请求取消，已就绪且目标还需要的图可重用，退役中的额度仍计。暂停不向前排队（已开始的单个解码可完成），回到同一媒体时间继续；音频越界隐藏而非永久销毁，真正结算／离场取消并释放。切档、跳转与静态降级都不进入 Gameplay Digest、音频时钟、判定或成绩。
+4. **显式跳转建新代际。** 旧请求取消，已就绪且目标还需要的图可重用，退役中的额度仍计。暂停不向前排队（已开始的单个解码可完成），回到同一媒体时间继续；演出越界隐藏而非永久销毁，真正结算／离场取消并释放。编排终点不取决于某帧是否可见、贴图是否就绪或视频是否成功解码。预取与视觉降级不进入 Gameplay Digest、判定或分数。
 
 ### 验证与剩余工作
 

@@ -21,6 +21,66 @@ static std::wstring env(const wchar_t* name) {
     if (!written || written >= n) return {};
     s.resize(written); return s;
 }
+
+class LauncherLog {
+    fs::path path_;
+    std::ofstream stream_;
+public:
+    void open() noexcept {
+        try {
+            auto local = env(L"LOCALAPPDATA");
+            if (local.empty()) return;
+            path_ = fs::absolute(fs::path(local) / L"DynaMakerUV" / L"logs" / L"launcher.log");
+            std::error_code error;
+            fs::create_directories(path_.parent_path(), error);
+            if (error) return;
+            stream_.open(path_, std::ios::app);
+            append([](auto& log) { log << "\nLauncher start\n"; });
+        } catch (...) { /* Diagnostics must not determine whether the app launches. */ }
+    }
+
+    template<typename Write> bool append(Write write) noexcept {
+        try {
+            if (!stream_.is_open() || !stream_) return false;
+            write(stream_);
+            stream_.flush();
+            return static_cast<bool>(stream_);
+        } catch (...) { return false; }
+    }
+
+    const fs::path& path() const noexcept { return path_; }
+};
+
+static std::string utf8(const std::wstring& text) {
+    int length = static_cast<int>(text.size());
+    int bytes = WideCharToMultiByte(CP_UTF8, 0, text.data(), length, nullptr, 0, nullptr, nullptr);
+    if (!bytes) return {};
+    std::string result(bytes, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), length, result.data(), bytes, nullptr, nullptr);
+    return result;
+}
+
+static int reportFailure(LauncherLog& log, std::wstring message, DWORD exitCode = 1) {
+    try {
+        std::error_code error;
+        if (log.append([&](auto& out) { out << "Error: " << utf8(message) << "\n"; }) &&
+            fs::is_regular_file(log.path(), error))
+            message += L"\n\nLog: " + log.path().wstring();
+    } catch (...) { /* The message is useful even without a log. */ }
+    MessageBoxW(nullptr, message.c_str(), L"DynaMaker UV", MB_OK | MB_ICONERROR);
+    return static_cast<int>(exitCode);
+}
+
+static std::wstring win32Diagnostic(const wchar_t* operation, DWORD error) {
+    wchar_t buffer[1024];
+    DWORD count = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                                  nullptr, error, 0, buffer, 1024, nullptr);
+    std::wstring result = std::wstring(operation) + L" failed (Win32 error " + std::to_wstring(error) + L").";
+    while (count && (buffer[count - 1] == L'\r' || buffer[count - 1] == L'\n' || buffer[count - 1] == L' ')) --count;
+    if (count) { result += L" "; result.append(buffer, count); }
+    return result;
+}
+
 static std::wstring quote(const std::wstring& arg) {
     std::wstring result = L"\""; size_t slashes = 0;
     for (wchar_t c : arg) {
@@ -44,28 +104,56 @@ static std::wstring registeredRoot() {
         L"InstallLocation", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, value, &bytes) == ERROR_SUCCESS) return value;
     return {};
 }
-static DWORD launch(const fs::path& exe, const std::vector<std::wstring>& args, const fs::path& cwd,
-                    bool probe, bool wait) {
+
+struct ProcessResult {
+    DWORD exitCode;
+    const wchar_t* failedOperation = nullptr;
+    DWORD win32Error = ERROR_SUCCESS;
+    bool started = true;
+};
+
+static ProcessResult launch(const fs::path& exe, const std::vector<std::wstring>& args, const fs::path& cwd,
+                            bool probe, bool wait) {
     std::wstring command = quote(exe.wstring());
     for (const auto& arg : args) command += L" " + quote(arg);
     STARTUPINFOW startup{}; startup.cb = sizeof(startup); PROCESS_INFORMATION process{};
     if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                        nullptr, cwd.c_str(), &startup, &process)) return GetLastError();
+                        nullptr, cwd.c_str(), &startup, &process)) {
+        const DWORD error = GetLastError();
+        return {error, L"CreateProcessW", error, false};
+    }
     CloseHandle(process.hThread);
-    if (!wait) { CloseHandle(process.hProcess); return 0; }
-    DWORD status = WaitForSingleObject(process.hProcess, probe ? 15000 : INFINITE), code = 1;
-    if (status == WAIT_TIMEOUT) { TerminateProcess(process.hProcess, 124); WaitForSingleObject(process.hProcess, 5000); code = 124; }
-    else if (status == WAIT_OBJECT_0) GetExitCodeProcess(process.hProcess, &code);
-    CloseHandle(process.hProcess); return code;
+    ProcessResult result{0};
+    if (wait) {
+        DWORD status = WaitForSingleObject(process.hProcess, probe ? 15000 : INFINITE);
+        if (status == WAIT_TIMEOUT) {
+            TerminateProcess(process.hProcess, 124);
+            WaitForSingleObject(process.hProcess, 5000);
+            result.exitCode = 124;
+        } else if (status != WAIT_OBJECT_0) {
+            result = {1, L"WaitForSingleObject", GetLastError()};
+        } else if (!GetExitCodeProcess(process.hProcess, &result.exitCode)) {
+            result = {1, L"GetExitCodeProcess", GetLastError()};
+        }
+    }
+    CloseHandle(process.hProcess);
+    return result;
 }
+
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    LauncherLog log;
     try {
+        log.open();
         wchar_t module[32768]; DWORD n = GetModuleFileNameW(nullptr, module, 32768);
-        if (!n || n == 32768) return 1;
+        if (!n || n == 32768)
+            return reportFailure(log, L"DynaMaker UV could not locate the launcher.\n" +
+                win32Diagnostic(L"GetModuleFileNameW", n ? ERROR_INSUFFICIENT_BUFFER : GetLastError()));
         fs::path root = fs::path(module).parent_path(), shell = root / L"shell" / L"DynaMakerUv.Editor.Shell.dll";
         bool bundledOnly = false, checkOnly = false, wait = false;
         int count = 0; LPWSTR* values = CommandLineToArgvW(GetCommandLineW(), &count);
-        if (!values) return 1;
+        if (!values)
+            return reportFailure(log, L"DynaMaker UV could not read its command line.\n" +
+                win32Diagnostic(L"CommandLineToArgvW", GetLastError()));
         std::vector<std::wstring> forwarded;
         for (int i = 1; i < count; ++i) {
             std::wstring arg = values[i];
@@ -75,13 +163,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             else forwarded.push_back(arg);
         }
         LocalFree(values);
-        auto local = env(L"LOCALAPPDATA");
-        if (local.empty()) throw std::runtime_error("LOCALAPPDATA is unavailable");
-        fs::path logs = fs::path(local) / L"DynaMakerUV" / L"logs"; fs::create_directories(logs);
-        std::ofstream log(logs / L"launcher.log", std::ios::app);
-        log << "\nLauncher start\n";
-        if (!fs::is_regular_file(root / L"distribution.json") || !fs::is_regular_file(shell))
-            throw std::runtime_error("Incomplete package");
+        for (const auto& file : {root / L"distribution.json", shell}) {
+            std::error_code error;
+            if (!fs::is_regular_file(file, error))
+                return reportFailure(log, L"The DynaMaker UV installation is incomplete or unreadable. "
+                    L"Extract the complete package again.\nRequired file: " + file.wstring());
+        }
         // Each probe is a disposable process: incompatible hostfxr cannot contaminate this launcher.
         std::vector<fs::path> candidates;
         if (!bundledOnly) {
@@ -103,31 +190,56 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         SetEnvironmentVariableW(L"DOTNET_ADDITIONAL_DEPS", nullptr);
         SetEnvironmentVariableW(L"DOTNET_SHARED_STORE", nullptr);
         SetEnvironmentVariableW(L"DOTNET_STARTUP_HOOKS", nullptr);
+        std::wstring probeFailure;
+        auto probe = [&](const fs::path& exe, const std::vector<std::wstring>& args, bool slim) {
+            const auto result = launch(exe, args, root, true, true);
+            if (result.failedOperation)
+                probeFailure = exe.wstring() + L"\n" + win32Diagnostic(result.failedOperation, result.win32Error);
+            log.append([&](auto& out) {
+                out << "Probe " << (slim ? "bundled application runtime" : exe.parent_path().u8string())
+                    << " exit=" << result.exitCode;
+                if (result.failedOperation) out << " (" << utf8(probeFailure) << ")";
+                out << "\n";
+            });
+            return !result.failedOperation && !result.exitCode;
+        };
         for (const auto& candidate : candidates) {
-            auto exe = candidate / L"dotnet.exe";
+            const auto exe = candidate / L"dotnet.exe";
             if (!x64Executable(exe)) continue;
-            DWORD code = launch(exe, {shell.wstring(), L"--runtime-check"}, root, true, true);
-            log << "Probe " << candidate.u8string() << " exit=" << code << "\n";
-            if (!code) { chosen = candidate; break; }
+            if (probe(exe, {shell.wstring(), L"--runtime-check"}, false)) { chosen = candidate; break; }
         }
-        if (chosen.empty() && slimFallback && x64Executable(slimShell)) {
-            DWORD code = launch(slimShell, {L"--runtime-check"}, root, true, true);
-            log << "Probe bundled application runtime exit=" << code << "\n";
-            if (!code) { chosen = slimShell.parent_path(); useSlim = true; }
+        if (chosen.empty() && slimFallback && x64Executable(slimShell) && probe(slimShell, {L"--runtime-check"}, true)) {
+            chosen = slimShell.parent_path(); useSlim = true;
         }
-        if (chosen.empty()) throw std::runtime_error("Neither system nor bundled .NET 10 x64 could start the editor");
+        if (chosen.empty()) {
+            std::wstring message = bundledOnly
+                ? L"No usable bundled .NET 10 x64 runtime could start DynaMaker UV."
+                : L"No usable system or bundled .NET 10 x64 runtime could start DynaMaker UV.";
+            if (!probeFailure.empty()) message += L"\n\nRuntime probe failure: " + probeFailure;
+            return reportFailure(log, message);
+        }
         const bool isBundled = useSlim || chosen == bundled;
-        log << "Selected " << (isBundled ? "Bundled" : "System") << " " << chosen.u8string() << "\n"; log.flush();
+        log.append([&](auto& out) {
+            out << "Selected " << (isBundled ? "Bundled" : "System") << " " << chosen.u8string() << "\n";
+        });
         SetEnvironmentVariableW(L"DYNAMAKER_RUNTIME_SOURCE", isBundled ? L"Bundled" : L"System");
         SetEnvironmentVariableW(L"DOTNET_ROOT", chosen.c_str());
         SetEnvironmentVariableW(L"DOTNET_ROOT_X64", chosen.c_str());
         if (checkOnly) return 0;
-        if (useSlim) return static_cast<int>(launch(slimShell, forwarded, root, false, wait));
-        std::vector<std::wstring> args{shell.wstring()}; args.insert(args.end(), forwarded.begin(), forwarded.end());
+        const auto exe = useSlim ? slimShell : chosen / L"dotnet.exe";
+        if (!useSlim) forwarded.insert(forwarded.begin(), shell.wstring());
         // Do not retry a real application failure on a second runtime.
-        return static_cast<int>(launch(chosen / L"dotnet.exe", args, root, false, wait));
-    } catch (const std::exception&) {
-        MessageBoxW(nullptr, L"DynaMaker UV could not start. Extract the complete package again.\nDetails: %LOCALAPPDATA%\\DynaMakerUV\\logs\\launcher.log", L"DynaMaker UV", MB_OK | MB_ICONERROR);
-        return 1;
+        const auto result = launch(exe, forwarded, root, false, wait);
+        if (result.failedOperation) {
+            const wchar_t* reason = result.started
+                ? L"DynaMaker UV could not collect the editor process exit status.\n"
+                : L"DynaMaker UV could not start the editor process.\n";
+            return reportFailure(log, reason + exe.wstring() + L"\n" +
+                win32Diagnostic(result.failedOperation, result.win32Error), result.exitCode);
+        }
+        return static_cast<int>(result.exitCode);
+    } catch (const std::exception& error) {
+        log.append([&](auto& out) { out << "Launcher exception: " << error.what() << "\n"; });
+        return reportFailure(log, L"DynaMaker UV encountered an unexpected launcher error.");
     }
 }

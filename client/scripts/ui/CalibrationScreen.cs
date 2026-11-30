@@ -299,7 +299,7 @@ public partial class CalibrationScreen : Node2D
         ApplyPhase();
     }
 
-    /// <summary>应用建议偏移：当前值 − 中位数 → 5ms 步进 → ±300 钳制（<see cref="CalibrationStats.SuggestedOffsetMs"/>），保存后返回设置页。</summary>
+    /// <summary>应用由原始样本算出的绝对偏移（<see cref="CalibrationStats.SuggestedOffsetMs"/>），保存后返回设置页。</summary>
     private void ApplySuggestedOffset()
     {
         if (_navigating || !_sampling.IsComplete)

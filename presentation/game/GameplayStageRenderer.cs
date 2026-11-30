@@ -128,7 +128,7 @@ public partial class GameplayStageRenderer : Node2D
     }
 
     /// <summary>Mount one validated performance between the backdrop and the gameplay chrome.</summary>
-    public Action AttachStoryboard(Node2D performance, float stageOffsetY, Color? replacement, float brightness = 1f)
+    public Action<bool> AttachStoryboard(Node2D performance, float stageOffsetY, Color? replacement, float brightness = 1f)
     {
         var gray = Math.Clamp(brightness, 0f, 1f);
         var slot = new Node2D
@@ -155,10 +155,10 @@ public partial class GameplayStageRenderer : Node2D
             if (_backdropRoot is not null) _backdropRoot.Visible = false;
         }
         canvas.AddChild(performance);
-        return () =>
+        return visible =>
         {
-            if (IsInstanceValid(slot)) slot.Hide();
-            if (replacement is not null && IsInstanceValid(_backdropRoot)) _backdropRoot!.Show();
+            if (IsInstanceValid(slot)) slot.Visible = visible;
+            if (replacement is not null && IsInstanceValid(_backdropRoot)) _backdropRoot!.Visible = !visible;
         };
     }
 

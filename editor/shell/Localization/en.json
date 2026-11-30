@@ -557,6 +557,7 @@
   "Settings.ChartPreviewStart": "DIFFICULTY PREVIEW START (s)",
   "Settings.ChartPreviewDuration": "DIFFICULTY PREVIEW DURATION (s)",
   "Settings.CharterRequired": "Enter at least one chart author.",
+  "Settings.ChartersHint": "One chart author per line. Punctuation is kept.",
   "VideoExport.PreviewUnavailable": "No preview is available for this difficulty.",
   "VideoExport.ResultHelp": "The hold timer starts after the rating reveal finishes.",
   "VideoExport.SavedPath": "Output file: {0}"

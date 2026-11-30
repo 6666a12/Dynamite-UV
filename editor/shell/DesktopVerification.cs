@@ -37,16 +37,13 @@ internal static class DesktopVerification
                     throw new InvalidOperationException("Smoke must start on the project page without a Godot process");
                 lines.Add("PASS start page has no Godot process");
                 var persistencePack = Environment.GetEnvironmentVariable("DYNA_VERIFY_PERSISTENCE_PACK");
-                var source = string.IsNullOrEmpty(persistencePack) ? Path.Combine(outDir, "fixture-source") : persistencePack;
-                if (string.IsNullOrEmpty(persistencePack))
-                {
-                    if (Directory.Exists(source)) Directory.Delete(source, true);
-                    Verification.CreatePackage(source);
-                }
                 var switchOnly = Environment.GetEnvironmentVariable("DYNA_VERIFY_CHART_SWITCH_ONLY") == "1";
+                var fixture = string.IsNullOrEmpty(persistencePack) || switchOnly || emptyDraftOnly
+                    ? CreateFixture(outDir) : null;
+                var source = fixture?.Source ?? persistencePack!;
                 if (switchOnly || emptyDraftOnly)
                     await window.CreatePackageForVerification(new EditorCreateForm(switchOnly ? "switch-test" : "empty-draft",
-                        switchOnly ? "Empty Chart Switch" : "Empty Draft", "Community", Path.Combine(outDir, "fixture.wav"),
+                        switchOnly ? "Empty Chart Switch" : "Empty Draft", "Community", fixture!.Audio,
                         "main", 2, "", 12, false, "Verification", switchOnly ? 120 : 150, 0, null));
                 else await window.OpenPackageForVerification(source);
                 if (window.CurrentDocument is null) throw new InvalidOperationException("Smoke project was not adopted: " + window.StatusMessage);
@@ -82,14 +79,13 @@ internal static class DesktopVerification
                 }
                 if (switchOnly)
                 {
-                    await VerifyEmptyChartSwitch(window, outDir, lines.Add);
+                    await VerifyEmptyChartSwitch(window, fixture!.Audio, lines.Add);
                     result = 0;
                     return;
                 }
                 if (emptyDraftOnly)
                 {
-                    var draft = Path.Combine(outDir, "empty-draft");
-                    if (Directory.Exists(draft)) Directory.Delete(draft, true);
+                    var draft = fixture!.Draft;
                     await Task.Delay(700);
                     lines.Add("empty draft " + window.LastStageInput);
                     if (!window.LastStageInput.Contains("loaded chart=main notes=0 audio=True"))
@@ -445,10 +441,21 @@ internal static class DesktopVerification
         return result;
     }
 
-    private static async Task VerifyEmptyChartSwitch(MainWindow window, string outDir, Action<string> report)
+    internal sealed record Fixture(string Source, string Audio, string Draft);
+
+    internal static Fixture CreateFixture(string outputRoot)
+    {
+        // Keep existing screenshot/report paths, but never reuse a fixed-name directory for writable fixtures.
+        var work = Path.Combine(Path.GetFullPath(outputRoot), "smoke-fixtures-" + Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(work, "fixture-source");
+        Verification.CreatePackage(source);
+        return new(source, Path.Combine(work, "fixture.wav"), Path.Combine(work, "empty-draft"));
+    }
+
+    private static async Task VerifyEmptyChartSwitch(MainWindow window, string fixtureAudio, Action<string> report)
     {
         var form = new EditorCreateForm("switch-test", "Empty Chart Switch", "Community",
-            Path.Combine(outDir, "fixture.wav"), "main", 2, "", 12, false, "Verification", 120, 0, null);
+            fixtureAudio, "main", 2, "", 12, false, "Verification", 120, 0, null);
         await window.AddChartForVerification(form with { ChartId = "extra", DifficultyIndex = 3 });
         var baseline = await window.StageServiceForVerification.AudioSnapshotAsync();
         var choice = window.FindControl<ComboBox>("ChartChoice")!;

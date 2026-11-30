@@ -2,6 +2,7 @@ using Godot;
 using DynamiteUniverse.Game;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Judge;
 
 namespace DynamiteUniverse.Editor;
 
@@ -10,6 +11,7 @@ internal static class EditorAutoVerification
 {
     public static void Run(Node host)
     {
+        VerifyEarlyBodies(host);
         foreach (var track in Enum.GetValues<Track>())
         {
             var notes = new List<V2Note>
@@ -259,6 +261,59 @@ internal static class EditorAutoVerification
         Check(stage.MarqueePreview.Count == 0, "paused playback does not extend the held range");
         stage.CancelGesture();
         Check(selected?.Count == 7, "cancel preserves committed off-screen selection");
+    }
+
+    private static void VerifyEarlyBodies(Node host)
+    {
+        foreach (var differential in new[] { false, true })
+        {
+            var speed = differential ? 1000 : 1;
+            var chart = V2RuntimeAdapter.Adapt(new V2Chart
+            {
+                ChartId = "early-visuals", AudioOffsetSec = 0,
+                Bpms = [new(ExactBarTime.Zero, 240)],
+                NotesLeft = [], NotesRight = [], NotesCenter =
+                [
+                    new V2BasicNote { Id = "tap", Type = V2NoteType.Tap, Time = Time(1), Center = 2, Width = 1, ScrollSpeedMultiplier = speed },
+                    Path("hold", V2NoteType.Hold, 2, 4) with { ScrollSpeedMultiplier = speed },
+                ],
+            });
+            var root = new Node2D();
+            host.AddChild(root);
+            try
+            {
+                var notes = chart.RuntimeChart.AllNotes.OrderBy(note => note.Second).ToArray();
+                var plan = JudgePlan.Build(chart.RuntimeChart, JudgeSettings.ForPreset(JudgePreset.Hard));
+                var tap = notes.Single(note => note.Type == NoteType.Tap);
+                var hold = notes.Single(note => note.Type == NoteType.HoldHead);
+                var path = plan.Sustains[hold.Id];
+                var renderer = new GameplayNoteRenderer(root, chart.RuntimeChart, new TestAppearance(HitEffectLevel.Off),
+                    chart.SyncAccentRuntimeIds, notes, notes.ToDictionary(note => note.Id), notes.ToDictionary(note => note.Id, note => note.Second),
+                    plan.Sustains, VisualPoolPlanning.Analyze(plan.Units, notes, plan.Sustains.Values),
+                    id => id == hold.Id ? new SustainVisualSnapshot(path, true, true, false, false, path.StartTime) : null);
+                if (!differential) renderer.SetFallSpeed(1000);
+
+                renderer.SpawnNotes(.96, .96);
+                Check(renderer.FindBody(tap.Id) is null, "Tap still offscreen on early hit");
+                renderer.ResolveNoteView(tap.Id, ScoreCategory.Tap, JudgeGrade.Good, timing: HitTiming.Early);
+                renderer.SpawnNotes(1, 1);
+                Check(renderer.FindBody(tap.Id) is null, "early-hit Tap cannot reappear as an unresolved body");
+
+                renderer.SpawnNotes(1.96, 1.96);
+                Check(renderer.FindBody(hold.Id) is null, "Hold still offscreen on early head hit");
+                renderer.ResolveNoteView(hold.Id, ScoreCategory.HoldStart, JudgeGrade.Good, timing: HitTiming.Early);
+                var anchored = renderer.FindBody(hold.Id);
+                Check(anchored is { IsLineAnchored: true }, "early Hold immediately anchors its head");
+                renderer.SpawnNotes(2, 2);
+                renderer.UpdateViews(2, 2, 0);
+                Check(ReferenceEquals(renderer.FindBody(hold.Id), anchored) && renderer.ActiveViews.Count(view => view.Model.Id == hold.Id) == 1,
+                    "regular spawn does not replace or duplicate an already anchored Hold head");
+                Check(root.GetChildren().OfType<Polygon2D>().Count(link => link.Visible) == 1,
+                    "an early Hold still spawns its independently timed connection");
+            }
+            finally { root.Free(); }
+        }
+        GD.Print("PASS Early note bodies and Hold connections (uniform and differential scrolling)");
     }
 
     private static void VerifyEffectLevels(Node host, V2RuntimeAdapterResult chart)

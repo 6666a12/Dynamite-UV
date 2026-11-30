@@ -36,13 +36,14 @@ internal sealed class SongPreviewPlayer : IDisposable
     }
 
     // The page stops the old preview before looking up the new chart, including failed lookups.
-    internal SongPreviewCompletion? Load(SongPreviewKey key, ChartPreview? preview)
+    internal SongPreviewCompletion? Load(SongPreviewKey key, ChartPreview? preview, AudioStream? prepared = null)
     {
         var start = preview?.StartSec ?? 0.0;
         _start = _captureFps > 0 || double.IsFinite(start) && start >= 0 ? start : 0;
         var duration = preview?.DurationSec ?? FallbackDuration;
         _duration = double.IsFinite(duration) && duration > 0.0 ? duration : FallbackDuration;
         _ended = false;
+        if (prepared is not null) return StartLoadedStream(key, VideoCaptureAudio.ForPlayback(prepared), null);
         if (_captureFps > 0) return StartLoadedStream(key, _loadAudio(key.Path), null);
         _ = _loader.Start(key, () => _loadAudio(key.Path));
         return null;

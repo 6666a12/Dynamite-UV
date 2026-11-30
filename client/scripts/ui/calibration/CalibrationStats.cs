@@ -78,20 +78,16 @@ public sealed class CalibrationStats
     }
 
     /// <summary>
-    /// 建议偏移 = 当前偏移 − 中位数 → 5ms 步进四舍五入（半档远离零）→ ±300 钳制。
-    ///
-    /// 符号推导（2026-10 复核源码定案）：<c>JudgeEngine.Judge</c> 的偏差是
-    /// <c>inputTime − noteTime</c>（正 = 晚），而 inputTime 来自 <c>SongClock.GetSongTime()</c>，
-    /// 其中<strong>加上</strong> UserOffsetMs。玩家整体打得晚（中位数为正）意味着判定时钟需要往回拉，
-    /// 所以修正方向是<strong>减</strong>：建议值 = 当前值 − 中位数。页面上的「当前 +12 → 应用后 +3」
-    /// 读数方向与此一致。整个项目只有这一处持有该符号约定；实机验收若发现方向相反，改这里即可。
+    /// 建议偏移 = −原始偏差中位数 → 5ms 步进四舍五入（半档远离零）→ ±300 钳制。
+    /// 游玩时钟加上 UserOffsetMs，校准采样时钟不加；所以中位数为正（晚按）时，
+    /// 应用负偏移补偿。同一组原始样本应给出同一个绝对偏移，不能再叠加当前值。
     /// </summary>
     public static int SuggestedOffsetMs(double currentOffsetMs, double medianMs)
     {
-        // 非有限中位数（理论上不会出现，TryAdd 已拒绝）退化为「不修正」，但保留 5ms 取整与钳制。
-        var offset = double.IsFinite(currentOffsetMs) ? currentOffsetMs : 0.0;
-        var median = double.IsFinite(medianMs) ? medianMs : 0.0;
-        return ClampOffset(QuantizeOffset(offset - median));
+        // TryAdd 已拒绝非有限样本；保留直接调用时以当前偏移为后备的行为。
+        var target = double.IsFinite(medianMs) ? -medianMs
+            : double.IsFinite(currentOffsetMs) ? currentOffsetMs : 0.0;
+        return ClampOffset(QuantizeOffset(target));
     }
 
     /// <summary>把毫秒值取到 5ms 步进（恰好半档时远离零，例如 +2.5 → +5、−2.5 → −5）。</summary>

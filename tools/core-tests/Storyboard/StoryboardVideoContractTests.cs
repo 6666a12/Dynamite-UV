@@ -208,18 +208,16 @@ internal static class StoryboardVideoContractTests
         check(trim.StartSeconds == 1 && trim.EndSeconds == 1.5 && metadata.FrameIndexAt(trim.SourceSecondsAt(1.25)) == 2,
             "UVSB time mapping includes an authored source-in independently from the chart beat clock");
         File.WriteAllText(uvsb, $"storyboard 0\n{Asset}\nvideo \"cut\" use=\"reel\" at=1001 until=2001\n");
-        check(StoryboardValidation.CheckSource(uvsb).Value is not null &&
-              StoryboardValidation.CheckPack(root, "pulse").Diagnostics.Any(error => error is
-                  { Code: "UVSB106", ChartId: "pulse", ObjectId: "cut", SourceName: "storyboard/acts/scene.uvsb" }),
-            "UVSB CheckPack rejects an otherwise valid one-millisecond overrun of actual chart audio");
+        check(StoryboardValidation.CheckSource(uvsb).Value is not null && StoryboardValidation.CheckPack(root, "pulse").IsValid,
+            "UVSB CheckPack accepts a silent video extending past recording EOF");
         var warnings = new List<StoryboardDiagnostic>();
-        var audioFallback = StoryboardAttachment.Prepare(root, "acts/scene.uvsb", warnings.Add).Compile(null, 2, warnings.Add);
-        check(audioFallback.VideoClips.Count == 0 && warnings is [{ Code: "UVSB106", ObjectId: "cut" }],
-            "UVSB runtime filters a video clip past audio without dropping the base performance");
+        var videoTail = StoryboardAttachment.Prepare(root, "acts/scene.uvsb", warnings.Add).Compile(null, 2);
+        check(videoTail.VideoClips is [{ Clip.Id: "cut" }] && warnings.Count == 0 && videoTail.PlaybackEndSeconds == 2.001,
+            "valid video extends the authored playback endpoint beyond audio");
         File.WriteAllText(uvsb, source);
         File.WriteAllBytes(mp4, Fixture(addAudio: true));
         warnings.Clear();
-        var mediaFallback = StoryboardAttachment.Prepare(root, "acts/scene.uvsb", warnings.Add).Compile(null, 2, warnings.Add);
+        var mediaFallback = StoryboardAttachment.Prepare(root, "acts/scene.uvsb", warnings.Add).Compile(null, 2);
         check(mediaFallback.VideoClips.Count == 0 && warnings is [{ Code: "UVSB105", ObjectId: "reel" }],
             "UVSB runtime can retain everything except a failed video asset");
         check(StoryboardValidation.CheckPack(root, "pulse").Diagnostics.Any(error => error is
@@ -236,17 +234,15 @@ internal static class StoryboardVideoContractTests
         var items = new List<StoryboardDrawItem>();
         compiled.Sampler.Sample(1, items);
         check(deferred.VideoClips.Count == 0 && compiled.VideoClips.Count == 0 && compiled.Document.VideoClips.Count == 1 &&
-              items is [{ Id: "base" }],
-            "UVSB deferred gameplay attachment compiles the base without opening MP4s or validating video/audio bounds");
-        var failed = deferred.PreparePlaybackVideos(2, default);
+              compiled.PlaybackEndSeconds == 2 && items is [{ Id: "base" }],
+            "UVSB deferred gameplay can determine the outro without opening MP4s");
+        var failed = compiled.PreparePlaybackVideos(default);
         check(failed.Clips.Count == 0 && failed.Diagnostics is [{ Code: "UVSB105", SourceName: "storyboard/acts/scene.uvsb", ObjectId: "reel" }],
             "UVSB isolated playback preflight reports missing used media but ignores unused declarations");
         File.WriteAllBytes(mp4, Fixture());
-        var tooLong = compiled.PreparePlaybackVideos(1.5, default);
-        var ready = compiled.PreparePlaybackVideos(2, default);
-        check(tooLong.Clips.Count == 0 && tooLong.Diagnostics is [{ Code: "UVSB106", ObjectId: "cut" }] &&
-              ready.Diagnostics.Count == 0 && ready.Clips is [{ Clip.Id: "cut" }],
-            "UVSB deferred playback preflight independently checks chart bounds and returns prepared clips");
+        var ready = compiled.PreparePlaybackVideos(default);
+        check(ready.Diagnostics.Count == 0 && ready.Clips is [{ Clip.Id: "cut", Clip.EndSeconds: 2 }],
+            "UVSB deferred preflight prepares source-bounded clips beyond the recording end");
         check(StoryboardValidation.CheckPack(root, "pulse").Diagnostics.Any(error => error is
                   { Code: "UVSB105", ChartId: "pulse", ObjectId: "unused" }),
             "UVSB strict CheckPack still probes all declared videos, including unused assets");
@@ -254,7 +250,7 @@ internal static class StoryboardVideoContractTests
         canceled.Cancel();
         try
         {
-            compiled.PreparePlaybackVideos(2, canceled.Token);
+            compiled.PreparePlaybackVideos(canceled.Token);
             check(false, "UVSB canceled playback preflight does not return media failures");
         }
         catch (OperationCanceledException error)

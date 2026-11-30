@@ -141,6 +141,6 @@ internal static class StoryboardSequenceTiming
 
     internal readonly record struct FramePosition(int Index, BigInteger Cycle)
     {
-        internal BigInteger Ordinal(SamplerFrame[] frames) => Cycle * frames.Length + Index;
+        internal BigInteger Ordinal(int frameCount) => Cycle * frameCount + Index;
     }
 }

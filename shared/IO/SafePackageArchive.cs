@@ -6,16 +6,23 @@ namespace DynamiteUniverse.Shared.IO;
 public static class SafePackageArchive
 {
     public const long MaxArchive = 128L * 1024 * 1024;
+    private const int MaxEntries = 1024;
+
     public static void Extract(string archive, string destination, CancellationToken cancellation = default)
     {
-        if (new FileInfo(archive).Length > MaxArchive || Directory.Exists(destination))
+        using var inputArchive = File.OpenRead(archive);
+        if (inputArchive.Length > MaxArchive || Directory.Exists(destination))
             throw new InvalidDataException("Fresh staging directory required");
+        // Keep the same open read handle across preflight and extraction; never reopen the path.
+        var expectedCount = ZipDirectoryPreflight.Validate(inputArchive, MaxEntries, cancellation);
+        using var zip = new ZipArchive(inputArchive, ZipArchiveMode.Read, leaveOpen: true);
+        var entries = zip.Entries;
+        if (entries.Count != expectedCount) throw new InvalidDataException("Invalid entry count");
+        cancellation.ThrowIfCancellationRequested();
         Directory.CreateDirectory(destination);
-        using var zip = ZipFile.OpenRead(archive);
-        if (zip.Entries.Count is 0 or > 1024) throw new InvalidDataException("Invalid entry count");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long expanded = 0;
-        foreach (var entry in zip.Entries)
+        foreach (var entry in entries)
         {
             cancellation.ThrowIfCancellationRequested();
             var name = entry.FullName; var parts = name.Split('/');

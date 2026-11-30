@@ -15,6 +15,7 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
     private readonly double _firstBirth = continuousCount != 0 ? from : bursts[0].At;
     private readonly double _lastDeath = Math.Max(continuousCount != 0 ? from + (continuousCount - 1) / root.Spec.Rate : double.NegativeInfinity,
         bursts.Length != 0 ? bursts[^1].At : double.NegativeInfinity) + root.Horizon;
+    internal double PlaybackEndSeconds => _lastDeath;
     private readonly List<Pending>? _stack = root.Branches.Length != 0 ? [] : null;
     internal double BirthAt(long ordinal) => From + ordinal / root.Spec.Rate;
 

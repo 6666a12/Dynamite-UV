@@ -42,7 +42,7 @@ Dynamix 风格的 **clean-room 社区音游重实现**。游戏可离线游玩�
 | [server](server/) | 独立账号、曲库和成绩 API；[接口合同](server/API.md) |
 | [site](site/) | 可独立部署的静态首页和制谱教程，无游戏运行时依赖 |
 | [core-tests](tools/core-tests/) / [chart-editor-tests](tools/chart-editor-tests/) / [server-tests](tools/server-tests/) | 规则、编辑器和网络回归；真实数据库另跑专项 |
-| [tools](<tools/>) | 验证、结构门禁、发布、美术及研究工具，不进入 APK |
+| [工具索引](<tools/README.md>) | 测试、构建、发布和资产工具的命令、依赖与输出；工具不进入 APK |
 | [release](<release/>) / [schemas](<schemas/chart-format-v2/>) | 内容/签名/身份策略、资产来源和 v2 机器合同 |
 | [design](<design/>) | 忽略的本地美术源与预览，不随克隆取得，需单独备份 |
 | [docs](<docs/README.md>) | 当前说明、有效规格与历史归档 |

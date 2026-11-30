@@ -70,6 +70,8 @@ public sealed partial class GameplayNoteRenderer
     public IReadOnlyList<NoteView> ActiveViews => _active;
     public void SetFallSpeed(double multiplier) => _fallSpeedMultiplier = (float)multiplier;
     private int _nextSpawn;
+    private double _latestSpawnSeconds = double.NegativeInfinity;
+    private readonly HashSet<int> _resolvedBeforeVisualSpawn = new();
     private readonly bool _usesDifferentialScroll;
     private readonly List<Note> _differentialSpawnNotes = new();
     private readonly List<NoteView> _active = new();
@@ -169,6 +171,7 @@ public sealed partial class GameplayNoteRenderer
 
     public void SpawnNotes(double t, double currentBar)
     {
+        _latestSpawnSeconds = Math.Max(_latestSpawnSeconds, t);
         if (_usesDifferentialScroll)
         {
             for (var index = 0; index < _differentialSpawnNotes.Count;)
@@ -199,9 +202,12 @@ public sealed partial class GameplayNoteRenderer
 
     private void SpawnNote(Note n, double t, double currentBar)
     {
+        var resolved = _resolvedBeforeVisualSpawn.Remove(n.Id);
         if (_failedHoldNoteIds.Contains(n.Id))
             return;
-        if (ShouldRenderStaticNote(n))
+        // Early judgement can consume a body before the scroll distance permits its normal spawn.
+        // The link has its own lifetime: still instantiate it for an early anchored Hold.
+        if (!resolved && ShouldRenderStaticNote(n) && !_viewByNoteId.ContainsKey(n.Id))
         {
             // TakeNoteView 已负责把视图挂到 _noteRoot（新建/归位），这里不再 AddChild。
             var view = TakeNoteView(n);
@@ -551,6 +557,7 @@ public sealed partial class GameplayNoteRenderer
             !_noteById.TryGetValue(noteId, out var note))
             return;
 
+        SuppressFutureBodyIfUnseen(note);
         var isMine = note.Type == NoteType.Mine;
         var isMixer = note.Type is NoteType.MixerHead or NoteType.MixerNode;
         var isMiss = grade == JudgeGrade.Miss;
@@ -571,13 +578,10 @@ public sealed partial class GameplayNoteRenderer
         if (!_viewByNoteId.TryGetValue(noteId, out var view) &&
             !isMiss && category == ScoreCategory.HoldStart)
         {
-            // 极晚接头时本体可能已经完成普通下穿；重新建立在线 Hold 头。
-                view = NoteView.Create(note, SizeFor(note), ColorFor(note),
-                    _syncAccentIds.Contains(note.Id), brightness: ViewBrightness, retainVisualInputs: _retainVisualInputs);
-
+            // 极早时本体未入场；极晚时本体可能已回收。两者都复用同一在线头部。
+            view = TakeNoteView(note);
             view.Position = _geometry.PositionAt(note, 0f);
             view.SetDepthAlpha(1f);
-            _noteRoot.AddChild(view);
             _viewByNoteId[note.Id] = view;
             _active.Add(view);
         }
@@ -633,6 +637,14 @@ public sealed partial class GameplayNoteRenderer
         {
             _effects.EmitParticles(effectPosition, effectRotation, effectAccent, effectKind, effectStrength, mode);
         }
+    }
+
+    private void SuppressFutureBodyIfUnseen(Note note)
+    {
+        // Once its judge line has been reached, the spawn pass has already consumed the note.
+        // A later resolution after regular view recycling should not grow this set for the song.
+        if (note.Second > _latestSpawnSeconds && ShouldRenderStaticNote(note) && !_viewByNoteId.ContainsKey(note.Id))
+            _resolvedBeforeVisualSpawn.Add(note.Id);
     }
 
     private NoteView TakeNoteView(Note note, bool accent = true)

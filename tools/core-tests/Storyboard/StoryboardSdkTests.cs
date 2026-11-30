@@ -334,8 +334,9 @@ internal static class StoryboardSdkTests
             scene.Video("late", clip, M(99), M(200));
             scene.Video("early", clip, M(0), M(100));
         }, "late", BuildPhase.SourceCheck, "UVSB070");
-        Reject("chart-audio-overrun", (ctx, scene) => scene.Video("past-audio", Register(ctx), M(13_001), M(14_001)),
-            "past-audio", BuildPhase.PackCheck, "UVSB106", new(pack, ChartId));
+        var silentOutro = StoryboardBuild.Run(new(project, Path.Combine(root, "video-silent-outro"), Binding: new(pack, ChartId)),
+            (ctx, scene) => scene.Video("past-audio", Register(ctx), M(13_001), M(14_001)));
+        check(silentOutro.Status == BuildStatus.Succeeded, "UV SDK video: pack-bound video can outlast silent audio");
 
         StoryboardGenerator Limits(int assetCount, int clipCount) => (ctx, scene) =>
         {

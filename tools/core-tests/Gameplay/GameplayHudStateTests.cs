@@ -26,9 +26,11 @@ public static class GameplayHudStateTests
         check(GameplayProgressState.EndSeconds(80, 100, 0.2, true) == 100.2, "audio tail and timing offset contribute to endpoint");
         check(GameplayProgressState.EndSeconds(100, 80, -0.2, true) == 102, "chart plus two can outlast audio");
         check(GameplayProgressState.EndSeconds(80, 100, 0, false) == 82, "fallback follows actual chart-only completion");
+        check(GameplayProgressState.EndSeconds(80, 90, 0.2, true, 104) == 104.2,
+            "a silent storyboard outro and timing offset contribute to the progress endpoint");
         var end = new GameplayEndCondition(12, true);
-        end.Observe(10, true, 0.5);
-        end.Observe(10, true, 0.5);
+        end.Observe(10, 10, true, 0.5);
+        end.Observe(10, 10, true, 0.5);
         progress.Observe(end.EffectiveSeconds, 12, 0, 0, 0);
         check(progress.Fraction > 10.0 / 12, "progress advances after audio clock freezes");
         progress.Complete();

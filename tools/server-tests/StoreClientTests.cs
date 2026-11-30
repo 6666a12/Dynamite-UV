@@ -11,6 +11,7 @@ internal static class StoreClientTests
         var root = Path.Combine(Path.GetTempPath(), "du-store-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         try
         {
+            ZipDirectoryPreflightTests.Run(root, check);
             foreach (var bad in new[] { "../escape.json", "/absolute.json", "a\\b.json", "CON.json", "a/../b.json", "a:", "a/", "script.cs", "chart?.json", "chart*.json", "chart|.json", "chart<.json", "chart>.json", "chart\".json" })
             {
                 var archive = Path.Combine(root, Guid.NewGuid() + ".zip");

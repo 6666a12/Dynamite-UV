@@ -1,14 +1,16 @@
 """Synthetic benchmark logs; no Godot, graphics adapter, or real pack needed."""
+from contextlib import redirect_stderr
 from decimal import Decimal
+from io import StringIO
 import unittest
 
-from profile_windows import NVIDIA_QUERY, validate
+from profile_windows import NVIDIA_QUERY, argument_parser, validate
 
 
 def log(*, mode='flat', backdrop='Replace', window_mode='Fullscreen', video_start='0.000',
         duration='12.000000', updates=15, active='True'):
     off = mode == 'off' or mode == 'cached-stage'
-    visible = mode in ('on', 'atlas', 'redraw-hits')
+    visible = mode in ('on', 'redraw-hits')
     text = f"""chart 'example' notes=311 speed=14
 STORYBOARD_BENCH chart=fixture loaded={not off} forced_off={off} max_items={int(visible)} frames=120 fps=120 frame_p95_ms=10
 STORYBOARD_GPU chart=fixture target=1920x1080 window=1920x1080 vsync=Disabled renderer=mobile max_fps=0 from_s=4.000 until_s=10.000 gpu_valid=18 viewport_gpu_p50_ms=4 viewport_gpu_p95_ms=6
@@ -60,11 +62,20 @@ class ProfileWindowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exactly one STORYBOARD_VIDEO_STATS'):
             check('video', valid + valid.splitlines()[-1] + '\n')
 
-    def test_atlas_requires_the_historical_backend_to_report_packed_textures(self):
-        text = log(mode='atlas')
-        with self.assertRaisesRegex(ValueError, 'pre-streaming build'):
-            check('atlas', text)
-        check('atlas', text + 'STORYBOARD_ATLAS textures=3\n')
+    def test_parser_lists_and_accepts_only_current_benchmark_cases(self):
+        parser = argument_parser()
+        self.assertNotIn('atlas', parser.format_help())
+        common = ['--pack', 'fixture', '--chart', 'fixture', '--seek', '0',
+                  '--from', '4', '--until', '10', '--output', 'logs']
+        modes = ['off', 'flat', 'on', 'redraw-hits', 'video', 'video-low', 'cached-stage',
+                 'flat-stage', 'legacy-inputs', 'retained-links']
+        cases = [arg for mode in modes for arg in ('--case', mode)]
+        self.assertEqual(parser.parse_args([*common, *cases]).case, modes)
+        error = StringIO()
+        with redirect_stderr(error), self.assertRaises(SystemExit) as rejected:
+            parser.parse_args([*common, '--case', 'atlas'])
+        self.assertEqual(rejected.exception.code, 2)
+        self.assertIn("invalid choice: 'atlas'", error.getvalue())
 
     def test_nvidia_csv_rows_have_a_stable_adapter_identifier(self):
         self.assertEqual(NVIDIA_QUERY.partition('=')[2].split(',')[:2], ['timestamp', 'uuid'])

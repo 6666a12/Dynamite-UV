@@ -22,6 +22,20 @@ public static class GodotRawAudioLoader
         return stream ?? throw new InvalidDataException($"Audio could not be decoded: {path}");
     }
 
+    /// <summary>Decodes bytes already captured by a caller; path is used only for format and diagnostics.</summary>
+    public static AudioStream LoadBytes(string path, byte[] bytes)
+    {
+        AudioStream? stream = path.GetExtension().ToLowerInvariant() switch
+        {
+            "wav" => AudioStreamWav.LoadFromBuffer(bytes),
+            "mp3" => AudioStreamMP3.LoadFromBuffer(bytes),
+            "ogg" => AudioStreamOggVorbis.LoadFromBuffer(bytes),
+            "flac" => DecodeFlac(bytes),
+            _ => throw new InvalidDataException($"Unsupported audio format: {path}"),
+        };
+        return stream ?? throw new InvalidDataException($"Audio could not be decoded: {path}");
+    }
+
     private static AudioStreamWav LoadFlac(string path)
     {
         var options = FlacDecoderOptions.GamePlayback;
@@ -40,8 +54,13 @@ public static class GodotRawAudioLoader
                 throw new InvalidDataException($"FLAC could not be read in full: {path}");
         }
 
+        return DecodeFlac(bytes);
+    }
+
+    private static AudioStreamWav DecodeFlac(byte[] bytes)
+    {
         // Godot has no FLAC stream type: hand the decoder's interleaved 16-bit PCM to a WAV stream.
-        var decoded = FlacDecoder.Decode(bytes, options);
+        var decoded = FlacDecoder.Decode(bytes, FlacDecoderOptions.GamePlayback);
         return new AudioStreamWav
         {
             Format = AudioStreamWav.FormatEnum.Format16Bits,

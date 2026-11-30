@@ -217,6 +217,89 @@ func library():
  if not await revealed_row_is_highlighted(scroll,revealed):return
  await shot('03-collapsed');if not await click_id('SongBack'):return
  if not await active_page('main'):return
+func wait_folded_chart_ready(start:Control,card:Control)->bool:
+ for i in 120:
+  if playing():return false
+  if not card.is_visible_in_tree() and start.get('Disabled') == false:return true
+  await get_tree().process_frame
+ return false
+
+func wait_song_preview()->bool:
+ for i in 120:
+  if playing():return true
+  await get_tree().process_frame
+ return false
+
+func song_load():
+ if not await click_id('HomePlay'):return
+ if not await active_page('song_select'):return
+ var start:=named('SongStart') as Control
+ var card:=named('ExpandedCard') as Control
+ var diff:=named('SongDifficulty') as Control
+ if not require(start!=null and start.get('Disabled') is bool and card!=null and diff!=null,'live chart-load controls'):return
+ if not require(await wait_folded_chart_ready(start,card),'cold chart load enables START while still folded and silent'):return
+ var row:=selected_song_row()
+ if not require(row!=null and row.accessibility_name=='Arc Current','initial selection is the synthetic two-difficulty song'):return
+ await click(row.get_global_rect().get_center())
+ if not require(await wait_song_preview() and card.is_visible_in_tree(),'expanding the loaded chart starts real preview'):return
+ var p:=diff.get_global_rect().get_center()
+ mb(p,true);mb(p,false)
+ if not require(start.get('Disabled') and diff.get('Text').begins_with('HARD'),'uncached difficulty disables START before deferred loading'):return
+ # Fold without yielding a frame so neither the deferred start nor the worker can win the race.
+ p=card.get_global_rect().position+Vector2(128,45)
+ mb(p,true);mb(p,false)
+ if not require(card.get('CanPreview') == false and not playing() and start.get('Disabled'),'card begins folding while its new chart is still pending'):return
+ var settings=JSON.parse_string(FileAccess.get_file_as_string('user://settings.json'))
+ if not require(card.is_visible_in_tree() == (settings.motionMode=='full'),'Full animates the fold; Reduced hides the card immediately'):return
+ if not require(await wait_folded_chart_ready(start,card),'new difficulty enables START without reopening the card or resuming preview'):return
+ if not require(row.is_visible_in_tree(),'collapse landing returns the row to the list'):return
+ await click(row.get_global_rect().get_center())
+ if not require(await wait_song_preview() and card.is_visible_in_tree(),'explicitly reopening the folded chart restarts preview'):return
+ p=card.get_global_rect().position+Vector2(128,45)
+ mb(p,true);mb(p,false)
+ if not require(card.get('CanPreview') == false and not playing(),'folding a playing chart stops preview immediately'):return
+ if not require(await wait_folded_chart_ready(start,card),'folding restores the row while preserving ready START and silence'):return
+ await wait_s(.35)
+ if not require(row.is_visible_in_tree() and not card.is_visible_in_tree() and not playing() and not start.get('Disabled'),'the folded chart stays ready and silent'):return
+ await song_load_replace_recording(start,card,row)
+
+func write_fixture_wav(path:String,bytes:PackedByteArray)->bool:
+ var f:=FileAccess.open(path,FileAccess.WRITE)
+ if f==null:return false
+ f.store_buffer(bytes);f.close()
+ return FileAccess.get_file_as_bytes(path)==bytes
+
+func song_load_replace_recording(start:Control,card:Control,row:Control):
+ # This WAV exists only in the isolated suite. Change PCM, not filename, size, or duration.
+ var path:='user://charts/migration-5/audio.wav'
+ var original:=FileAccess.get_file_as_bytes(path)
+ if not require(original.size()>4096 and original.slice(0,4).get_string_from_ascii()=='RIFF','isolated synthetic source WAV exists'):return
+ var replaced:=original.duplicate()
+ for i in range(44,4096):replaced[i]=0
+ var replacement:=AudioStreamWAV.load_from_buffer(replaced)
+ await click(row.get_global_rect().get_center())
+ if not require(await wait_song_preview(),'first recording is prepared and auditioned'):return
+ var player:=named('PreviewPlayer') as AudioStreamPlayer
+ if not require(player!=null and player.stream is AudioStreamWAV and replacement!=null,'live preview decoded both WAV versions for comparison'):return
+ var first:AudioStreamWAV=player.stream
+ if not require(first.data!=replacement.data and write_fixture_wav(path,replaced),'same-path PCM replacement is distinct'):return
+ if not require(player.stream==first,'external replacement does not alter the prepared preview'):return
+ await click(card.get_global_rect().position+Vector2(128,45))
+ if not require(await wait_folded_chart_ready(start,card),'prepared difficulty folds without playing'):return
+ await click(row.get_global_rect().get_center())
+ if not require(await wait_song_preview(),'reselected chart starts audition'):return
+ var refreshed:=player.stream as AudioStreamWAV
+ if not require(refreshed!=null and refreshed.data==replacement.data,'reselecting the same difficulty auditions the replacement'):return
+ if not require(write_fixture_wav(path,original),'external write occurs again after READY and before START'):return
+ if not await click_id('SongStart'):return
+ if not await active_page('gameplay'):return
+ var matched:=false
+ # Gameplay uses a manual clock and does not start the audio device in headless mode.
+ for music in get_tree().current_scene.find_children('*','AudioStreamPlayer',true,false):
+  if music.bus=='Music' and music.stream is AudioStreamWAV:
+   matched=matched or (music.stream as AudioStreamWAV).data==replacement.data
+ require(matched,'START assigns the prepared recording to gameplay even after the path has changed again')
+
 func picker_edit()->LineEdit:
  for e in edits():
   if e.placeholder_text.begins_with('https'):return e
@@ -387,6 +470,7 @@ func run_tour():
   'home':await home()
   'palette':await palette()
   'library':await library()
+  'song-load':await song_load()
   'store':await store()
   'calibration':await calibration()
   _:require(false,'unknown suite');return

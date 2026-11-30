@@ -62,6 +62,7 @@ internal static class Verification
             await WorkbenchTimingKeysVerification.Run(Path.Combine(root, "timing-keys"), Check);
             await TimelineRhythmVerification.Run(Path.Combine(root, "rhythm-timeline"), Check);
             StageLaunchVerification.Run(Path.Combine(root, "launch"), Check);
+            VerifyDesktopFixtureIsolation(Path.Combine(root, "desktop-fixtures"), Check);
             await ReplacementGuardVerification.Run(Path.Combine(root, "replacement"), Check);
             var coverRoot = Path.Combine(root, "cover-studio");
             CreatePackage(source, CoverStudioVerification.CreateSource(coverRoot));
@@ -701,6 +702,35 @@ internal static class Verification
             if (!payload.ContainsKey("baseRevision")) payload["baseRevision"] = baseRevision;
         }
         return new StageMessage(name, System.Text.Json.JsonSerializer.SerializeToElement(payload));
+    }
+
+    private static void VerifyDesktopFixtureIsolation(string root, Action<string, bool> check)
+    {
+        var source = Path.Combine(root, "fixture-source");
+        var draft = Path.Combine(root, "empty-draft");
+        var audio = Path.Combine(root, "fixture.wav");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(draft);
+        var sourceMarker = Path.Combine(source, "keep.txt");
+        var draftMarker = Path.Combine(draft, "keep.txt");
+        File.WriteAllText(sourceMarker, "existing source");
+        File.WriteAllText(draftMarker, "existing draft");
+        File.WriteAllText(audio, "existing audio");
+
+        var first = DesktopVerification.CreateFixture(root);
+        Directory.CreateDirectory(first.Draft);
+        var previousDraftMarker = Path.Combine(first.Draft, "previous-run.txt");
+        File.WriteAllText(previousDraftMarker, "prior run");
+        var second = DesktopVerification.CreateFixture(root);
+        check("Desktop smoke leaves caller-owned fixture names intact",
+            File.Exists(sourceMarker) && File.ReadAllText(sourceMarker) == "existing source" &&
+            File.Exists(draftMarker) && File.ReadAllText(draftMarker) == "existing draft" &&
+            File.Exists(audio) && File.ReadAllText(audio) == "existing audio");
+        check("Repeated desktop smoke allocates a fresh writable fixture and first-save location",
+            first.Source != second.Source && first.Audio != second.Audio && first.Draft != second.Draft &&
+            File.Exists(Path.Combine(first.Source, "meta.json")) && File.Exists(Path.Combine(second.Source, "meta.json")) &&
+            File.Exists(first.Audio) && File.Exists(second.Audio) && File.Exists(previousDraftMarker) &&
+            !Directory.Exists(second.Draft) && !File.Exists(second.Draft));
     }
 
     internal static void CreatePackage(string destination, string? cover = null)

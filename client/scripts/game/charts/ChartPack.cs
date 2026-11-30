@@ -63,6 +63,12 @@ public sealed class LoadedChart
     public string? RulesetId { get; init; }
     public string? GameplayDigest { get; init; }
     public required string ResolvedAudioPath { get; init; }
+    /// <summary>
+    /// The decoded stream captured while this chart was validated. For local v2 packages this is the
+    /// same byte snapshot that fed the Gameplay Digest; callers must prefer it over resolving the
+    /// path again, otherwise a same-name recording replacement can pair a new identity with old bytes.
+    /// </summary>
+    internal AudioStream? DecodedAudio { get; init; }
     public required int NoteCount { get; init; }
     public required double DurationSec { get; init; }
     public required JudgePreset Preset { get; init; }

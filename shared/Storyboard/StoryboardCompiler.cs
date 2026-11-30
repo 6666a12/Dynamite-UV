@@ -7,6 +7,9 @@ namespace DynamiteUniverse.Shared.Storyboard;
 internal sealed class StoryboardCompiler
 {
     private readonly Dictionary<string, BoundImage> _images;
+    // All placements in this compiler use the same resolved image bindings. Never reuse
+    // tables between compilers, even when they compile the same authored document.
+    private Dictionary<Sequence, SamplerFrames>? _sequenceTables;
     private readonly List<StoryboardGradient> _gradients = [];
     private readonly HashSet<StoryboardGradient> _seenGradients = [];
     private readonly V2BpmTimeline? _timeline;
@@ -51,7 +54,12 @@ internal sealed class StoryboardCompiler
             _images.Add(region.Id, new(new(region.AssetId, crop), new(crop.Width, crop.Height)));
         }
 
-        if (document.Fragments.Length > 0) ValidateUnplacedFragments(document, StoryboardScenePreflight.CheckExpansion(document));
+        if (document.Fragments.Length > 0)
+        {
+            var placed = StoryboardScenePreflight.CheckExpansion(document);
+            ValidateUnplacedFragments(document, placed);
+            if (placed.Count > 0) _sequenceTables = new(ReferenceEqualityComparer.Instance);
+        }
 
         var roots = new SamplerRoot[document.Roots.Length];
         for (var i = 0; i < roots.Length; i++)
@@ -295,21 +303,10 @@ internal sealed class StoryboardCompiler
         {
             moments.MarkSequence(node.First, anchor: true);
             moments.MarkSequence(node.Last, anchor: false);
-            var frames = new SamplerFrame[sequence.Frames.Length];
-            var size = _images[sequence.Frames[0].ImageId].Size;
-            var legacy = sequence.PhaseMilliseconds.IsZero;
-            for (var i = 0; i < frames.Length; i++)
-            {
-                var frame = sequence.Frames[i];
-                var img = _images[frame.ImageId];
-                StoryboardScenePreflight.CheckSequenceSize(img.Size == size, frame.Point, source.Id);
-                legacy &= frame.EndMilliseconds.Numerator.IsZero;
-                frames[i] = new(img.Image, frame.EndMilliseconds / 1000, (int)frame.EndMilliseconds.Bar);
-            }
-            node.Size = size;
-            var distinct = frames.Select(frame => frame.Image).Distinct().ToArray();
-            node.Frames = new(sequence.Loop, frames, distinct, sequence.PhaseMilliseconds / 1000, legacy);
-            node.TextureUseCost = distinct.Length;
+            var table = BindSequence(sequence, source.Id);
+            node.Size = table.Size;
+            node.Frames = table;
+            node.TextureUseCost = table.DistinctImages.Length;
         }
         world.Check(source, node.Size.X, node.Size.Y);
         // Images (including atlas/sequence frames) bind the final local size above.
@@ -318,6 +315,27 @@ internal sealed class StoryboardCompiler
         node.BasePivotTransform = StoryboardSampler.CreatePivotTransform(node.Origin,
             source.Base[(int)Property.FlipX].X, source.Base[(int)Property.FlipY].X);
         return node;
+    }
+
+    private SamplerFrames BindSequence(Sequence sequence, string id)
+    {
+        if (_sequenceTables is { } tables && tables.TryGetValue(sequence, out var cached)) return cached;
+
+        var frames = new SamplerFrame[sequence.Frames.Length];
+        var size = _images[sequence.Frames[0].ImageId].Size;
+        var legacy = sequence.PhaseMilliseconds.IsZero;
+        for (var i = 0; i < frames.Length; i++)
+        {
+            var frame = sequence.Frames[i];
+            var img = _images[frame.ImageId];
+            StoryboardScenePreflight.CheckSequenceSize(img.Size == size, frame.Point, id);
+            legacy &= frame.EndMilliseconds.Numerator.IsZero;
+            frames[i] = new(img.Image, frame.EndMilliseconds / 1000, (int)frame.EndMilliseconds.Bar);
+        }
+        var distinct = frames.Select(frame => frame.Image).Distinct().ToArray();
+        var table = new SamplerFrames(sequence.Loop, frames, distinct, size, sequence.PhaseMilliseconds / 1000, legacy);
+        _sequenceTables?.Add(sequence, table);
+        return table;
     }
 
     private static void BuildTracks(SceneNode source, Key[]?[] authored, SamplerKey[]?[] compiled, MomentBuilder moments)
@@ -514,10 +532,17 @@ internal readonly record struct SamplerKey(int Index, Vector3 Value, StoryboardE
 internal readonly record struct SamplerPathKey(int Index, Vector2 Position, Vector2? C1, Vector2 C2, StoryboardEasing Easing);
 internal readonly record struct SamplerClipRect(LocalRect Base, SamplerKey[]?[]? Tracks);
 internal readonly record struct SamplerFrame(StoryboardImage Image, ExactBarTime EndSeconds, int LegacyEndMilliseconds);
-internal sealed record SamplerFrames(bool Loop, SamplerFrame[] Frames, StoryboardImage[] DistinctImages,
-    ExactBarTime PhaseSeconds, bool LegacyIntegerTiming)
+// Takes ownership of both arrays; readers only see read-only spans over the shared tables.
+internal sealed class SamplerFrames(bool loop, SamplerFrame[] frames, StoryboardImage[] distinctImages,
+    Vector2 size, ExactBarTime phaseSeconds, bool legacyIntegerTiming)
 {
-    internal ExactBarTime DurationSeconds => Frames[^1].EndSeconds;
+    internal bool Loop { get; } = loop;
+    internal ReadOnlySpan<SamplerFrame> Frames => frames;
+    internal ReadOnlySpan<StoryboardImage> DistinctImages => distinctImages;
+    internal Vector2 Size { get; } = size;
+    internal ExactBarTime PhaseSeconds { get; } = phaseSeconds;
+    internal bool LegacyIntegerTiming { get; } = legacyIntegerTiming;
+    internal ExactBarTime DurationSeconds => frames[^1].EndSeconds;
 }
 
 internal sealed class SamplerNode(SceneNode authored)

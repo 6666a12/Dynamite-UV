@@ -336,10 +336,10 @@ public sealed class V2PathEvaluator
     private readonly CustomCurveInterval?[] _custom;
     private HashSet<double>? _roundedCustomEndpoints;
     private readonly double[] _runtimeTimes;
-    private readonly double[][] _centerSlopes;
-    private readonly double[][] _widthSlopes;
+    private readonly SmoothRun?[] _smoothRuns;
 
     private readonly record struct Point(ExactBarTime Time, double Center, double Width);
+    private sealed record SmoothRun(int Start, double[] CenterSlopes, double[] WidthSlopes);
 
     public V2PathEvaluator(V2PathNote note) : this(note, CustomCurve.Compile) { }
 
@@ -370,19 +370,24 @@ public sealed class V2PathEvaluator
                 CustomCurveInterval.MarkRounded(_points[i + 1].Time, ref _roundedCustomEndpoints);
             }
 
-        _centerSlopes = new double[_curves.Length][];
-        _widthSlopes = new double[_curves.Length][];
-        for (var interval = 0; interval < _curves.Length; interval++)
+        _smoothRuns = new SmoothRun?[_curves.Length];
+        // Find each maximal run once. All its intervals refer to the same two slope arrays.
+        for (var start = 0; start < _curves.Length;)
         {
-            if (_curves[interval] != V2PathCurve.Smooth)
+            if (_curves[start] != V2PathCurve.Smooth)
+            {
+                start++;
                 continue;
-            var (runStart, runEnd) = SmoothRun(interval);
-            if (_centerSlopes[runStart] is not null)
-                continue;
-            _centerSlopes[runStart] = PchipSlopes(runStart, runEnd,
-                static point => point.Center);
-            _widthSlopes[runStart] = PchipSlopes(runStart, runEnd,
-                static point => point.Width);
+            }
+
+            var next = start + 1;
+            while (next < _curves.Length && _curves[next] == V2PathCurve.Smooth)
+                next++;
+            var run = new SmoothRun(start,
+                PchipSlopes(start, next - 1, static point => point.Center),
+                PchipSlopes(start, next - 1, static point => point.Width));
+            Array.Fill(_smoothRuns, run, start, next - start);
+            start = next;
         }
     }
 
@@ -409,7 +414,7 @@ public sealed class V2PathEvaluator
         var u = ((time - _points[interval].Time) /
                  (_points[interval + 1].Time - _points[interval].Time)).ToDouble();
         if (_custom[interval] is { } custom) return CustomSample(interval, custom.Curve.Evaluate(u));
-        if (_curves[interval] != V2PathCurve.Smooth)
+        if (_smoothRuns[interval] is not { } run)
         {
             var p = V2Curves.Progress(_curves[interval], u);
             return new V2PathSample(
@@ -417,16 +422,13 @@ public sealed class V2PathEvaluator
                 Lerp(_points[interval].Width, _points[interval + 1].Width, p));
         }
 
-        var (runStart, _) = SmoothRun(interval);
-        var centerSlopes = _centerSlopes[runStart];
-        var widthSlopes = _widthSlopes[runStart];
-        var local = interval - runStart;
+        var local = interval - run.Start;
         var h = (_points[interval + 1].Time - _points[interval].Time).ToDouble();
         return new V2PathSample(
             Hermite(_points[interval].Center, _points[interval + 1].Center,
-                centerSlopes[local], centerSlopes[local + 1], h, u),
+                run.CenterSlopes[local], run.CenterSlopes[local + 1], h, u),
             Hermite(_points[interval].Width, _points[interval + 1].Width,
-                widthSlopes[local], widthSlopes[local + 1], h, u));
+                run.WidthSlopes[local], run.WidthSlopes[local + 1], h, u));
     }
 
     public V2PathSample EvaluateRuntime(double time)
@@ -442,7 +444,7 @@ public sealed class V2PathEvaluator
             return CustomSample(interval, custom.Curve.Evaluate(custom.Normalized(time)));
         var u = (time - _runtimeTimes[interval]) /
             (_runtimeTimes[interval + 1] - _runtimeTimes[interval]);
-        if (_curves[interval] != V2PathCurve.Smooth)
+        if (_smoothRuns[interval] is not { } run)
         {
             var p = V2Curves.Progress(_curves[interval], u);
             return new V2PathSample(
@@ -450,20 +452,17 @@ public sealed class V2PathEvaluator
                 Lerp(_points[interval].Width, _points[interval + 1].Width, p));
         }
 
-        var (runStart, _) = SmoothRun(interval);
-        var centerSlopes = _centerSlopes[runStart];
-        var widthSlopes = _widthSlopes[runStart];
-        var local = interval - runStart;
+        var local = interval - run.Start;
         var h = _runtimeTimes[interval + 1] - _runtimeTimes[interval];
         return new V2PathSample(
             Hermite(_points[interval].Center, _points[interval + 1].Center,
-                centerSlopes[local], centerSlopes[local + 1], h, u),
+                run.CenterSlopes[local], run.CenterSlopes[local + 1], h, u),
             Hermite(_points[interval].Width, _points[interval + 1].Width,
-                widthSlopes[local], widthSlopes[local + 1], h, u));
+                run.WidthSlopes[local], run.WidthSlopes[local + 1], h, u));
     }
 
     public IReadOnlyList<double> CenterSlopesFor(int smoothRunStart) =>
-        _centerSlopes[smoothRunStart];
+        SmoothRunStartingAt(smoothRunStart)?.CenterSlopes!;
 
     /// <summary>
     /// Exact partition for a stationary receiver against center ± width/2. Polynomial curves are
@@ -515,11 +514,11 @@ public sealed class V2PathEvaluator
                         MonotoneRoot(_curves[i], sign);
                         break;
                     case V2PathCurve.Smooth:
-                        var (run, _) = SmoothRun(i);
-                        var j = i - run;
+                        var run = _smoothRuns[i]!;
+                        var j = i - run.Start;
                         Roots(HermitePolynomial(y0, y1,
-                            _centerSlopes[run][j] + sign * _widthSlopes[run][j],
-                            _centerSlopes[run][j + 1] + sign * _widthSlopes[run][j + 1], end - start), 0, 1);
+                            run.CenterSlopes[j] + sign * run.WidthSlopes[j],
+                            run.CenterSlopes[j + 1] + sign * run.WidthSlopes[j + 1], end - start), 0, 1);
                         break;
                 }
             }
@@ -582,7 +581,7 @@ public sealed class V2PathEvaluator
     }
 
     public IReadOnlyList<double> WidthSlopesFor(int smoothRunStart) =>
-        _widthSlopes[smoothRunStart];
+        SmoothRunStartingAt(smoothRunStart)?.WidthSlopes!;
 
     /// <summary>
     /// Checks finite center and strictly positive width over every complete interval. Smooth width
@@ -620,25 +619,24 @@ public sealed class V2PathEvaluator
                     return false;
                 }
             }
-            if (_curves[interval] != V2PathCurve.Smooth)
+            if (_smoothRuns[interval] is not { } run)
                 continue;
-            var (runStart, _) = SmoothRun(interval);
-            var centerSlopes = _centerSlopes[runStart];
-            var widthSlopes = _widthSlopes[runStart];
-            if (centerSlopes.Any(slope => !double.IsFinite(slope)) ||
-                widthSlopes.Any(slope => !double.IsFinite(slope)))
+            // Check slopes once per run, keeping the diagnostic on its first interval.
+            if (interval == run.Start &&
+                (run.CenterSlopes.Any(slope => !double.IsFinite(slope)) ||
+                 run.WidthSlopes.Any(slope => !double.IsFinite(slope))))
             {
                 failingInterval = interval;
                 reason = "pchip-v1 slope is nonfinite";
                 return false;
             }
 
-            var local = interval - runStart;
+            var local = interval - run.Start;
             var h = (_points[interval + 1].Time - _points[interval].Time).ToDouble();
             var centerPolynomial = HermitePolynomial(_points[interval].Center,
-                _points[interval + 1].Center, centerSlopes[local], centerSlopes[local + 1], h);
+                _points[interval + 1].Center, run.CenterSlopes[local], run.CenterSlopes[local + 1], h);
             var widthPolynomial = HermitePolynomial(_points[interval].Width,
-                _points[interval + 1].Width, widthSlopes[local], widthSlopes[local + 1], h);
+                _points[interval + 1].Width, run.WidthSlopes[local], run.WidthSlopes[local + 1], h);
             if (!centerPolynomial.IsFinite || !widthPolynomial.IsFinite)
             {
                 failingInterval = interval;
@@ -691,15 +689,10 @@ public sealed class V2PathEvaluator
         return lo;
     }
 
-    private (int Start, int End) SmoothRun(int interval)
+    private SmoothRun? SmoothRunStartingAt(int interval)
     {
-        var start = interval;
-        while (start > 0 && _curves[start - 1] == V2PathCurve.Smooth)
-            start--;
-        var end = interval;
-        while (end + 1 < _curves.Length && _curves[end + 1] == V2PathCurve.Smooth)
-            end++;
-        return (start, end);
+        var run = _smoothRuns[interval];
+        return run?.Start == interval ? run : null;
     }
 
     private double[] PchipSlopes(int runStart, int runEnd, Func<Point, double> selector)
@@ -804,6 +797,14 @@ public static class V2MixerTicks
         if (duration < ExactBarTime.Zero)
             throw new ArgumentException("Mixer tail precedes its head.", nameof(mixer));
         return BigInteger.Divide(duration.ImproperNumerator * 8, duration.Denominator);
+    }
+
+    /// <summary>Returns the last actual eighth-bar tick, or null when the Mixer has only its head.
+    /// A non-grid tail does not add a judgement.</summary>
+    public static ExactBarTime? LastTick(V2PathNote mixer)
+    {
+        var count = TickCount(mixer);
+        return count.IsZero ? null : mixer.Time + ExactBarTime.FromFraction(count, 8);
     }
 
     /// <summary>Enumerates k=1..floor(8*(E-H)); the head at k=0 is not returned.</summary>

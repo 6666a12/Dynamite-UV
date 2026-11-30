@@ -88,7 +88,7 @@ internal sealed class StoryboardUsageBuilder
         var frames = sequence.Frames;
         var first = StoryboardSequenceTiming.Locate(sequence, start, from);
         var last = StoryboardSequenceTiming.Locate(sequence, start, Math.BitDecrement(until));
-        var count = last.Ordinal(frames) - first.Ordinal(frames) + 1;
+        var count = last.Ordinal(frames.Length) - first.Ordinal(frames.Length) + 1;
         if (count > _remainingSequenceSpans)
         {
             AddConservativeSequence(sequence, from, until);

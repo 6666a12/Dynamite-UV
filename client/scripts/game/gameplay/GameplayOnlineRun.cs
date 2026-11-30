@@ -32,16 +32,17 @@ internal sealed class GameplayOnlineRun : IDisposable
         }
         catch (OnlineException) { }
     }
-    internal PlayUpload Finish(ScoreRecord score, double raw, double maximum, bool auto, bool failure, bool verification, bool seek)
+    internal PlayUpload Finish(ScoreRecord score, double raw, double maximum, bool stageFailure, GameplayScoreEligibility eligibility)
     {
         var initial = !_wasLoggedIn ? "not_logged_in" : !_compatible ? "incompatible" : "ineligible";
         PlayReport? report = null;
-        if (_origin is not null && _installation is not null && !auto && !failure && !verification && !seek && _digest.Length == 64)
+        if (_origin is not null && _installation is not null && eligibility.CanUpload(stageFailure) && _digest.Length == 64)
         {
             initial = "ready";
-            report = new(_playId, _installation.Release.Id, _chartId, _digest, _ruleset, Mode, Mirror, auto, true,
+            // Eligibility has already excluded Auto, verification, seek and failure.
+            report = new(_playId, _installation.Release.Id, _chartId, _digest, _ruleset, Mode, Mirror, false, true,
                 score.Score, score.Perfect, score.Great, score.Good, score.Miss, score.MaxCombo, 2, Bleed,
-                raw, maximum, score.Acc, "completed", _started, verification, seek, false);
+                raw, maximum, score.Acc, "completed", _started, false, false, false);
         }
         var upload = _upload = new PlayUpload(_origin, report, initial, new PlayTransport());
         _ = upload.AttemptAsync(CurrentAccess(), automatic: true);

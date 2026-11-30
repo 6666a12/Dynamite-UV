@@ -24,20 +24,25 @@ public partial class StoryboardResidencyVerification : Node2D
             _pack = ChartPack.Load(path!) ?? throw new InvalidOperationException("fixture pack could not be loaded");
             _tier = System.Environment.GetEnvironmentVariable("DUV_STORYBOARD_MEMORY_MIB") == "128" ? 128 : 256;
 
-            Mount("stream-handoff-128");
+            const double shortAudio = 8;
+            Mount("stream-handoff-128", shortAudio);
             await Until(() => _performance!.Prime(2), "prewarm of 128 tiny textures");
             Require(Count(2.2) == 128, "all 128 initial textures are ready");
             Require(Count(7.8) == 128, "prefetch must not evict current pinned textures");
             Require(Count(8.1) == 0, "the opaque fallback replaces incomplete cuts, not a partially rendered bank");
-            await Until(() => Count(8.1) == 8, "eight textures after retirement");
+            var timeline = new GameplayEndCondition(shortAudio + 2, true, shortAudio, _performance!.PlaybackEndSeconds);
+            timeline.Observe(0, 0, true, .1); // Simulated EOF resets the audio-device position.
+            timeline.Observe(0, 0, true, .1);
+            Require(!timeline.ShouldFinish && timeline.MediaSeconds == 8.1, "silent tail advances past audio EOF before the result");
+            await Until(() => Count(timeline.MediaSeconds) == 8, "textures for the authored silent outro become visible in the native canvas");
             _performance!.TransportJump();
             Count(12.1); // Begin work for one bank, then invalidate that generation before publishing.
             _performance.TransportJump();
             await Until(() => Count(8.2) == 8, "backward seek retaining the still-needed bank");
-            _performance.Sample(20, true);
-            Require(_performance.ActiveItems == 0, "no performance after natural audio end");
+            _performance.Sample(_performance.PlaybackEndSeconds);
+            Require(_performance.ActiveItems == 0, "no performance at its own half-open end");
             _performance.TransportJump();
-            await Until(() => Count(8.2) == 8, "seek back from the audio tail before final teardown");
+            await Until(() => Count(8.2) == 8, "seek back from the storyboard end before final teardown");
             _performance.MemoryPressure();
             Require(Count(8.3) == 8, "memory pressure must keep pinned images");
             await Drain();
@@ -96,13 +101,13 @@ public partial class StoryboardResidencyVerification : Node2D
         }
     }
 
-    private void Mount(string id)
+    private void Mount(string id, double audioDuration = 20)
     {
         var diff = _pack!.ChartOf(id) ?? throw new InvalidOperationException($"missing fixture chart: {id}");
         _stage = new GameplayStageRenderer();
         AddChild(_stage);
         _stage.BuildCommunityStageChrome(40, gameplayHud: true);
-        _performance = GameplayStoryboardSession.Mount(_pack, _pack.LoadChart(diff), _stage, 40, 20,
+        _performance = GameplayStoryboardSession.Mount(_pack, _pack.LoadChart(diff), _stage, 40, audioDuration,
             new GameSettings(), verificationSkip: false, batchSprites: true, verificationBrightness: null,
             tierMiB: _tier, verificationLookahead: 1);
         Require(_performance is not null, $"attachment was not mounted for {id}");
@@ -110,7 +115,7 @@ public partial class StoryboardResidencyVerification : Node2D
 
     private int Count(double time)
     {
-        _performance!.Sample(time, false);
+        _performance!.Sample(time);
         Observe();
         return _performance.ActiveItems;
     }

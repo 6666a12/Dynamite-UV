@@ -231,6 +231,7 @@ internal static class V2ChartTests
 		Check(ticks.Length == 3 && ticks[0] == ExactBarTime.FromFraction(9, 40) &&
 			ticks[2] == ExactBarTime.FromFraction(19, 40),
 			"Mixer exact grid is head-relative k/8 and omits non-grid tail");
+		V2MixerEndpointTests.Run();
 
 		var root = FindRepositoryRoot();
 		var vectorPath = Path.Combine(root, "schemas", "chart-format-v2", "vectors",

@@ -163,7 +163,7 @@ internal static class StoryboardAttachment
         var videos = skipVideoMedia ? Array.Empty<StoryboardPreparedVideoClip>() :
             StoryboardVideoPreflight.Prepare(document, scriptDir, reportPlaybackVideoError);
         return new(document, sourcesById, dimensions, sourceBytes, readMs, parseMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds,
-            scriptDir, skipVideoMedia) { VideoClips = videos };
+            scriptDir) { VideoClips = videos };
     }
 
     internal static StoryboardTextureSize ReadPngSize(ReadOnlySpan<byte> bytes, string file)
@@ -196,35 +196,30 @@ internal sealed class StoryboardAttachmentException(StoryboardDiagnostic diagnos
 
 internal sealed record PreparedStoryboard(StoryboardDocument Document, Dictionary<string, StoryboardPngSource> Sources,
     Dictionary<string, StoryboardTextureSize> Sizes, long SourceBytes, double ReadMs, double ParseMs, double AssetPreflightMs,
-    string ScriptDirectory, bool VideoMediaSkipped)
+    string ScriptDirectory)
 {
     internal IReadOnlyList<StoryboardPreparedVideoClip> VideoClips { get; init; } = Array.Empty<StoryboardPreparedVideoClip>();
 
-    internal LoadedStoryboard Compile(V2BpmTimeline? timeline, double audioDuration, Action<StoryboardDiagnostic>? reportPlaybackVideoError = null)
+    internal LoadedStoryboard Compile(V2BpmTimeline? timeline, double audioDuration)
     {
         var start = Stopwatch.GetTimestamp();
         var sampler = StoryboardAttachment.Require(StoryboardSampler.Compile(Document, Sizes, timeline));
-        var videos = VideoMediaSkipped ? VideoClips :
-            StoryboardVideoPreflight.CheckChartBounds(Document, VideoClips, audioDuration, reportPlaybackVideoError);
-        var plan = StoryboardTexturePlan.Build(sampler, Sources, audioDuration);
+        var end = sampler.PlaybackEndSeconds(audioDuration);
+        foreach (var clip in Document.VideoClips) end = Math.Max(end, clip.EndSeconds);
+        var plan = StoryboardTexturePlan.Build(sampler, Sources, end);
         return new(Document, sampler, plan, SourceBytes, ReadMs, ParseMs, AssetPreflightMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds,
-            ScriptDirectory) { VideoClips = videos };
+            ScriptDirectory, end) { VideoClips = VideoClips };
     }
-
-    /// <summary>Probes only referenced videos; safe to run on a worker with no renderer or logging callbacks.</summary>
-    internal (IReadOnlyList<StoryboardPreparedVideoClip> Clips, IReadOnlyList<StoryboardDiagnostic> Diagnostics)
-        PreparePlaybackVideos(double audioDuration, CancellationToken cancellationToken) =>
-        StoryboardVideoPreflight.PreparePlayback(Document, ScriptDirectory, audioDuration, cancellationToken);
 }
 
 internal sealed record LoadedStoryboard(StoryboardDocument Document, StoryboardSampler Sampler,
     StoryboardTexturePlan TexturePlan, long SourceBytes, double ReadMs, double ParseMs, double AssetPreflightMs, double CompileMs,
-    string ScriptDirectory)
+    string ScriptDirectory, double PlaybackEndSeconds)
 {
     internal IReadOnlyList<StoryboardPreparedVideoClip> VideoClips { get; init; } = Array.Empty<StoryboardPreparedVideoClip>();
 
     /// <summary>Probes only referenced videos; does not touch the sampler, texture plan, or any engine state.</summary>
     internal (IReadOnlyList<StoryboardPreparedVideoClip> Clips, IReadOnlyList<StoryboardDiagnostic> Diagnostics)
-        PreparePlaybackVideos(double audioDuration, CancellationToken cancellationToken) =>
-        StoryboardVideoPreflight.PreparePlayback(Document, ScriptDirectory, audioDuration, cancellationToken);
+        PreparePlaybackVideos(CancellationToken cancellationToken) =>
+        StoryboardVideoPreflight.PreparePlayback(Document, ScriptDirectory, cancellationToken);
 }

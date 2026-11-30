@@ -79,9 +79,10 @@ templates. A matching managed/native API and actual HWND/GPU smoke remain mandat
 Add `--with-video-export --capture-native <native-build>` to a **new** local candidate to include `capture/`, a
 self-contained Windows export of the official game renderer with a streaming MovieWriter.
 Build the three native inputs with the [pinned Windows SDK recipe](<../gameplay-capture/native/README.md>).
-Rebuild older native outputs: the variant file now contains two lines (variant and
-linked DLL SHA-256). `--capture-qa` accepts a matching delay-injection DLL only under
-`.tmp/`; do not distribute it.
+Rebuild older native outputs: the variant file contains two lines (variant and
+linked DLL SHA-256). `--capture-qa` requires a matching delay-injection build via
+`--capture-native` and a new candidate `--output` under the repository's `.tmp/`.
+The native input directory does not need to be under `.tmp/`. Do not distribute QA candidates.
 
 The capture worker exports from a temporary project with only tracked source files,
 approved artwork (including executable and project icons), and fresh imports. The
@@ -107,6 +108,16 @@ do not need Python, the Godot editor or a developer checkout. Capture opens a
 GPU-backed game window; silent device output does not disable the MP4 audio mix.
 
 ## Verification and comparison
+
+The launcher treats `%LOCALAPPDATA%/DynaMakerUV/logs/launcher.log` as optional.
+An unavailable log does not stop startup. On startup failure the message identifies
+an incomplete installation, a missing usable runtime, or a Windows process error;
+it shows the log path only when this run could write the error there. Runtime
+selection and fallback order are unchanged.
+
+Run the native launcher fixture without a candidate or GUI with
+`python -B -m unittest discover -s tools/editor-release -p test_launcher.py`.
+It uses an x64 MinGW or MSVC toolchain and synthetic child processes.
 
 ```powershell
 python -I tools/editor-release/verify_launcher.py <candidate>

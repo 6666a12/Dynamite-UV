@@ -56,7 +56,7 @@
 - **游戏内音符落速**与游戏设置同档：0.1×–2.0×，每档 0.1×，首次默认 1.0×，之后记住上次开始导出时的选择。它只改变录制画面中的音符位置与可见时机，不改变音频、判定、谱面变速或成片时长，也不写入游戏配置。
 - FFmpeg 按优先级查上次使用的路径、`DYNA_FFMPEG`、进程／系统／用户 `PATH`、常见的 WinGet／Scoop／Chocolatey 安装和固定便携目录。失效或不兼容的候选会跳过；仍可用「定位 FFmpeg…」指定一个本地 `ffmpeg.exe`，不会静默替换你选择的文件或编码格式。候选包需启用 [录制组件](<../tools/editor-release/README.md#optional-chart-video-export>)；不随包附带或自动下载 FFmpeg，最终用户不需 Python 或 Godot 编辑器。
 - 游戏边渲染边通过本机管道把画面和混音交给 FFmpeg，不写中间 AVI。队列最多 10 个声画帧（含正在传输的帧，原始画面缓存约 79 MiB）；编码跟不上时，录制在帧边界等候，不丢帧、不补帧，也不改变游戏进度或用户选定的编码参数。不同设备的 GPU 像素结果不保证逐字节相同。
-- 导出可取消，不覆盖已有文件。源快照和待校验 MP4 暂存在输出盘；启动只检查 64 MiB 实际余量，写入期间低于 32 MiB 停止并清理。这些是安全余量，不是完整成片的空间估算。当前不支持硬件编码或无图形录制。开发原型和独立工具见 [原型说明](<../tools/gameplay-capture/README.md>)。
+- 导出可取消，不覆盖已有文件。源快照和待校验 MP4 暂存在输出盘；启动只检查 64 MiB 实际余量，写入期间低于 32 MiB 停止并清理。这些是安全余量，不是完整成片的空间估算。当前不支持硬件编码或无图形录制。原生录制构建、协议和队列测试见[录制工具](<../tools/gameplay-capture/native/README.md>)；已退役的 AVI 原型参见[历史索引](<../tools/gameplay-capture/README.md>)。
 - Hold连接体只在谱面真实节点处显示横向端边，自动细分点只参与侧边与填充。阶跃曲线以同刻左极限+终点表达，避免256段近似；曲线公式/原始节点/判定/Digest不改变。性能数据和未覆盖设备见verification。
 
 - Godot 使用 `V2RuntimeAdapter`、`V2BpmTimeline`、`V2ScrollMap`、`VisualScrollMath` 与 `GameplayStageRenderer`，保留 1920×1080、等比缩放、游戏 +40Y 偏移和逐 Note 差速。

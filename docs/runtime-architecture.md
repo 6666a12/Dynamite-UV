@@ -34,7 +34,7 @@ main.tscn ── PLAY ──> song_select.tscn ── START ──> gameplay.tsc
 - 场景文件是轻量入口；`Main`、`SongSelect`、`SettingsScreen` 和 `GameplayMain` 在运行时创建
   控件。
 - `GameSession` 管本地设置、成绩、曲库、已提交的谱面选择与预加载；`OnlineSession` 单独管理服务器条目、进程内账号会话和安装服务。首页账号入口无需先登录；商店入口要求已登录，首次安装后可定位到选曲页。
-- `SongSelect` 的浏览状态不等于已提交选择；START 才把当前选择交给游玩。预加载按 `(LibraryId, chartId)` 缓存，复用前核对当前预设，不把浏览中的另一首歌隐式设为已选。
+- `SongSelect` 的浏览状态不等于已提交选择；START 才把当前选择交给游玩。预加载使用 `(LibraryId, chartId)`，不把浏览中的另一首歌隐式设为已选。本地显式 v2 谱面重新进入选曲、重选或切差分时重新读取录音；已经就绪的选择到 START、实际游玩和本局重开使用同一份录音与成绩身份，不随外部同名替换改变。
 
 ## 3. 谱面加载与格式边界
 
@@ -42,8 +42,8 @@ main.tscn ── PLAY ──> song_select.tscn ── START ──> gameplay.tsc
 
 `ChartLoadService` 是加载模式边界：
 
-- 显式 v2：必须走 shared 严格解码、跨文件校验与 Digest 路径，失败即拒绝；
-- normal legacy：先尝试 legacy → v2 语义转换；转换不适用时才保留 legacy-direct 兼容路径；
+- 显式 v2：必须走 shared 严格解码、跨文件校验与 Digest 路径，失败即拒绝。文件系统录音只捕获一次字节；音频时长、缓存匹配和成绩身份均由这次快照产生，试听和实际游玩使用同一个已解码音频流。`res://` 继续使用 Godot VFS 与导入资源，沿用空音频 Digest 约定；
+- normal legacy：先尝试 legacy → v2 语义转换；成功转为 v2 的本地录音也使用同一字节快照。转换不适用时保留 legacy-direct 兼容路径；
 - explicit legacy-direct：仅供兼容/一致性验证，不能替代显式 v2 的 fail-closed 行为。
 
 `ChartPack` / `ChartDiff` 是 UI 的稳定目录元数据模型；`LoadedChart` 是供 gameplay 使用的
@@ -53,7 +53,7 @@ main.tscn ── PLAY ──> song_select.tscn ── START ──> gameplay.tsc
 
 每帧的执行顺序是行为合同：
 
-1. 读取/推进 `SongClock`；
+1. 读取/推进 `SongClock`，在录音 EOF 后由 `GameplayEndCondition` 继续时钟，按未校准媒体秒采样 Storyboard；
 2. 计算当前 BarTime；
 3. 生成音符视图；
 4. 更新音符、连接体与延后视觉；
@@ -64,10 +64,7 @@ main.tscn ── PLAY ──> song_select.tscn ── START ──> gameplay.tsc
 9. 刷新 HUD 并写 Internal verification trace；
 10. 判断结束并展示结算。
 
-第 10 步的结束判断是 `GameplayEndCondition` 的双锁存：`songTime` 到达谱末 +2 秒与
-`SongPlayback.HasNaturallyEnded` 分别单调锁存，两者都成立才 `ShowResults`；
-音频自然结束后 `songTime` 会冻结/归零，因此该对象用音频结束后的真实帧 `delta`
-（单帧上限 0.5 秒）补足谱末条件，回退/固定帧时钟没有自然结束信号时只走谱末路径。
+第 10 步在谱末 +2 秒、音频自然结束、已挂载的 Storyboard 自然结束均满足，且所有判定已处理后才 `ShowResults`。音频 EOF 后用真实帧 `delta`（单帧上限 0.5 秒）给判定和演出续时；回退／固定帧时钟不要求不可观察的音频 EOF。
 BLEED 耗尽在本帧第 8 步之后单独短路：先发布0血 HUD 快照，再 `Pause()` 并以 `stageFailure` 进结算，不写普通帧 trace，也不延迟失败。
 
 `JudgePlan`、`JudgeEngine`、`InputJudgeRules`、`V2InputProtection`、
@@ -119,7 +116,7 @@ Mixer 的 `MixerRuntime` / `MixerContactGeometry` / `MixerTimeline` 位于 share
 
 - **构建层**：`cd client && dotnet build` 必须 0 error。
 - **shared 行为层**：`tools/core-tests` 覆盖 timing、input、sustain、score、legacy/v2 语义，
-  以及结算相关纯逻辑（屏风揭示、字标前奏三档、结果分类、结束双锁存）。
+  以及结算相关纯逻辑（屏风揭示、字标前奏三档、结果分类、音频／演出／谱末收尾）。
 - **格式层**：chart-tool self-test、editor tests 和 schema validator 验证 v2 转换、编码、Digest
   与包安全性。
 - **等价层**：涉及 legacy/v2 runtime 行为时，以 Internal deterministic trace / frame hash

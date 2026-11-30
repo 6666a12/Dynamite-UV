@@ -63,10 +63,13 @@ public partial class GameplayMain
 				return;
 			}
 			if (_pause.IsPaused) return;
-			if (key.Keycode == Key.F12) // 调试：跳到谱尾前 3s，快速验证结算
+			if (key.Keycode == Key.F12 && _scoreEligibility.TryMarkDebugSeek())
 			{
+				// Editor/Internal only: jump three seconds before chart end without awarding records.
+				ClearPointerState();
 				_storyboard?.TransportJump();
 				_storyboardBenchmark?.Interrupt();
+				_endCondition.ResetForSeek();
 				_playback.Seek(Math.Max(0.0, _plan.EndTime - 3.0));
 				return;
 			}
@@ -112,7 +115,7 @@ public partial class GameplayMain
 				return;
 		}
 
-		var t = _playback.GetSongTime();
+		var t = _endCondition.InputSeconds(_playback.GetSongTime());
 		_pointerBuffer.Queue(new PointerInput<Vector2>(
 			pointerId, pos, t, action));
 	}

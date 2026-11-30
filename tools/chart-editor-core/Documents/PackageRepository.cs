@@ -7,21 +7,29 @@ public static class EditorPackageRepository
 {
     public static EditorDocument Open(string packageDirectory) => EditorDiskBaseline.Capture(packageDirectory).OpenDocument();
 
-    internal static EditorPackageImage ReadImage(string root)
+    internal static EditorPackageImage ReadImage(V2PackageReadSnapshot snapshot)
     {
-        V2PackageWriter.ValidateDirectoryTree(root);
-        var metaPath = V2PackageWriter.ResolveRegularFile(root, "meta.json");
-        var pack = V2JsonDecoder.DecodePackFile(metaPath);
+        var root = snapshot.Directory;
+        byte[] ReadJson(string relative)
+        {
+            byte[] bytes;
+            using (var stream = File.OpenRead(V2PackageWriter.ResolveRegularFile(root, relative)))
+            {
+                bytes = new byte[checked((int)stream.Length)];
+                stream.ReadExactly(bytes);
+                if (stream.ReadByte() != -1) throw EditorDiskBaseline.Changed(relative);
+            }
+            EditorDiskBaseline.VerifyBytes(snapshot, relative, bytes);
+            return bytes;
+        }
+        var metaPath = Path.Combine(root, "meta.json");
+        var pack = V2JsonDecoder.DecodePack(ReadJson("meta.json"), metaPath);
         var resolved = V2PackageValidator.Validate(pack, new V2PackageValidationHooks
         {
             Editable = true,
-            LoadChart = entry => V2JsonDecoder.DecodeChartFile(
-                V2PackageWriter.ResolveRegularFile(root, entry.File), requireMainJudgement: false),
-            FileExists = relative => IsRegularFile(root, relative),
-            ValidateResolvedAudio = (_, relative) =>
-            {
-                V2PackageWriter.ResolveRegularFile(root, relative);
-            },
+            LoadChart = entry => V2JsonDecoder.DecodeChart(ReadJson(entry.File),
+                Path.Combine(root, entry.File), requireMainJudgement: false),
+            FileExists = relative => snapshot.GetFileHash(relative) is not null && IsRegularFile(root, relative),
         }, metaPath);
         var charts = resolved.ToDictionary(item => item.Entry.Id, item => item.Chart,
             StringComparer.Ordinal);

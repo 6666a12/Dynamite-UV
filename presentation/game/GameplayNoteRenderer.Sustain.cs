@@ -35,6 +35,7 @@ public sealed partial class GameplayNoteRenderer
     public void UpdateMixerHeadView(SustainPath path, bool placed, double position, NoteBounds bounds)
     {
         // A placed receiver survives release and temporary loss until this path ends.
+        if (placed) SuppressFutureBodyIfUnseen(path.Head);
         RecycleNoteViewImmediately(path.HeadId);
         _mixerHeadViews.TryGetValue(path.HeadId, out var view);
         if (!placed)

@@ -19,9 +19,11 @@ internal static class EditorRecoveryTests
         try
         {
             WriterTransaction.TestRegistry = Path.Combine(root, "writer-receipts");
+            PackageCaptureConsistency(Path.Combine(root, "read-consistency"));
             DraftAndDamage(Path.Combine(root, "draft"));
             FailedImport(Path.Combine(root, "unavailable"));
             ImportIdentityAndIntegrity(Path.Combine(root, "import-identity"));
+            FailedSettingsPreserveProtectedImport(Path.Combine(root, "settings-rollback"));
             FenceInflight(Path.Combine(root, "barrier"));
             IndependentSessionsAndDeletion(Path.Combine(root, "two-windows"));
             CrashBoundary(root, "prepared");
@@ -31,6 +33,7 @@ internal static class EditorRecoveryTests
         finally
         {
             EditorRecoveryLease.CheckpointForTest = null;
+            EditorDiskBaseline.ReadCheckpointForTest = null;
             WriterTransaction.TestRegistry = old;
             RequireSuite(root);
             Directory.Delete(root, recursive: true);
@@ -83,6 +86,63 @@ internal static class EditorRecoveryTests
     private static void Tick(EditorDocumentSession session, EditorRecoveryStore store) => session.CheckpointRecoveryAsync(store).GetAwaiter().GetResult();
     private static string Hash(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
     private static string[] Snapshots(string slot) => Directory.GetFiles(slot, "g-*.draft").OrderDescending(StringComparer.Ordinal).ToArray();
+
+    private static void PackageCaptureConsistency(string dir)
+    {
+        var (session, _, _) = New(dir);
+        var package = Path.Combine(dir, "package");
+        session.Save(package);
+        var original = session.Document!;
+        var binding = Path.Combine(package, "storyboard/index.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(binding)!);
+        File.WriteAllText(binding, "{\"version\":0,\"charts\":{\"hard\":\"show.uvsb\"}}");
+        var before = V2PackageWriter.GetGeneration(package);
+        var write = BuildWriteRequest(original, package, package) with
+        {
+            Pack = original.BuildPackSnapshot() with { Title = "Second committed generation" }, Editable = true,
+        };
+        var attempted = false;
+        EditorDiskBaseline.ReadCheckpointForTest = (_, relative) =>
+        {
+            if (relative is not null) return;
+            attempted = true;
+            // The owner is this thread; exercise the real writer from a distinct thread.
+            Task.Factory.StartNew(() => ExpectException<IOException>(() => V2PackageWriter.Write(write),
+                "a cooperating writer cannot publish between the tree scan and actual reads"),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+        };
+        EditorDiskBaseline read;
+        try { read = EditorDiskBaseline.Capture(package); }
+        finally { EditorDiskBaseline.ReadCheckpointForTest = null; }
+        Check(attempted && read.Generation == before && read.Image.Pack.Title == original.Title &&
+            Hash(Path.Combine(package, original.Audio!)).Equals(read.MediaHashes[original.Audio!], StringComparison.OrdinalIgnoreCase) &&
+            read.StoryboardIndex!.SequenceEqual(File.ReadAllBytes(binding)), "a capture adopts one tree, graph, media fingerprint and index");
+        Check(V2PackageWriter.Write(write).SourceGeneration != before, "the distinct writer can publish after the capture releases its lease");
+        before = V2PackageWriter.GetGeneration(package);
+
+        foreach (var relative in new[] { "meta.json", original.SelectedChart.File, "storyboard/index.json" })
+        {
+            var target = Path.Combine(package, relative);
+            var initial = File.ReadAllBytes(target);
+            var substituteRead = false;
+            EditorDiskBaseline.ReadCheckpointForTest = (_, path) =>
+            {
+                // An uncooperative file editor presents different but legal JSON and restores the
+                // original before the final tree hash. Only the adopted buffer's hash catches it.
+                if (path is null) File.WriteAllBytes(target, [.. initial, 32]);
+                else if (path == relative) { File.WriteAllBytes(target, initial); substituteRead = true; }
+            };
+            try
+            {
+                ExpectException<V2PackageGenerationConflictException>(() => session.Open(package),
+                    "external ABA is detected from the actual read bytes: " + relative);
+            }
+            finally { EditorDiskBaseline.ReadCheckpointForTest = null; }
+            Check(substituteRead && session.Document == original && V2PackageWriter.GetGeneration(package) == before,
+                "neither matching outer tree hash nor a successful parse can make a mismatched buffer the session baseline");
+        }
+        Check(session.Open(package).Title == "Second committed generation", "retry opens the consistent disk package");
+    }
 
     private static void DraftAndDamage(string dir)
     {
@@ -212,6 +272,44 @@ internal static class EditorRecoveryTests
             File.Exists(source), "archive role paths are relative, non-device, non-escaping names");
         ExpectException<InvalidOperationException>(() => store.CheckPackagePath(store.Root), "formal package may not be the actual recovery root");
         ExpectException<InvalidOperationException>(() => store.CheckPackagePath(Path.Combine(store.Root, "new-pack")), "formal output may not be a descendant of the recovery root");
+    }
+
+    private static void FailedSettingsPreserveProtectedImport(string dir)
+    {
+        var (session, _, _) = New(dir);
+        session.Save(Path.Combine(dir, "package"));
+        var store = new EditorRecoveryStore(Path.Combine(dir, "profile"));
+        var doc = session.Document!;
+        var chosen = Path.Combine(dir, "selected.wav"); Wave(chosen, 13);
+        var rejected = Path.Combine(dir, "rejected.wav"); Wave(rejected, 19);
+        var settings = EditorDifficultyWorkflowTests.Settings(doc);
+        EditorPackageSettings.Apply(doc, doc.SelectedChartId, settings with { PackAudioSource = chosen });
+        var audioSlot = doc.Audio!;
+        var original = doc.GetPendingMedia(audioSlot)!;
+        var originalHash = Hash(chosen); var originalTime = File.GetLastWriteTimeUtc(chosen);
+        var version = doc.ChangeVersion;
+        Tick(session, store);
+        var id = session.RecoverySessionId!.Value;
+
+        Wave(chosen, 23); File.SetLastWriteTimeUtc(chosen, originalTime);
+        // The audio staging succeeds first; the metadata command then fails, forcing its rollback.
+        ExpectException<V2DiagnosticException>(() => EditorPackageSettings.Apply(doc, doc.SelectedChartId,
+            settings with { PackId = "invalid pack id", PackAudioSource = rejected }), "invalid settings roll back the staged recording");
+        Check(doc.GetPendingMedia(audioSlot) == original && doc.Audio == audioSlot && doc.ChangeVersion == version && doc.IsDirty,
+            "failed settings restore the prior source and import generation without recording another edit");
+        Title(session, "Edited after failed package settings"); Tick(session, store);
+        session.EndRecovery(false);
+        using var claim = store.TryClaim(id)!;
+        var latest = claim.Inspect()!;
+        var restored = new EditorDocumentSession();
+        restored.RestoreRecovery(latest);
+        try
+        {
+            Check(!latest.UsedPrevious && latest.Title == doc.Title && Hash(chosen) != originalHash &&
+                Hash(restored.ResolveDigestAudio()!) == originalHash,
+                "the newest recovery graph reuses the protected recording, not replacement bytes at the old picker path");
+        }
+        finally { restored.EndRecovery(true); }
     }
 
     private static void FenceInflight(string dir)

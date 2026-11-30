@@ -89,7 +89,8 @@ vec4 fill_layer(vec2 p) {
     // Broad subtle tonal body, not a thick plastic bevel or a Note-style white core.
     vec3 fill_color = mix(u_color, u_storyboard_tint.rgb, u_storyboard_tint.a);
     vec3 base = fill_color * (0.66 + 0.14 * vertical);
-    base += fill_color * (0.055 * exp(-pow((p.y - 26.0) / 19.0, 2.0)));
+    float body_distance = (p.y - 26.0) / 19.0;
+    base += fill_color * (0.055 * exp(-body_distance * body_distance));
     float light_distance = luminous_edge_distance(p);
     float line = exp(-light_distance * light_distance / 1.8);
     float inner_light = exp(-light_distance * light_distance / 22.0);

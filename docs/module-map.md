@@ -76,7 +76,8 @@ presentation 不引用 client/editor，不读取两端全局会话或设置；na
 | `SongCardMotion` / `SongDetailCard` | 展开/收拢/文字/封面状态机 / 卡片控件子树和展示 | 列表位置、行可见性、底部操作、加载与页面导航 |
 | `SongDetailRequest` | 详情请求代际、独立 loader、作废、完成消费和释放 | 当前 pack/chart、展开状态、缓存、试听身份和页面生命周期 |
 | `GameplayPauseOverlay` | 暂停状态、覆盖层、按钮和三档动效 | 输入清理、播放暂停/恢复、导航、结算与成绩保存 |
-| `GameplayEndCondition` | 谱末 +2 秒与音频自然结束的双锁存、音频结束后的真实帧补时；纯 C# | 结束条件成立后的 `ShowResults`、判定/AudioStreamPlayer 状态、固定帧推进 |
+| `GameplayEndCondition` | 音频、演出和谱末 +2 秒的结束锁存；音频结束后的媒体／判定时间；纯 C# | 判定处理完毕才调用 `ShowResults`、AudioStreamPlayer 状态、固定帧推进 |
+| `GameplayScoreEligibility` | 调试跳转授权与整局成绩资格锁存；纯 C# | `GameplayMain` 负责执行跳转和生成成绩，`GameplayOnlineRun` 另核对账号和谱包来源 |
 | [Storyboard 核心](<../shared/Storyboard/>) / [加载与会话](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>) / [舞台绘制](<../presentation/game/storyboard/>) | 脚本、本地绑定与 PNG 预检、时间表、求值和纹理计划 / 游戏渠道、[预取与 GPU 退役](<../client/scripts/game/gameplay/StoryboardTextureStore.cs>)、预算和每局状态 / 保序绘制与裁切，不开文件、不释放驻留纹理 | `GameplayMain` 保留选谱、音频、暂停、结束和成绩；报错或缺图只降级视觉，详见 [流式驻留](<storyboard-runtime.md#流式驻留>) |
 | [MP4 合同与帧时间](<../shared/Storyboard/StoryboardVideo.cs>) / [Windows 后台解码](<../client/scripts/game/storyboard_video/>) / [视频播放表面](<../client/scripts/game/gameplay/StoryboardVideoPlayback.cs>) | shared 校验容器与剪段、给出指定源时刻的最新帧；后台进程核对时间戳并产出有界 RGBA 队列；游戏会话在主线程选择是否上传、共享 PNG 额度并释放 | 游玩保留歌曲时钟、暂停、跳转与判定；制谱录制尚未接线，未来可复用帧选择。见 [Windows 视频](<storyboard-runtime.md#windows-本地视频>) |
 | [StoryboardValidation](<../shared/Storyboard/StoryboardValidation.cs>) / [UVSB CLI](<../tools/storyboard-tool/README.md>) | 无引擎校验服务处理未保存源码和已绑定谱包，输出诊断和静态工作集；命令行只处理参数／显示／退出码 | 将来的独立 GUI 可直接调服务，持有草稿、后台任务和错误导航；不从 CLI 文本提取诊断，也不把工作集估算当设备结果 |

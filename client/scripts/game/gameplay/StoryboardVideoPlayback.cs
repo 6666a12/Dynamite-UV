@@ -60,11 +60,11 @@ internal sealed class StoryboardVideoPlayback : IDisposable
         return new(tierMiB, identity);
     }
 
-    internal void BeginPreflight(LoadedStoryboard loaded, double audioLength)
+    internal void BeginPreflight(LoadedStoryboard loaded)
     {
         var cancellation = _preflightCancellation = new CancellationTokenSource();
         var token = cancellation.Token;
-        _preflight = Task.Run(() => loaded.PreparePlaybackVideos(audioLength, token), token);
+        _preflight = Task.Run(() => loaded.PreparePlaybackVideos(token), token);
     }
 
     private bool CollectPreflight()

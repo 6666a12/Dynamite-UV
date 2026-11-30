@@ -63,12 +63,18 @@ def stage(suite, *, output_root=ROOT/'.tmp/production-migration-qa/runs',
     (run/'manifest.json').write_text(json.dumps({'suite':suite,'source':str(CLIENT),'dllSha256':dlls,'officialAssetsSha256':asset_hashes,'formalTransitionSHA256':sha(CLIENT/'scripts/ui/transitions/TransitionDirector.cs'),'testdata':False,'user':str(user),'note':'local developer QA only; binaries copied from already-built formal Debug output'},indent=2),encoding='utf8');return run,p,user
 
 def go(args,suite):
-    run,project,user=stage(suite)
+    if suite == 'song-load' and args.record:
+        raise RuntimeError('The song-load regression is headless only.')
+    if suite == 'song-load':
+        run,project,user=stage(suite, populate=lambda user: fixture.create_songs(
+            user, song_load_motion=args.song_load_motion))
+    else:
+        run,project,user=stage(suite)
     if args.prepare_only:return
     engine=Path(args.godot).resolve(strict=True)
     if not engine.is_file() or 'mono' not in engine.name.lower() or engine.suffix.lower() != '.exe':
         raise RuntimeError('Supply original Godot Mono console engine, not an exported player.')
-    display=['--headless'] if suite=='home' and not args.record else ['--windowed','--resolution','1280x720']
+    display=['--headless'] if suite in ('home', 'song-load') and not args.record else ['--windowed','--resolution','1280x720']
     cmd=[str(engine),'--path',str(project),*display,'--max-fps',str(args.fps),'--log-file',str(run/'player.log'),'--quit-after',str(args.fps*100)]
     if args.record:cmd+=['--fixed-fps',str(args.fps),'--write-movie',str(run/'capture.avi')]
     env=os.environ.copy();env.update(APPDATA=str(run/'roaming'),LOCALAPPDATA=str(run/'local'),TMP=str(run/'temp'),TEMP=str(run/'temp'),HOME=str(run/'home'),USERPROFILE=str(run/'home'),DOTNET_CLI_HOME=str(run/'home'),DOTNET_CLI_TELEMETRY_OPTOUT='1',HTTP_PROXY='',HTTPS_PROXY='',ALL_PROXY='',NO_PROXY='127.0.0.1,localhost',DU_QA_EXPECT_USER=user.as_posix(),DU_QA_OUT=run.as_posix(),DU_QA_SUITE=suite)
@@ -79,17 +85,29 @@ def go(args,suite):
             try:ret=proc.wait(timeout=args.timeout)
             finally:
                 if proc.poll() is None:proc.kill();proc.wait(timeout=10)
-        log=(run/'player.log').read_text(encoding='utf8',errors='replace') if (run/'player.log').exists() else '';ok=(run/'result.json').is_file() and json.loads((run/'result.json').read_text(encoding='utf8')).get('pass') is True
-        serious=[l for l in log.splitlines() if 'SCRIPT ERROR:' in l or 'ERROR:' in l]
-    if display==['--headless']:
-        # The dummy renderer reports the existing Mk VI halo's TEXTURE sampler argument.
-        # Do not relax the rendered/recorded suites or any other error.
-        halo_diagnostic='ERROR: Condition "!actions.custom_samplers.has(function->arguments[j].tex_builtin)" is true. Continuing.'
-        serious=[line for line in serious if line.strip()!=halo_diagnostic]
-        if ret or not ok or ('MIGRATION QA PASS '+suite) not in log or serious:raise RuntimeError(f'Client test failed (exit={ret}; marker={ok}); see {run}/player.log; {serious[:4]}')
-        if suite=='store':
-            required=[('GET','/.well-known/dynamite-universe',False),('POST','/api/v1/accounts/login',False),('GET','/api/v1/catalog/packs',True)];seen=[(e['method'],e['path'],e['authenticated']) for e in events if e['status']==200];pos=0
-            for entry in required:pos=seen.index(entry,pos)+1
+    log_path = run / 'player.log'
+    result_path = run / 'result.json'
+    log = log_path.read_text(encoding='utf8', errors='replace').splitlines() if log_path.is_file() else []
+    try:
+        result = json.loads(result_path.read_text(encoding='utf8')) if result_path.is_file() else None
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f'Client test failed: invalid result at {result_path}') from exc
+    ok = isinstance(result, dict) and result.get('pass') is True
+    marker = f'MIGRATION QA PASS {suite}' in [line.strip() for line in log]
+    serious = [line for line in log if 'ERROR:' in line]
+    if display == ['--headless']:
+        # Only the dummy renderer's known Mk VI halo diagnostic is exempt.
+        halo_diagnostic = 'ERROR: Condition "!actions.custom_samplers.has(function->arguments[j].tex_builtin)" is true. Continuing.'
+        serious = [line for line in serious if line.strip() != halo_diagnostic]
+    if ret or not ok or not marker or serious:
+        raise RuntimeError(f'Client test failed (exit={ret}; result={ok}; marker={marker}); see {log_path}; {serious[:4]}')
+    if suite == 'store':
+        required = [('GET', '/.well-known/dynamite-universe', False),
+                    ('POST', '/api/v1/accounts/login', False), ('GET', '/api/v1/catalog/packs', True)]
+        seen = iter((event['method'], event['path'], event['authenticated']) for event in events if event['status'] == 200)
+        for entry in required:
+            if entry not in seen:
+                raise RuntimeError(f'Store QA missing successful request in order: {entry}; see {run}')
     if args.record:
         avi=run/'capture.avi'
         verify_capture(avi)
@@ -97,5 +115,7 @@ def go(args,suite):
         if ff:subprocess.run([ff,'-nostdin','-v','error','-i',str(avi),'-c:v','libx264','-crf','18','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','160k','-movflags','+faststart',str(run/'capture.mp4')],check=True)
     print('PASS',suite,run,flush=True)
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('--godot',required=True);ap.add_argument('--suite',choices=['home','palette','library','store','calibration','all'],default='palette');ap.add_argument('--record',action='store_true');ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--fps',type=int,default=30);ap.add_argument('--timeout',type=int,default=150);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--godot',required=True);ap.add_argument('--suite',choices=['home','palette','library','store','calibration','song-load','all'],default='palette');ap.add_argument('--record',action='store_true');ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--fps',type=int,default=30);ap.add_argument('--timeout',type=int,default=150)
+    ap.add_argument('--song-load-motion', choices=('reduced', 'full'), default='reduced', help='motion mode for the headless song-load suite')
+    a=ap.parse_args()
     for s in (['home','library','store','palette','calibration'] if a.suite=='all' else [a.suite]):go(a,s)

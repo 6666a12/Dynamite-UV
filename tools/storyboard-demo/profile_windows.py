@@ -75,7 +75,7 @@ def validate(text: str, chart: str, mode: str, size: str, cap: int, fall_speed: 
     storyboard_off = mode == 'off' or mode in PLAYFIELD_CASES
     max_items = int(frame['max_items'])
     if (frame['loaded'] != str(not storyboard_off) or frame['forced_off'] != str(storyboard_off)
-            or max_items < 0 or (max_items > 0) != (mode in ('on', 'atlas', 'redraw-hits'))):
+            or max_items < 0 or (max_items > 0) != (mode in ('on', 'redraw-hits'))):
         raise ValueError('wrong storyboard state or no visible performance sampled')
     if mode in FLAT_CASES and fields(text, 'STORYBOARD_LOAD')['backdrop'] != 'Replace':
         raise ValueError('flat and video cases require a replaced stock backdrop')
@@ -90,11 +90,6 @@ def validate(text: str, chart: str, mode: str, size: str, cap: int, fall_speed: 
                 raise ValueError(f'background cache was not active at expected resolution (with top padding): {playfield}')
         if mode == 'retained-links' and int(playfield['links_retained']) <= 0:
             raise ValueError('retained link case did not retain geometry')
-    if mode == 'atlas':
-        if not any(line.startswith('STORYBOARD_ATLAS ') for line in text.splitlines()):
-            raise ValueError('atlas case requires a pre-streaming build with atlas telemetry')
-        if int(fields(text, 'STORYBOARD_ATLAS')['textures']) <= 0:
-            raise ValueError('atlas path requested but no textures were packed')
     if mode in VIDEO_CASES:
         validate_video(text, start, end)
     if int(gpu['gpu_valid']) < 15 or int(frame['frames']) < 120:
@@ -104,7 +99,7 @@ def validate(text: str, chart: str, mode: str, size: str, cap: int, fall_speed: 
         raise ValueError('invalid timing result')
 
 
-def main() -> int:
+def argument_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--godot', type=Path, default=GODOT)
     ap.add_argument('--pack', type=Path, required=True, help='local stage with valid Storyboard binding')
@@ -120,8 +115,8 @@ def main() -> int:
     ap.add_argument('--cap', type=int, default=0, help='0 is uncapped; VSync disabled in all runs')
     ap.add_argument('--render-thread', choices=('safe', 'separate'))
     ap.add_argument('--phases', action='store_true', help='record synchronous renderer wall time (requires --render-thread safe)')
-    ap.add_argument('--case', choices=('off', 'flat', 'on', 'atlas', 'redraw-hits', 'video', 'video-low', *sorted(PLAYFIELD_CASES)),
-                    action='append', help='explicit ordered case list; repeat as needed (atlas requires a pre-streaming build)')
+    ap.add_argument('--case', choices=('off', 'flat', 'on', 'redraw-hits', 'video', 'video-low', *sorted(PLAYFIELD_CASES)),
+                    action='append', help='explicit ordered case list; repeat as needed')
     ap.add_argument('--video-file', help='local filename under --flat/storyboard for the video case')
     ap.add_argument('--video-low-file', help='local filename under --flat/storyboard for the video-low case')
     ap.add_argument('--fall-speed-level', type=int, default=14, choices=range(1, 21), metavar='1..20',
@@ -129,6 +124,11 @@ def main() -> int:
     ap.add_argument('--rounds', type=int, default=3)
     ap.add_argument('--output', type=Path, required=True)
     ap.add_argument('--nvidia-monitor', action='store_true', help='collect separate 1Hz device-wide nvidia-smi CSV in a background process')
+    return ap
+
+
+def main() -> int:
+    ap = argument_parser()
     a = ap.parse_args()
     if not 1 <= a.rounds <= 8 or not 0 <= a.cap <= 1000 or not a.seek <= a.start < a.until <= a.start + 60:
         ap.error('expected 1–8 rounds, non-negative cap, seek <= start < end, and duration <=60s')
@@ -181,7 +181,6 @@ def main() -> int:
                            DUV_STORYBOARD_BACKDROP={'cached-stage': 'cache', 'flat-stage': 'flat'}.get(mode, ''),
                            DUV_VERIFY_VISUAL_INPUTS='0' if mode == 'legacy-inputs' else '1',
                            DUV_VERIFY_RETAIN_LINKS='1' if mode == 'retained-links' else '0',
-                           DUV_STORYBOARD_ATLAS='1' if mode == 'atlas' else '0',
                            DUV_VERIFY_REDRAW_HITS='1' if mode == 'redraw-hits' else '0',
                            DUV_STORYBOARD_VIDEO_FILE=video_name if mode in ('video', 'video-low') else '')
             with path.open('xb') as log:

@@ -413,7 +413,7 @@ HUD、背景和命中辉光均为程序化 UI。游玩与制谱器预览共用�
 
 | 设置 | 范围/行为 |
 | --- | --- |
-| 判定偏移 | −300..+300ms，5ms 步进，接入 `SongClock.UserOffsetMs`；除设置页步进器外，校准向导页是第二个写入方（建议值 = 当前 − 击打偏差中位数 → 5ms 取整 → ±300 钳制） |
+| 判定偏移 | −300..+300ms，5ms 步进，接入 `SongClock.UserOffsetMs`；设置页步进器与校准向导均可写入，校准建议值为绝对偏移 |
 | 落速 | 1..20，默认 10，倍率 `level/10`；校准试打台沿用同一倍率，保证测量条件与实战一致 |
 | 打击特效 | `hitEffectLevel`（full/reduced/off，默认 full）；旧存档缺该字段时由 `gameplayEffectsEnabled` 迁移（false → off），新存档仍写该布尔以兼容旧客户端 |
 | 音符亮度 / 爆发尺度 | 80..140 / 60..150，5 步进，默认 130 / 100；100 即设计原值，见 §9.1 |
@@ -432,11 +432,12 @@ player.GetPlaybackPosition()
 ```
 
 headless 模式改用系统计时器。暂停会记录当前位置并停止流，恢复时从记录位置重新播放。
-判定偏差的方向约定：`JudgeEngine` 的 delta = inputTime − noteTime（正 = 晚），inputTime 含
-`+userOffset`——所以玩家打得晚要靠**减小**偏移补偿，校准向导的建议值因此是「当前 − 中位数」。
-校准页读取时钟时用同一公式但不叠加 userOffset（那是被测量本身）。
+判定偏差的方向约定：`JudgeEngine` 的 delta = inputTime − noteTime（正 = 晚），游玩时的 inputTime 含
+`+userOffset`。校准采样用同一时钟公式但不叠加 `userOffset`，得到的是原始偏差。
+建议偏移 = **−原始偏差中位数** → 5ms 步进（半档远离零）→ ±300 钳制。当前设置只用于对照显示，
+不参与有效样本的建议计算；相同样本重复校准不会累加修正。
 
-本机 BEST 写 `user://scores.json`，外层按 Standard/Hardcore 分区。区内 strict v2/成功转换仍使用 `(packId, chartId, rulesetId, gameplayDigest)`；legacy-direct 仍使用 `packId:diff`。迁移前备份原文件，旧记录留在未分类历史，不推测模式或账号。Auto 不写成绩；BLEED/Mirror 不另拆 BEST。联网结算上传的是符合条件的本局记录，不是同步本机 BEST，见[交接：网络服务](handoff.md#24-网络服务)。
+本机 BEST 写 `user://scores.json`，外层按 Standard/Hardcore 分区。区内 strict v2/成功转换仍使用 `(packId, chartId, rulesetId, gameplayDigest)`；legacy-direct 仍使用 `packId:diff`。迁移前备份原文件，旧记录留在未分类历史，不推测模式或账号。Auto、录制、验证和用过调试跳转的本局不写 BEST，也不上报。非零起点和 F12 跳转只对 Editor/Internal 的非录制游玩开放；重开是独立新局。BLEED/Mirror 不另拆 BEST。联网结算上传的是符合条件的本局记录，不是同步本机 BEST，见[交接：网络服务](handoff.md#24-网络服务)。
 Music/Hit/UI 音量总线已接，但完整 Hit/UI 资产链路仍未完成。
 
 ## 11. 仍未确认的边界

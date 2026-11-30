@@ -65,7 +65,7 @@ public partial class SongSelect
         ApplySearchFilter();
         _rowBox.MoveChild(_detailCard, _rows[_packIdx].GetIndex());
         CallDeferred(nameof(EnsureSelectedRowVisible));
-        // 试听在 CompleteRefreshAll（谱面就绪）里启动。
+        // 谱面就绪且卡未收拢时，CompleteChartDetails 才启动试听。
     }
 
     private void CollapseCard()
@@ -74,8 +74,8 @@ public partial class SongSelect
             return;
         var focus = GetViewport().GuiGetFocusOwner();
         if (_packIdx >= 0 && focus != null && (focus == _detailCard || _detailCard.IsAncestorOf(focus))) _keyboardFold = _rows[_packIdx];
+        // 收拢取消独立的试听请求，但选中谱面没变，仍须让谱面加载完成以恢复 START。
         StopPreview();
-        _detailRequest.Invalidate();
         // 收拢动画期间展开态仍为 true：行维持隐藏、卡占位逐帧收缩，收完才换回普通行，
         // 避免收缩途中"行 + 半截卡"双重占高。途中再点行由 ExpandCard 干净反向。
         // 落点那一帧由 StepCardAnimations 拿到返回值后恢复普通行。
@@ -109,6 +109,8 @@ public partial class SongSelect
         {
             if (_expanded)
                 CollapseCard();
+            if (_packIdx >= 0)
+                _detailRequest.Invalidate();
             _browse.ClearSelection();
             ApplyEmptySelection();
             return;

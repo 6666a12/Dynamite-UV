@@ -557,6 +557,7 @@
   "Settings.ChartPreviewStart": "差分试听起点（秒）",
   "Settings.ChartPreviewDuration": "差分试听时长（秒）",
   "Settings.CharterRequired": "请至少填写一位谱师。",
+  "Settings.ChartersHint": "每行填写一位谱师，可使用标点。",
   "VideoExport.PreviewUnavailable": "当前差分无可用试听。",
   "VideoExport.ResultHelp": "评级动画完整播放后才开始计时。",
   "VideoExport.SavedPath": "输出文件：{0}"

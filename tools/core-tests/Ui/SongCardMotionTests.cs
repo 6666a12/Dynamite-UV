@@ -21,6 +21,7 @@ internal static class SongCardMotionTests
         check(!immediate.IsPresenting && !immediate.IsCollapsing && !immediate.Animating && immediate.ShownHeight == Row,
             "immediate collapse cannot leave a stuck presenting card");
         LandingPoints(check);
+        RoundedCollapseEndpoint(check);
         ReverseContinuesFromCurrentValue(check);
         MotionModes(check);
         TextGeneration(check);
@@ -55,6 +56,23 @@ internal static class SongCardMotionTests
             "the collapse landing point hands the expanded state back and settles");
         check(motion.Collapse(Full) == SongCardMotion.CollapseOutcome.Ignored,
             "collapsing a card that is not presenting does nothing");
+    }
+
+    private static void RoundedCollapseEndpoint(Action<bool, string> check)
+    {
+        var motion = new SongCardMotion(Row, 354f); // Actual detail-card geometry.
+        motion.Expand(cardWasHidden: true, Full);
+        motion.Advance(SongCardMotion.ResizeDuration, Full, 0);
+        motion.Collapse(Full);
+
+        // The eased float height rounds to the row one microsecond before the time limit.
+        var frame = motion.Advance(SongCardMotion.ResizeDuration - 0.000001, Full, 0);
+        check(frame.HeightChanged && motion.ShownHeight == Row && frame.CollapseLanded &&
+              !motion.IsPresenting && !motion.IsCollapsing && !motion.Animating,
+            "full collapse hands the row back when eased height rounds to its endpoint early");
+        frame = motion.Advance(0.033, Full, 0);
+        check(!frame.CollapseLanded && !frame.HeightChanged && !motion.IsPresenting,
+            "a rounded collapse endpoint is delivered exactly once and stays settled");
     }
 
     private static void ReverseContinuesFromCurrentValue(Action<bool, string> check)

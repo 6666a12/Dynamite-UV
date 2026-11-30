@@ -13,6 +13,7 @@ public static class BehaviorEquivalenceTests
         TestPressScan(check);
         TestVisualPoolPlanning(check);
         TestStealablePool(check);
+        SmoothPathTests.Run(check);
     }
 
     private static void TestVisualPoolPlanning(Action<bool, string> check)

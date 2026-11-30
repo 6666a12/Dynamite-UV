@@ -115,8 +115,10 @@ public partial class GameplayHudVerification : Node
                 bounds.MouseFilter == Control.MouseFilterEnum.Ignore &&
                 bounds.GetNode<ColorRect>("OpaqueStoryboardBackdrop").Color.A == 1f,
                 "replacement preserves gameplay layers and uses opaque bounded logical-stage backdrop");
-            fallback();
-            Require(backdropLayer.Visible && !slot.Visible, "failure restores original backdrop and hides replacement");
+            fallback(false);
+            Require(backdropLayer.Visible && !slot.Visible, "performance end restores original backdrop and hides replacement");
+            fallback(true);
+            Require(!backdropLayer.Visible && slot.Visible, "seeking into the performance reapplies the replacement");
             var keepStage = new GameplayStageRenderer { Position = new Vector2(0, 40) };
             root.AddChild(keepStage);
             keepStage.BuildCommunityStageChrome(40, gameplayHud: true);
