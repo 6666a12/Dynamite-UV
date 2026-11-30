@@ -60,6 +60,7 @@ public static class StoryboardValidation
         {
             var placed = StoryboardScenePreflight.CheckExpansion(document);
             StoryboardScenePreflight.CheckAuthoredGeometry(document, placed);
+            StoryboardCompiler.CheckMediaParticleBudget(document);
             return new(document);
         }
         catch (StoryboardError error) { return new(error.Diagnostic(document.SourceName)); }

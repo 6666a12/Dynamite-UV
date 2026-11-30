@@ -121,6 +121,12 @@ internal static class AuthorErrors
 
     internal static SourceCall? Capture() => Current.Value?.FindSource(new StackTrace(fNeedFileInfo: true));
 
+    internal static StoryboardAuthoringException Record(BuildDiagnostic diagnostic)
+    {
+        Current.Value?.Record(diagnostic);
+        return new(diagnostic);
+    }
+
     internal static StoryboardAuthoringException Create(BuildPhase phase, string message, SourceCall? call = null,
         SourceCall? related = null, string? objectId = null)
     {

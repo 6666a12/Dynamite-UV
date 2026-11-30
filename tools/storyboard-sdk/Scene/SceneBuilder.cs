@@ -7,15 +7,18 @@ public sealed class SceneBuilder
 {
     private readonly Dictionary<string, RegionRef> _regions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SceneFragment> _fragments = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SceneParticle> _particleTemplates = new(StringComparer.Ordinal);
     private readonly List<SceneNodeDraft> _roots = [];
+    private readonly List<SceneVideo> _videos = [];
+    private readonly List<SceneHud> _hud = [];
+    private readonly Dictionary<string, SourceCall?> _objectIds = SceneParent.NewIds();
     private (Backdrop Value, SourceCall? Call)? _backdrop;
 
     internal SceneBuilder(AssetRegistry assets)
     {
         Assets = assets;
-        var ids = SceneParent.NewIds();
-        Media = new(new(this, Clock.Media, _roots, ids));
-        Bars = new(new(this, Clock.Bar, _roots, ids));
+        Media = new(new(this, Clock.Media, _roots, _objectIds));
+        Bars = new(new(this, Clock.Bar, _roots, _objectIds));
     }
 
     public RootScope<MediaMs, MsDuration> Media { get; }
@@ -29,6 +32,42 @@ public sealed class SceneBuilder
         if (_backdrop is { } previous)
             throw SceneChecks.Error("Backdrop is already set.", call, previous.Call);
         _backdrop = (value, call);
+    }
+
+    public void Video(string id, VideoRef video, MediaMs at, MediaMs until, MediaMs sourceIn = default)
+    {
+        Assets.State.AssertAuthoring();
+        var call = SceneChecks.NewObjectId(_objectIds, id);
+        if (!Assets.Owns(video))
+            throw SceneChecks.Error("A video cue must use a video registered in this build.", call, id: id);
+        if (_videos.Count >= StoryboardVideoLimits.MaxClipCount)
+            throw SceneChecks.Error($"An author build may declare at most {StoryboardVideoLimits.MaxClipCount} video clips.", call, id: id);
+        if (until.Value <= at.Value)
+            throw SceneChecks.Error("Video interval requires at < until.", call, id: id);
+        if (!video.Snapshot.Info.ContainsEndMilliseconds((long)sourceIn.Value + until.Value - at.Value))
+            throw SceneChecks.Error($"Video interval extends past source '{video.Snapshot.File.RelativePath}'.", call, video.Call, id);
+        _objectIds.Add(id, call);
+        _videos.Add(new(new(id, video.Id, at.Value, until.Value, sourceIn.Value), video, call));
+    }
+
+    /// <summary>Authors a top-level HUD window in media milliseconds.</summary>
+    public HudBuilder<MediaMs> Hud(StoryboardHudTarget target, MediaMs from, MediaMs until) => Hud(Clock.Media, target, from, until);
+
+    /// <summary>Authors a top-level HUD window in exact chart bars.</summary>
+    public HudBuilder<BarTime> Hud(StoryboardHudTarget target, BarTime from, BarTime until) => Hud(Clock.Bar, target, from, until);
+
+    private HudBuilder<T> Hud<T>(Clock clock, StoryboardHudTarget target, T from, T until)
+    {
+        Assets.State.AssertAuthoring();
+        var call = AuthorErrors.Capture();
+        if (!Enum.IsDefined(target)) throw SceneChecks.Error("Unknown HUD target.", call);
+        var name = StoryboardHudTargetCodec.ToCanonicalName(target);
+        var start = SceneChecks.Position(clock, from, call, name);
+        var end = SceneChecks.Position(clock, until, call, name);
+        if (start >= end) throw SceneChecks.Error("HUD active interval requires from < until.", call, id: name);
+        var hud = new SceneHud(Assets.State, clock, name, new(start, end, call));
+        _hud.Add(hud);
+        return new(hud);
     }
 
     public RegionRef Region(string id, AssetRef image, int x, int y, int width, int height)
@@ -86,10 +125,24 @@ public sealed class SceneBuilder
         return new(this, fragment);
     }
 
-    internal (string Text, IReadOnlyList<AssetRef> Assets, IReadOnlyDictionary<int, SourceCall> Calls) Serialize()
+    /// <summary>Defines a top-level particle template; omit both image and look to use the built-in soft dot.</summary>
+    public ParticleTemplateBuilder ParticleTemplate(string id, ImageRef? asset = null, int? seed = null,
+        BlendMode? blend = null, ParticleLook? look = null)
+    {
+        Assets.State.AssertAuthoring();
+        var call = AuthorErrors.Capture();
+        AssetRegistry.ValidateId(id, call);
+        if (_particleTemplates.TryGetValue(id, out var previous))
+            throw SceneChecks.Error($"Particle template ID '{id}' is already defined.", call, previous.Call, id);
+        var particle = SceneParticle.Create(this, id, call, asset, seed, blend, look);
+        _particleTemplates.Add(id, particle);
+        return new(particle);
+    }
+
+    internal BuildSource Serialize()
     {
         Assets.State.AssertThread();
-        return SceneSerializer.Serialize(this, _backdrop, _fragments.Values, _roots);
+        return SceneSerializer.Serialize(this, _backdrop, _fragments.Values, _particleTemplates.Values, _roots, _videos, _hud);
     }
 }
 
@@ -129,7 +182,12 @@ public sealed class FragmentRef<T>
 public sealed class RootScope<T, D>
 {
     private readonly SceneParent _parent;
+    internal SceneParent Parent => _parent;
     internal RootScope(SceneParent parent) => _parent = parent;
+
+    /// <summary>Creates a top-level emitter. Omit both image and look to use the built-in soft dot.</summary>
+    public EmitterBuilder<T> Emitter(string id, ImageRef? asset = null, int order = 0, int? seed = null,
+        BlendMode? blend = null, ParticleLook? look = null) => _parent.Emitter<T>(id, asset, order, seed, blend, look);
 
     public SpriteBuilder<T> Sprite(string id, ImageRef image, int order = 0) => _parent.Sprite<T>(id, image, order);
     public SpriteBuilder<T> AnimatedSprite(string id, Sequence sequence, int order = 0) => _parent.AnimatedSprite<T>(id, sequence, order);
@@ -147,6 +205,7 @@ public sealed class RootScope<T, D>
 public sealed class BodyScope<T, D>
 {
     private readonly SceneParent _parent;
+    internal SceneParent Parent => _parent;
     internal BodyScope(SceneParent parent) => _parent = parent;
 
     public SpriteBuilder<T> Sprite(string id, ImageRef image, int order = 0) => _parent.Sprite<T>(id, image, order);
@@ -184,6 +243,13 @@ internal sealed class SceneParent(SceneBuilder scene, Clock clock, List<SceneNod
     internal SceneBuilder Scene => scene;
     internal Clock Clock => clock;
     internal static Dictionary<string, SourceCall?> NewIds() => new(StringComparer.Ordinal);
+
+    internal EmitterBuilder<T> Emitter<T>(string id, ImageRef? asset, int order, int? seed, BlendMode? blend, ParticleLook? look)
+    {
+        var call = Begin(id);
+        var particle = SceneParticle.Create(scene, id, call, asset, seed, blend, look);
+        return new(Add(new SceneEmitter(scene, clock, id, order, call, particle)));
+    }
 
     internal SpriteBuilder<T> Sprite<T>(string id, ImageRef image, int order)
     {
@@ -249,11 +315,7 @@ internal sealed class SceneParent(SceneBuilder scene, Clock clock, List<SceneNod
     private SourceCall? Begin(string id)
     {
         scene.Assets.State.AssertAuthoring();
-        var call = AuthorErrors.Capture();
-        AssetRegistry.ValidateId(id, call);
-        if (ids.TryGetValue(id, out var previous))
-            throw SceneChecks.Error($"Object ID '{id}' is already used in this scene or fragment.", call, previous, id);
-        return call;
+        return SceneChecks.NewObjectId(ids, id);
     }
 
     private N Add<N>(N node) where N : SceneNodeDraft
@@ -299,10 +361,20 @@ internal sealed class ScenePlacement(SceneBuilder scene, Clock clock, string id,
 }
 
 internal readonly record struct SceneRepeat(int Count, ExactBarTime Period, SourceCall? Call);
+internal sealed record SceneVideo(StoryboardVideoClip Clip, VideoRef Asset, SourceCall? Call);
 
 internal static class SceneChecks
 {
     internal const int MeasureLimit = 1_000_000;
+
+    internal static SourceCall? NewObjectId(Dictionary<string, SourceCall?> ids, string id)
+    {
+        var call = AuthorErrors.Capture();
+        AssetRegistry.ValidateId(id, call);
+        if (ids.TryGetValue(id, out var previous))
+            throw Error($"Object ID '{id}' is already used in this scene or fragment.", call, previous, id);
+        return call;
+    }
 
     internal static StoryboardAuthoringException Error(string message, SourceCall? call, SourceCall? related = null,
         string? id = null) => AuthorErrors.Create(BuildPhase.Generate, message, call, related, id);
@@ -310,10 +382,7 @@ internal static class SceneChecks
     internal static StoryboardAuthoringException FinishError(string message, SourceCall? call, SourceCall? related = null,
         string? id = null) => AuthorErrors.Create(BuildPhase.Serialize, message, call, related, id);
 
-    internal static StoryboardAuthoringException NodeLimitError(SourceCall? call = null, string? id = null) =>
-        FinishError($"Storyboard source node count exceeds {StoryboardLimits.MaxNodes}.", call, id: id);
-
-    internal static ExactBarTime Position<T>(Clock clock, T value, SourceCall? call, string id)
+    internal static ExactBarTime Position<T>(Clock clock, T value, SourceCall? call, string id, ExactBarTime? bodyLength = null)
     {
         var exact = value switch
         {
@@ -322,6 +391,8 @@ internal static class SceneChecks
             _ => throw Error("Time position does not match this scene's clock.", call, id: id)
         };
         if (exact > TimeLimit(clock)) throw Error("Time position exceeds the storyboard timeline limit.", call, id: id);
+        if (bodyLength is { } length && exact > length)
+            throw Error("Time is outside the enclosing clip or fragment body.", call, id: id);
         return exact;
     }
 

@@ -198,7 +198,6 @@ NATIVE = {0: "linear", 1: "quad-out", 2: "quad-in", 3: "quad-in", 4: "quad-out",
           5: "quad-in-out", 15: "sine-in", 16: "sine-out", 17: "sine-in-out"}
 STAGE_SCALE = 1080 / 480
 MAX_COUNT, MAX_DIMENSION = 1024, 4096
-MAX_NODES, MAX_SCRIPT = 12_000, 2 << 20
 MAX_PNG = 16 << 20
 PREVIEW_COUNT, PREVIEW_PIXELS, PREVIEW_PNG_TOTAL = 128, 25_165_824, 48 << 20
 MAX_EXPANDED_COMMANDS, MAX_FRAME_STEPS = 100_000, 100_000
@@ -523,8 +522,7 @@ def build(source, chart, output, begin, end, line_width, audit_only, preview_bud
     asset_limit = PREVIEW_COUNT if preview_budget else MAX_COUNT
     pixel_limit = PREVIEW_PIXELS if preview_budget else None
     for value, limit, label in ((len(unique), asset_limit, "assets"), (pixels, pixel_limit, "texture pixels"),
-                                (max(max(tx.size) for tx in unique), MAX_DIMENSION, "texture dimension"),
-                                (nodes, MAX_NODES, "KDL nodes"), (len(encoded), MAX_SCRIPT, "script bytes")):
+                                (max(max(tx.size) for tx in unique), MAX_DIMENSION, "texture dimension")):
         if limit is not None and value > limit:
             over.append(f"{label} {value:,} > {limit:,}")
     result = {

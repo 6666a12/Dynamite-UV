@@ -15,14 +15,19 @@ public partial class StoryboardCanvas : Node2D
     internal IReadOnlyList<StoryboardClipRect> Clips => _sampler.Clips;
     private readonly Func<StoryboardImage, Texture2D?> _resolveTexture;
     internal Texture2D? ResolveTexture(StoryboardImage image) => _resolveTexture(image);
+    internal Texture2D? ResolveRectTexture(in StoryboardDrawItem item) => item.Kind == StoryboardDrawKind.SoftParticle
+        ? StoryboardParticleTextures.Resolve(ParticleShape(item))
+        : item.Image is { } image ? ResolveTexture(image) : null;
+    private static StoryboardParticleShape ParticleShape(in StoryboardDrawItem item) => item.ParticleShape ?? StoryboardParticleShape.SoftDot;
     public StoryboardGradientPage? Gradients { get; set; }
     private readonly CanvasItemMaterial _add = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+    private readonly StoryboardParticleGlowDrawing _particleGlow = new();
     private readonly StoryboardSampler _sampler;
     private readonly bool _batchSprites;
     private Mesh? _spriteQuad;
     private int _reservedInstances;
     private bool _released;
-    private const int MinBatchSprites = 32;
+    private const int MinBatchSize = 32;
     private double _sampleTime = double.NaN;
     public int ActiveDrawItems => _items.Count;
     public int DrawRuns { get; private set; }
@@ -63,6 +68,7 @@ public partial class StoryboardCanvas : Node2D
         // Drop retained commands before freeing their native mesh, material and image references.
         foreach (var run in _runs) run.ReleaseDrawing();
         _spriteQuad?.Dispose();
+        _particleGlow.Dispose();
         Gradients = null;
         _add.Dispose();
     }
@@ -77,33 +83,71 @@ public partial class StoryboardCanvas : Node2D
         for (var start = 0; start < _items.Count;)
         {
             var style = _items[start];
-            // Filled shapes use linear gradient lookup regardless of a sprite's sampling choice.
             var filter = Filter(style);
-            var end = start + 1;
-            var batchable = _batchSprites && CanBatch(style);
-            while (end < _items.Count && _items[end].Blend == style.Blend && Filter(_items[end]) == filter)
+            if (StoryboardParticleGlowDrawing.TryGet(style, out var glow))
             {
-                // Keep an existing state run whole. Fragmenting alternating textures into hundreds
-                // of CanvasItems is worse than using the original direct-draw path for that run.
-                batchable = batchable && CanBatch(_items[end]) && _items[end].Image == style.Image;
+                var glowEnd = start + 1;
+                while (glowEnd < _items.Count && SameGlowRun(style, _items[glowEnd])) glowEnd++;
+                SubmitRun(run++, start, glowEnd, style.Blend, filter, batchable: false, glow);
+                start = glowEnd;
+                continue;
+            }
+            var canBatch = _batchSprites && style.Blend == StoryboardBlend.Normal;
+            var partStart = start;
+            var batchableSprite = canBatch && IsBatchableSprite(style);
+            var end = start;
+            while (end < _items.Count)
+            {
+                var item = _items[end];
+                if (item.Blend != style.Blend || Filter(item) != filter || StoryboardParticleGlowDrawing.TryGet(item, out _)) break;
+                if (canBatch && IsBatchableParticle(item))
+                {
+                    var particleStart = end++;
+                    while (end < _items.Count && IsBatchableParticle(_items[end]) &&
+                           SameEmitter(item, _items[end]) && ParticleShape(item) == ParticleShape(_items[end])) end++;
+                    if (end - particleStart >= MinBatchSize)
+                    {
+                        // Only split state runs around long particle stretches. Small bursts and
+                        // alternating textures use the same direct-draw run in original order.
+                        if (particleStart > partStart)
+                            SubmitRun(run++, partStart, particleStart, style.Blend, filter, batchableSprite);
+                        SubmitRun(run++, particleStart, end, style.Blend, filter, batchable: true);
+                        partStart = end;
+                        batchableSprite = end < _items.Count && IsBatchableSprite(_items[end]);
+                    }
+                    else
+                        batchableSprite = false;
+                    continue;
+                }
+                batchableSprite = batchableSprite && IsBatchableSprite(item) && item.Image == _items[partStart].Image;
                 end++;
             }
-            if (run == _runs.Count)
-            {
-                var child = new StoryboardDrawRun(this);
-                AddChild(child);
-                _runs.Add(child);
-            }
-            var node = _runs[run++];
-            var material = style.Blend == StoryboardBlend.Add ? _add : null;
-            if (node.Material != material) node.Material = material;
-            if (node.TextureFilter != filter) node.TextureFilter = filter;
-            var useBatch = batchable && end - start >= MinBatchSprites;
-            if (node.SetRange(start, end, useBatch)) SpriteBatches++;
+            if (end > partStart) SubmitRun(run++, partStart, end, style.Blend, filter, batchableSprite);
             start = end;
         }
         for (var i = run; i < DrawRuns; i++) _runs[i].Hide();
         DrawRuns = run;
+    }
+
+    private void SubmitRun(int run, int start, int end, StoryboardBlend blend, TextureFilterEnum filter,
+        bool batchable, StoryboardParticleGlow glow = default)
+    {
+        if (run == _runs.Count)
+        {
+            var child = new StoryboardDrawRun(this);
+            AddChild(child);
+            _runs.Add(child);
+        }
+        var node = _runs[run];
+        Material? material = blend == StoryboardBlend.Add ? _add : null;
+        if (glow.Strength > 0f)
+        {
+            var item = _items[start];
+            material = _particleGlow.Material(blend, item.Kind == StoryboardDrawKind.SoftParticle ? ParticleShape(item) : null, glow);
+        }
+        if (node.Material != material) node.Material = material;
+        if (node.TextureFilter != filter) node.TextureFilter = filter;
+        if (node.SetRange(start, end, batchable && end - start >= MinBatchSize)) SpriteBatches++;
     }
 
     internal static float Encode(float value) => value <= 0.0031308f
@@ -112,9 +156,18 @@ public partial class StoryboardCanvas : Node2D
     internal static Color Modulation(in StoryboardDrawItem item) => new(
         Encode(item.Tint.X), Encode(item.Tint.Y), Encode(item.Tint.Z), item.Opacity);
 
-    private static bool CanBatch(in StoryboardDrawItem item) =>
-        item.Kind == StoryboardDrawKind.Sprite && item.Blend == StoryboardBlend.Normal &&
-        item.Image is not null && item.ClipCount == 0;
+    private static bool IsBatchableSprite(in StoryboardDrawItem item) =>
+        item.Kind == StoryboardDrawKind.Sprite && item.Image is not null && item.ClipCount == 0;
+
+    private static bool IsBatchableParticle(in StoryboardDrawItem item) =>
+        item.Kind == StoryboardDrawKind.SoftParticle && item.Blend == StoryboardBlend.Normal && item.ClipCount == 0 &&
+        !StoryboardParticleGlowDrawing.TryGet(item, out _);
+
+    private static bool SameEmitter(in StoryboardDrawItem a, in StoryboardDrawItem b) => a.Id == b.Id && a.Instance == b.Instance;
+
+    private static bool SameGlowRun(in StoryboardDrawItem a, in StoryboardDrawItem b) =>
+        SameEmitter(a, b) && a.Kind == b.Kind && a.ParticleShape == b.ParticleShape &&
+        a.Blend == b.Blend && Filter(a) == Filter(b) && a.ParticleGlow == b.ParticleGlow && b.ClipCount == 0;
 
     private static TextureFilterEnum Filter(in StoryboardDrawItem item) => item.Sampling == StoryboardSampling.Nearest &&
         item.Kind == StoryboardDrawKind.Sprite ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
@@ -153,7 +206,7 @@ internal sealed partial class StoryboardDrawRun : Node2D
         var wasHidden = !Visible;
         var previousTexture = _batchTexture;
         var capacity = batch ? StoryboardSpriteBatch.CapacityFor(end - begin) : 0;
-        if (batch && _owner.Items[begin].Image is { } image && _owner.ResolveTexture(image) is { } texture &&
+        if (batch && _owner.ResolveRectTexture(_owner.Items[begin]) is { } texture &&
             _owner.ReserveInstances(capacity - (_batch?.Capacity ?? 0)))
         {
             _batch ??= new StoryboardSpriteBatch(_owner.SpriteQuad);
@@ -194,12 +247,16 @@ internal sealed partial class StoryboardDrawRun : Node2D
         for (var i = _begin; i < _end; i++)
         {
             var item = _owner.Items[i];
-            if (!(item.Opacity > 0) || !StoryboardGeometry.CanBeVisible(item)) continue;
-            if (item.Image is { } binding && item.ClipCount == 0)
+            var hasGlow = StoryboardParticleGlowDrawing.TryGet(item, out var glow);
+            if (!(item.Opacity > 0) || !StoryboardGeometry.CanBeVisible(item, glow.Width)) continue;
+            if (item.Kind == StoryboardDrawKind.SoftParticle || (item.Image is not null && item.ClipCount == 0))
             {
-                if (_owner.ResolveTexture(binding) is not { } texture) continue;
+                if (_owner.ResolveRectTexture(item) is not { } texture) continue;
                 DrawSetTransformMatrix(StoryboardCanvas.ToGodot(item.Transform));
-                DrawTextureRect(texture, new Rect2(0, 0, item.Width, item.Height), false, StoryboardCanvas.Modulation(item));
+                if (hasGlow)
+                    StoryboardParticleGlowDrawing.Draw(this, item, texture, glow.Width);
+                else
+                    DrawTextureRect(texture, new Rect2(0, 0, item.Width, item.Height), false, StoryboardCanvas.Modulation(item));
                 continue;
             }
             DrawSetTransformMatrix(Transform2D.Identity);

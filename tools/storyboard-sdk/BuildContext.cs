@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
-using DynamiteUniverse.Shared.Storyboard;
 
 namespace DynamiteUniverse.Storyboard.Sdk;
 
@@ -28,6 +27,7 @@ public sealed record PlannedNote(string Id, V2NoteType Type, Track Track, BarTim
 
 public sealed class ChartView
 {
+    private const int MaxBeatGridPoints = 12_000;
     private readonly BuildState _state;
     private readonly V2BpmTimeline _timeline;
     private readonly PlannedNote[] _notes;
@@ -58,8 +58,8 @@ public sealed class ChartView
         var resolution = 4L * subdivisions;
         var first = Ceiling(from.Exact * resolution);
         var end = Ceiling(until.Exact * resolution);
-        if (end - first > StoryboardLimits.MaxNodes)
-            throw AuthorErrors.Create(BuildPhase.Generate, $"Beat grid exceeds {StoryboardLimits.MaxNodes} points.");
+        if (end - first > MaxBeatGridPoints)
+            throw AuthorErrors.Create(BuildPhase.Generate, $"Beat grid exceeds {MaxBeatGridPoints} points.");
         var values = new BarTime[(int)(end - first)];
         for (var i = 0; i < values.Length; i++) values[i] = BarTime.FromExact(ExactBarTime.FromFraction(first + i, resolution));
         return Array.AsReadOnly(values);

@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.20)
+project(DynamiteUniverseStoryboardCpp LANGUAGES CXX)
+
+add_library(du_storyboard_cpp INTERFACE)
+add_library(du::storyboard ALIAS du_storyboard_cpp)
+target_compile_features(du_storyboard_cpp INTERFACE cxx_std_20)
+target_include_directories(du_storyboard_cpp INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+if(MSVC)
+    target_compile_options(du_storyboard_cpp INTERFACE /utf-8)
+endif()
+
+option(DU_STORYBOARD_CPP_BUILD_EXAMPLE "Build the C++ side of the dual-language fixture" OFF)
+if(DU_STORYBOARD_CPP_BUILD_EXAMPLE)
+    add_executable(du_storyboard_example examples/parity_worker.cpp)
+    target_link_libraries(du_storyboard_example PRIVATE du::storyboard)
+    set_target_properties(du_storyboard_example PROPERTIES CXX_EXTENSIONS OFF)
+endif()

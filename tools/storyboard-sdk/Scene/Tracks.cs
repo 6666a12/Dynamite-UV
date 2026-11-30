@@ -21,6 +21,7 @@ public static class Props
     public static Property<bool> FlipX { get; } = new(new("flip-x", false, IsBoolean: true));
     public static Property<bool> FlipY { get; } = new(new("flip-y", false, IsBoolean: true));
     public static Property<Rgb> Tint { get; } = new(new("tint", false));
+    public static Property<BlendMode> Blend { get; } = new(new("blend", false, IsBlend: true));
 }
 
 public sealed class ClipProperty
@@ -39,24 +40,69 @@ public static class ClipProps
 
 public sealed class TrackBuilder<T, TValue>
 {
-    private readonly SceneObject _node;
+    private readonly BuildState _state;
+    private readonly Clock _clock;
+    private readonly string _id;
     private readonly SceneTrack _track;
+    private readonly ExactBarTime? _bodyLength;
 
-    internal TrackBuilder(SceneObject node, SceneTrack track) { _node = node; _track = track; }
+    internal TrackBuilder(SceneObject node, SceneTrack track) : this(node.Scene.Assets.State, node.Clock, node.Id, track, node.BodyLength) { }
+
+    internal TrackBuilder(BuildState state, Clock clock, string id, SceneTrack track, ExactBarTime? bodyLength = null)
+    {
+        _state = state;
+        _clock = clock;
+        _id = id;
+        _track = track;
+        _bodyLength = bodyLength;
+    }
 
     public TrackBuilder<T, TValue> Key(T at, TValue value, Ease? easeToNext = null)
     {
-        var call = _node.Begin();
-        var exact = _node.ReadTime(at, call);
+        _state.AssertAuthoring();
+        var call = AuthorErrors.Capture();
+        if (_track.Intervals.Count != 0)
+            throw SceneChecks.Error("Track cannot mix keys and segments.", call, _track.Intervals[0].Call, _id);
+        var exact = SceneChecks.Position(_clock, at, call, _id, _bodyLength);
         if (_track.Keys.Count > 0 && exact <= _track.Keys[^1].At)
             throw SceneChecks.Error($"Track '{_track.Spec.Name}' keys must be strictly increasing.", call,
-                _track.Keys[^1].Call, _node.Id);
-        if (_track.Spec.IsBoolean && easeToNext is not null && !ReferenceEquals(easeToNext, Ease.Step))
-            throw SceneChecks.Error("Boolean track keys accept only step easing.", call, id: _node.Id);
-        if (value is null) throw SceneChecks.Error("Track key requires a value.", call, id: _node.Id);
-        _track.Spec.Validate(value, call, _node.Id);
+                _track.Keys[^1].Call, _id);
+        CheckEase(easeToNext, call);
+        if (value is null) throw SceneChecks.Error("Track key requires a value.", call, id: _id);
+        _track.Spec.Validate(value, call, _id);
         _track.Keys.Add(new(exact, value, easeToNext, call));
         return this;
+    }
+
+    public TrackBuilder<T, TValue> Segment(T from, T until, TValue startValue, TValue endValue, Ease? ease = null,
+        double progressFrom = 0, double progressUntil = 1)
+    {
+        _state.AssertAuthoring();
+        var call = AuthorErrors.Capture();
+        if (_track.Keys.Count != 0)
+            throw SceneChecks.Error("Track cannot mix keys and segments.", call, _track.Keys[0].Call, _id);
+        var a = SceneChecks.Position(_clock, from, call, _id, _bodyLength);
+        var b = SceneChecks.Position(_clock, until, call, _id, _bodyLength);
+        if (a >= b) throw SceneChecks.Error("Track segment requires from < until.", call, id: _id);
+        if (_track.Intervals.Count > 0 && a < _track.Intervals[^1].End)
+            throw SceneChecks.Error($"Track '{_track.Spec.Name}' segments overlap or are out of order.", call,
+                _track.Intervals[^1].Call, _id);
+        SceneChecks.Number(progressFrom, 0, 1, "Segment progress from", call, _id);
+        SceneChecks.Number(progressUntil, 0, 1, "Segment progress until", call, _id);
+        if (progressFrom >= progressUntil)
+            throw SceneChecks.Error("Track segment requires progressFrom < progressUntil.", call, id: _id);
+        CheckEase(ease, call);
+        if (startValue is null || endValue is null) throw SceneChecks.Error("Track segment requires both values.", call, id: _id);
+        _track.Spec.Validate(startValue, call, _id);
+        _track.Spec.Validate(endValue, call, _id);
+        _track.Intervals.Add(new(a, b, startValue, endValue, ease, call, progressFrom, progressUntil));
+        return this;
+    }
+
+    private void CheckEase(Ease? ease, SourceCall? call)
+    {
+        if (_track.Spec.IsDiscrete && ease is not null && !ReferenceEquals(ease, Ease.Step))
+            throw SceneChecks.Error("Discrete tracks accept only step easing.", call, id: _id);
     }
 }
 
@@ -103,7 +149,7 @@ public sealed class PathBuilder<T>
     public PathBuilder<T> CubicTo(T at, Point2 to, Point2 control1, Point2 control2, Ease? ease = null) =>
         Add(at, to, control1, control2, ease);
 
-    private PathBuilder<T> Add(T at, Point2 to, Point2? control1, Point2? control2, Ease? ease)
+    internal PathBuilder<T> Add(T at, Point2 to, Point2? control1, Point2? control2, Ease? ease, SourceCall? outgoingCall = null)
     {
         var call = _node.Begin();
         if (_path.Keys.Count == 0)
@@ -113,9 +159,9 @@ public sealed class PathBuilder<T>
         if (exact <= previous.At)
             throw SceneChecks.Error("Path keys must be strictly increasing.", call, previous.Call, _node.Id);
         Point(to, "Path point", call);
-        if (control1 is { } first) Point(first, "First path control", call);
-        if (control2 is { } second) Point(second, "Second path control", call);
-        _path.Keys[^1] = previous with { Ease = ease, Control1 = control1, Control2 = control2, OutgoingCall = call };
+        if (control1 is { } first) Point(first, "First path control", outgoingCall ?? call);
+        if (control2 is { } second) Point(second, "Second path control", outgoingCall ?? call);
+        _path.Keys[^1] = previous with { Ease = ease, Control1 = control1, Control2 = control2, OutgoingCall = outgoingCall ?? call };
         _path.Keys.Add(new(exact, to, call));
         return this;
     }
@@ -128,11 +174,15 @@ public sealed class PathBuilder<T>
 }
 
 internal sealed record PropertySpec(string Name, bool GroupAllowed, double Min = -SceneChecks.MeasureLimit,
-    double Max = SceneChecks.MeasureLimit, bool IsPosition = false, bool IsBoolean = false)
+    double Max = SceneChecks.MeasureLimit, bool IsPosition = false, bool IsBoolean = false, bool IsBlend = false)
 {
+    internal bool IsDiscrete => IsBoolean || IsBlend;
+
     internal void Validate(object value, SourceCall? call, string id)
     {
         if (value is double number) SceneChecks.Number(number, Min, Max, Name, call, id);
+        if (value is BlendMode blend && blend is not (BlendMode.Normal or BlendMode.Add))
+            throw SceneChecks.Error("Unknown blend mode.", call, id: id);
     }
 }
 
@@ -144,45 +194,28 @@ internal sealed class SceneTrack(PropertySpec spec, SourceCall? call, bool helpe
     internal List<SceneKey> Keys { get; } = [];
     internal List<SceneInterval> Intervals { get; } = [];
 
-    internal IReadOnlyList<SceneKey> Finish(string id)
+    internal IReadOnlyList<SceneKey> FinishKeys(string id)
     {
-        if (!IsHelper)
-        {
-            if (Keys.Count == 0) throw SceneChecks.FinishError($"Track '{Spec.Name}' requires a key.", Call, id: id);
-            if (Keys[^1] is { Ease: not null } last)
-                throw SceneChecks.FinishError($"The final key of track '{Spec.Name}' cannot have outgoing easing.",
-                    last.Call ?? Call, id: id);
-            return Keys;
-        }
+        if (Keys.Count == 0) throw SceneChecks.FinishError($"Track '{Spec.Name}' requires a key or segment.", Call, id: id);
+        if (Keys[^1] is { Ease: not null } last)
+            throw SceneChecks.FinishError($"The final key of track '{Spec.Name}' cannot have outgoing easing.", last.Call ?? Call, id: id);
+        return Keys;
+    }
 
-        // Every interval adds at least one end key, even when adjacent starts coalesce.
-        if (Intervals.Count >= StoryboardLimits.MaxNodes) throw SceneChecks.NodeLimitError(Call, id);
-        var keys = new List<SceneKey>(Intervals.Count * 2);
-        foreach (var piece in Intervals.OrderBy(interval => interval.Start))
-        {
-            var start = new SceneKey(piece.Start, piece.From, piece.Ease, piece.Call);
-            if (keys.Count == 0) keys.Add(start);
-            else
-            {
-                var previous = keys[^1];
-                if (start.At < previous.At)
-                    throw SceneChecks.FinishError($"Track '{Spec.Name}' has overlapping intervals.", start.Call,
-                        previous.Call, id);
-                if (!Equals(start.Value, previous.Value))
-                    throw SceneChecks.FinishError($"Track '{Spec.Name}' intervals have different boundary values; use an explicit track.",
-                        start.Call, previous.Call, id);
-                if (start.At == previous.At) keys[^1] = start;
-                else keys.Add(start);
-            }
-            keys.Add(new(piece.End, piece.To, null, piece.Call));
-        }
-        return keys;
+    internal SceneInterval[] FinishSegments(string id)
+    {
+        var intervals = IsHelper ? Intervals.OrderBy(interval => interval.Start).ToArray() : Intervals.ToArray();
+        for (var i = 1; i < intervals.Length; i++)
+            if (intervals[i].Start < intervals[i - 1].End)
+                throw SceneChecks.FinishError($"Track '{Spec.Name}' has overlapping intervals.", intervals[i].Call,
+                    intervals[i - 1].Call, id);
+        return intervals;
     }
 }
 
 internal readonly record struct SceneKey(ExactBarTime At, object Value, Ease? Ease, SourceCall? Call);
 internal readonly record struct SceneInterval(ExactBarTime Start, ExactBarTime End, object From, object To,
-    Ease? Ease, SourceCall? Call);
+    Ease? Ease, SourceCall? Call, double ProgressFrom = 0, double ProgressUntil = 1);
 
 internal sealed class ScenePath(SourceCall? call)
 {

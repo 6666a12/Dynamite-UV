@@ -8,6 +8,7 @@ namespace DynamiteUniverse.Shared.Storyboard;
 public sealed class StoryboardSampler
 {
     private readonly SamplerRoot[] _roots;
+    private readonly SamplerHudWindow[]?[] _hud;
     private readonly IReadOnlyDictionary<string, string> _assetPaths;
     private readonly List<StoryboardClipRect> _clips;
     private readonly StoryboardClipRect[] _clipStack = new StoryboardClipRect[StoryboardLimits.MaxDepth];
@@ -19,13 +20,17 @@ public sealed class StoryboardSampler
     public IReadOnlyList<StoryboardClipRect> Clips { get; }
     public int MaxDrawItems { get; }
 
+    /// <summary>Whether the storyboard declares any HUD override windows.</summary>
+    public bool HasHudOverrides => _hud.Length > 0;
+
     /// <summary>Authored gradient drawables in stable draw order, with repeat instances sharing the same gradient.</summary>
     public IReadOnlyList<StoryboardGradient> Gradients { get; }
 
     internal StoryboardSampler(SamplerRoot[] roots, IReadOnlyDictionary<string, string> assetPaths,
-        IReadOnlyList<StoryboardGradient> gradients, int drawCount, int clipCapacity)
+        IReadOnlyList<StoryboardGradient> gradients, int drawCount, int clipCapacity, SamplerHudWindow[]?[] hud)
     {
         _roots = roots;
+        _hud = hud;
         _assetPaths = assetPaths;
         Gradients = gradients;
         MaxDrawItems = drawCount;
@@ -75,6 +80,34 @@ public sealed class StoryboardSampler
             SampleNode(root.Node, root.Moments, mediaSeconds, Matrix3x2.Identity, 0, destination, null);
     }
 
+    /// <summary>Samples the visual override for one target at an uncalibrated media second.
+    /// Outside its half-open active windows (and for invalid input) returns stock opacity and tint.</summary>
+    public StoryboardHudStyle SampleHud(StoryboardHudTarget target, double mediaSeconds)
+    {
+        if ((uint)target >= (uint)_hud.Length || _hud[(int)target] is not { } windows ||
+            !double.IsFinite(mediaSeconds) || mediaSeconds < 0)
+            return StoryboardHudStyle.Stock;
+
+        var lo = 0;
+        var hi = windows.Length;
+        while (lo < hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (mediaSeconds >= windows[mid].Window.From) lo = mid + 1;
+            else hi = mid;
+        }
+        if (lo == 0 || mediaSeconds >= windows[lo - 1].Window.Until) return StoryboardHudStyle.Stock;
+        ref readonly var cue = ref windows[lo - 1];
+        var moments = cue.Window.Moments;
+        var opacity = cue.Opacity is { } alphaKeys
+            ? TrackAt(alphaKeys, new(cue.Base.Opacity, 0, 0), moments, mediaSeconds, unit: true).X
+            : cue.Base.Opacity;
+        var tint = cue.Base.Tint;
+        if (cue.Tint is { } rgbKeys && mediaSeconds >= moments[rgbKeys[0].Index].Seconds)
+            tint = TrackAt(rgbKeys, default, moments, mediaSeconds, unit: true);
+        return new(opacity, tint);
+    }
+
     private void SampleNode(SamplerNode node, SamplerTimeTable moments, double seconds, Matrix3x2 parent,
         int clipCount, List<StoryboardDrawItem> destination, StoryboardInstance? instance)
     {
@@ -96,6 +129,11 @@ public sealed class StoryboardSampler
         }
         if (node.First >= 0 && (seconds < moments[node.First].Seconds || seconds >= moments[node.Last].Seconds))
             return;
+        if (node.Emitter is { } emitter)
+        {
+            emitter.Sample(node, seconds, destination);
+            return;
+        }
         if (PropertyAt(node, Property.Visible, moments, seconds).X == 0) return;
 
         var transform = node.BaseTransform;
@@ -122,7 +160,8 @@ public sealed class StoryboardSampler
         var image = node.Frames is { } frames ? StoryboardSequenceTiming.ImageAt(frames, moments[node.First], seconds) : node.Image;
         destination.Add(new(node.Id, node.DrawKind, node.Size.X, node.Size.Y, local * world, image, node.Gradient,
             PropertyAt(node, Property.Opacity, moments, seconds).X, PropertyAt(node, Property.Tint, moments, seconds),
-            node.Blend, node.Sampling, ClipSlice(clipCount), clipCount) { Instance = instance });
+            (StoryboardBlend)(int)PropertyAt(node, Property.Blend, moments, seconds).X,
+            node.Sampling, ClipSlice(clipCount), clipCount) { Instance = instance });
     }
 
     // Compile-time constants and sampled properties must use the same arithmetic; in
@@ -190,7 +229,9 @@ public sealed class StoryboardSampler
         ref readonly var start = ref moments[key.Index];
         if (seconds == start.Seconds) return key.Value;
         ref readonly var end = ref keys[lo];
-        var progress = key.Easing.Evaluate(SegmentProgress(moments, key.Index, end.Index, seconds));
+        var localProgress = SegmentProgress(moments, key.Index, end.Index, seconds);
+        if (key.Curve is { } curve) return curve.Sample(key.Easing, localProgress, unit, clip);
+        var progress = key.Easing.Evaluate(localProgress);
         return clip ? new(StoryboardEasing.InterpolateClip(key.Value.X, end.Value.X, progress), 0, 0)
             : StoryboardEasing.Interpolate(key.Value, end.Value, progress, unit);
     }

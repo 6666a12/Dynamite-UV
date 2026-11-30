@@ -40,6 +40,47 @@ internal static class StoryboardScenePreflight
         }
     }
 
+    // Asset-only checks also used for authored attachments without a BPM timeline.
+    internal static void CheckAttachmentImages(StoryboardDocument document, Dictionary<string, StoryboardTextureSize> sizes,
+        CancellationToken cancellation)
+    {
+        foreach (var region in document.RegionDeclarations)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var size = sizes[region.AssetId];
+            CheckRegion(region, size.Width, size.Height);
+            sizes.Add(region.Id, new(region.Crop.Width, region.Crop.Height));
+        }
+        foreach (var root in document.Roots) VisitImages(root);
+        foreach (var fragment in document.Fragments)
+            try { foreach (var child in fragment.Children) VisitImages(child); }
+            catch (StoryboardError error) { error.AddFragmentContext(fragment.Id); throw; }
+
+        void VisitImages(SceneNode node)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (node.Sequence is { Frames: var frames })
+            {
+                var first = sizes[frames[0].ImageId];
+                foreach (var frame in frames)
+                    CheckSequenceSize(sizes[frame.ImageId] == first, frame.Point, node.Id);
+            }
+            foreach (var child in node.Children) VisitImages(child);
+        }
+    }
+
+    internal static void CheckRegion(RegionDeclaration region, int width, int height)
+    {
+        var crop = region.Crop;
+        if ((long)crop.X + crop.Width > width || (long)crop.Y + crop.Height > height)
+            throw new StoryboardError("UVSB051", region.Point, region.Id, "Region is outside asset dimensions.");
+    }
+
+    internal static void CheckSequenceSize(bool matches, SourcePoint point, string id)
+    {
+        if (!matches) throw new StoryboardError("UVSB053", point, id, "All sequence frames must have the same visible dimensions.");
+    }
+
     private static void Visit(SceneNode node, StoryboardGeometryBounds parent)
     {
         if (node.Fragment is { } fragment)

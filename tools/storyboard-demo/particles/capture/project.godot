@@ -1,0 +1,20 @@
+; Local capture tool. This project does not run or export either product app.
+config_version=5
+
+[application]
+config/name="Afterlight / UVSB Particle Capture"
+run/main_scene="res://Capture.tscn"
+boot_splash/show_image=false
+config/features=PackedStringArray("4.7", "C#", "Mobile")
+
+[display]
+window/size/viewport_width=960
+window/size/viewport_height=540
+window/vsync/vsync_mode=0
+
+[dotnet]
+project/assembly_name="ParticlesCapture"
+
+[rendering]
+renderer/rendering_method="mobile"
+environment/defaults/default_clear_color=Color(0.0196078,0.0352941,0.0627451,1)

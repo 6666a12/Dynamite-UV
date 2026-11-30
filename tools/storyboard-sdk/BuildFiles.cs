@@ -8,6 +8,8 @@ namespace DynamiteUniverse.Storyboard.Sdk;
 
 internal static class BuildFiles
 {
+    private const int CopyBufferSize = 128 * 1024;
+
     internal static string LocalFullPath(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) ||
@@ -68,7 +70,7 @@ internal static class BuildFiles
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var directories = new Stack<(string Relative, string Source, string Destination)>();
         directories.Push(("", root, staging));
-        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
         try
         {
             while (directories.TryPop(out var current))
@@ -100,19 +102,30 @@ internal static class BuildFiles
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    private static void CopyRegular(string source, string destination, byte[] buffer, CancellationToken cancellation)
+    internal static void CopyRegular(string source, string destination, long maxBytes, CancellationToken cancellation)
     {
-        using var input = StoryboardLocalFiles.OpenRegular(source, long.MaxValue, out var remaining);
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        try { CopyRegular(source, destination, buffer, cancellation, maxBytes, allowEmpty: false); }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    private static void CopyRegular(string source, string destination, byte[] buffer, CancellationToken cancellation,
+        long maxBytes = long.MaxValue, bool allowEmpty = true)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        using var input = StoryboardLocalFiles.OpenRegular(source, maxBytes, out var remaining, allowEmpty);
         using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         while (remaining > 0)
         {
             cancellation.ThrowIfCancellationRequested();
-            var count = (int)Math.Min(buffer.Length, remaining);
+            var count = (int)Math.Min(CopyBufferSize, remaining);
             input.ReadExactly(buffer.AsSpan(0, count));
+            cancellation.ThrowIfCancellationRequested();
             output.Write(buffer.AsSpan(0, count));
             remaining -= count;
         }
-        if (input.ReadByte() != -1) throw new InvalidDataException("A package file changed size during snapshotting.");
+        cancellation.ThrowIfCancellationRequested();
+        if (input.ReadByte() != -1) throw new InvalidDataException("A local file changed size during snapshotting.");
     }
 
     internal static V2ResolvedChart OpenChart(string root, string id)

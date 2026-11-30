@@ -6,7 +6,9 @@ namespace DynamiteUniverse.Storyboard.Sdk;
 public sealed class GroupBuilder<T, D>
 {
     private readonly SceneObject _node;
+    internal SceneObject Node => _node;
     private readonly SceneParent _parent;
+    internal SceneParent Parent => _parent;
     internal GroupBuilder(SceneObject node, SceneParent parent) { _node = node; _parent = parent; }
 
     public SpriteBuilder<T> Sprite(string id, ImageRef image, int order = 0) => _parent.Sprite<T>(id, image, order);
@@ -47,6 +49,7 @@ public sealed class GroupBuilder<T, D>
 public sealed class SpriteBuilder<T>
 {
     private readonly SceneObject _node;
+    internal SceneObject Node => _node;
     internal SpriteBuilder(SceneObject node) => _node = node;
 
     public SpriteBuilder<T> Active(T from, T until) { _node.SetActive(from, until); return this; }
@@ -88,6 +91,7 @@ public sealed class SpriteBuilder<T>
 public sealed class ShapeBuilder<T>
 {
     private readonly SceneObject _node;
+    internal SceneObject Node => _node;
     internal ShapeBuilder(SceneObject node) => _node = node;
 
     public ShapeBuilder<T> Active(T from, T until) { _node.SetActive(from, until); return this; }
@@ -131,6 +135,7 @@ internal sealed class SceneObject(SceneBuilder scene, Clock clock, string id, in
     NodeKind kind, ExactBarTime? bodyLength) : SceneNodeDraft(scene, clock, id, order, call)
 {
     internal NodeKind Kind { get; } = kind;
+    internal ExactBarTime? BodyLength => bodyLength;
     internal ImageRef? Image { get; init; }
     internal Sequence? Sequence { get; init; }
     internal Point2 Size { get; init; }
@@ -141,13 +146,7 @@ internal sealed class SceneObject(SceneBuilder scene, Clock clock, string id, in
     internal Dictionary<string, SceneTrack> Tracks { get; } = new(StringComparer.Ordinal);
     internal ScenePath? Path { get; private set; }
 
-    internal ExactBarTime ReadTime<T>(T time, SourceCall? source)
-    {
-        var exact = SceneChecks.Position(Clock, time, source, Id);
-        if (bodyLength is { } length && exact > length)
-            throw SceneChecks.Error("Time is outside the enclosing clip or fragment body.", source, id: Id);
-        return exact;
-    }
+    internal ExactBarTime ReadTime<T>(T time, SourceCall? source) => SceneChecks.Position(Clock, time, source, Id, BodyLength);
 
     internal void SetActive<T>(T from, T until)
     {

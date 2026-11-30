@@ -42,7 +42,9 @@ internal sealed class StoryboardDecoder
         var regions = new List<RegionDeclaration>();
         var videoAssets = new Dictionary<string, VideoAssetDeclaration>(StringComparer.Ordinal);
         var videoClips = new List<VideoClipDeclaration>();
+        var hud = new List<HudDeclaration>();
         var roots = new List<SceneNode>();
+        var particleTemplates = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
         StoryboardBackdrop? backdrop = null;
         for (var i = 1; i < nodes.Count; i++)
         {
@@ -51,6 +53,7 @@ internal sealed class StoryboardDecoder
             {
                 case "asset": assets.Add(ReadAsset(node)); break;
                 case "region": regions.Add(ReadRegion(node)); break;
+                case "hud": hud.Add(ReadHud(node)); break;
                 case "video-asset": ReadVideoAsset(node, videoAssets); break;
                 case "video":
                     if (videoClips.Count >= StoryboardVideoLimits.MaxClipCount)
@@ -63,6 +66,11 @@ internal sealed class StoryboardDecoder
                     backdrop = ReadBackdrop(node);
                     break;
                 case "fragment": ReadFragmentBody(_fragments[node.Arguments[0].Text]); break;
+                case "particle-template":
+                    var template = ReadEmitter(Identified(node, null), template: true);
+                    if (!particleTemplates.TryAdd(template.Id, template))
+                        throw new StoryboardError("UVSB090", node.Point, template.Id, "Duplicate particle template ID.");
+                    break;
                 default: roots.Add(ReadScene(node, null, null, null, _objects)); break;
             }
         }
@@ -72,6 +80,9 @@ internal sealed class StoryboardDecoder
                     $"Region asset '{region.AssetId}' must refer to a declared whole image.");
         foreach (var root in roots)
             ValidateReferences(root);
+        foreach (var template in particleTemplates.Values)
+            ValidateReferences(template);
+        var particles = ParticleGraph.Build(particleTemplates, roots);
         var fragments = _fragments.Values.Select(declaration => declaration.Definition).ToArray();
         foreach (var fragment in fragments)
         {
@@ -95,8 +106,10 @@ internal sealed class StoryboardDecoder
                 throw new StoryboardError("UVSB070", point, clip.Id, "Video intervals cannot overlap on the single video track.");
             previousUntil = clip.UntilMilliseconds;
         }
+        CheckHudWindows(hud);
         return new StoryboardDocument(sourceName, assets.ToArray(), regions.ToArray(), Sort(roots), fragments,
-            backdrop ?? new(StoryboardBackdropMode.Keep, new(0x10, 0x13, 0x1a)), videoAssets.Values.ToArray(), sortedVideos);
+            backdrop ?? new(StoryboardBackdropMode.Keep, new(0x10, 0x13, 0x1a)), videoAssets.Values.ToArray(), sortedVideos,
+            hud.ToArray(), particles);
     }
 
     private sealed record FragmentDeclaration(StoryboardFragment Definition, List<KdlNode> Body);
@@ -152,6 +165,85 @@ internal sealed class StoryboardDecoder
             var depth = 0;
             foreach (var node in nodes) depth = Math.Max(depth, 1 + Depth(node.Children));
             return depth;
+        }
+    }
+
+    private HudDeclaration ReadHud(KdlNode node)
+    {
+        var input = new NodeInput(node, null);
+        input.Arity(1);
+        var targetValue = input.Argument(0);
+        var name = Text(input, targetValue);
+        input = new(node, name);
+        if (!StoryboardHudTargetCodec.TryParse(name, out var target))
+            throw input.Error(targetValue.Point, $"Unknown HUD target '{name}'.", "UVSB080");
+        var clock = ReadClock(input);
+        Active? active = null;
+        float? opacity = null;
+        Vector3? tint = null;
+        Key[]? opacityTrack = null, tintTrack = null;
+        foreach (var child in input.Block())
+        {
+            var field = new NodeInput(child, name);
+            switch (child.Name)
+            {
+                case "active" when active is null:
+                    active = ReadActive(field, clock, null);
+                    break;
+                case "base":
+                case "track":
+                    var isBase = child.Name == "base";
+                    field.Arity(isBase ? 2 : 1);
+                    var argument = field.Argument(0);
+                    var propertyName = Text(field, argument);
+                    var property = propertyName switch
+                    {
+                        "opacity" => Property.Opacity,
+                        "tint" => Property.Tint,
+                        _ => throw field.Error(argument.Point, $"Unknown HUD property '{propertyName}'.")
+                    };
+                    if (isBase)
+                    {
+                        if (property == Property.Opacity ? opacity.HasValue : tint.HasValue)
+                            throw field.Error(argument.Point, $"Duplicate HUD base '{propertyName}'.");
+                        field.Leaf();
+                        var value = PropertyValue(field, field.Argument(1), property);
+                        if (property == Property.Opacity) opacity = value.X;
+                        else tint = value;
+                    }
+                    else
+                    {
+                        ref var track = ref (property == Property.Opacity ? ref opacityTrack : ref tintTrack);
+                        if (track is not null)
+                            throw field.Error(argument.Point, $"Duplicate HUD track '{propertyName}'.", "UVSB041");
+                        track = ReadKeys(field, clock, propertyName, (key, value) => PropertyValue(key, value, property));
+                    }
+                    break;
+                default:
+                    throw field.Error(child.Point, $"Unknown, repeated or unsupported '{child.Name}' in 'hud'.");
+            }
+        }
+        if (active is not { } interval)
+            throw input.Error(node.Point, "HUD override requires one explicit active interval.");
+        if (opacity is null && tint is null && opacityTrack is null && tintTrack is null)
+            throw input.Error(node.Point, "HUD override requires at least one base or track.");
+        CheckTrackRange(input, opacityTrack, interval, null);
+        CheckTrackRange(input, tintTrack, interval, null);
+        return new(target, node.Point, clock, interval, new(opacity ?? 1, tint), opacityTrack, tintTrack);
+    }
+
+    private static void CheckHudWindows(List<HudDeclaration> windows)
+    {
+        foreach (var group in windows.GroupBy(window => (window.Target, window.Clock)))
+        {
+            var previousUntil = ExactBarTime.Zero;
+            foreach (var window in group.OrderBy(window => window.Active.From))
+            {
+                if (window.Active.From < previousUntil)
+                    throw new StoryboardError("UVSB080", window.Point, StoryboardHudTargetCodec.ToCanonicalName(window.Target),
+                        "HUD active intervals for the same target cannot overlap.");
+                previousUntil = window.Active.Until;
+            }
         }
     }
 
@@ -296,9 +388,11 @@ internal sealed class StoryboardDecoder
         {
             "clip" => NodeKind.Clip,
             "group" => NodeKind.Group,
+            "emitter" => NodeKind.Emitter,
             "sprite" => NodeKind.Sprite,
             "shape" => NodeKind.Rect,
             "fragment" => throw input.Error(node.Point, "Fragments can only be declared at the document root.", "UVSB060"),
+            "hud" => throw input.Error(node.Point, "HUD overrides can only be declared at the document root.", "UVSB080"),
             _ => throw input.Error(node.Point, $"Unknown scene node '{node.Name}'.", "UVSB011")
         };
         input = Identified(node, parentId);
@@ -314,6 +408,12 @@ internal sealed class StoryboardDecoder
                 "ellipse" => NodeKind.Ellipse,
                 _ => throw input.Error(kindValue.Point, "Shape kind must be 'rect' or 'ellipse'.")
             };
+        }
+        if (kind == NodeKind.Emitter)
+        {
+            if (parentId is not null || inheritedClock is not null || clipDuration is not null)
+                throw input.Error(node.Point, "Emitters can only be declared at the storyboard root.", "UVSB020");
+            return ReadEmitter(input);
         }
         if (kind == NodeKind.Clip)
         {
@@ -349,7 +449,7 @@ internal sealed class StoryboardDecoder
                     scene.Gradient = ReadGradient(field); break;
                 case "clip-rect" when kind == NodeKind.Group && scene.ClipRect is null:
                     scene.ClipRect = ReadLocalRect(field, clock); break;
-                case "sprite" or "shape" or "group" or "clip" or "fragment" when kind == NodeKind.Group:
+                case "sprite" or "shape" or "group" or "clip" or "fragment" or "hud" when kind == NodeKind.Group:
                     children.Add(ReadScene(child, clock, clipDuration, id, scope)); break;
                 default: throw field.Error(child.Point, $"Unknown, repeated or unsupported '{child.Name}' in '{node.Name}'.");
             }
@@ -367,6 +467,209 @@ internal sealed class StoryboardDecoder
             foreach (var key in scene.Path) CheckKeyRange(input, key.At, key.Point, scene.Active, clipDuration);
         scene.Children = Sort(children);
         return scene;
+    }
+
+    private SceneNode ReadEmitter(NodeInput input, bool template = false)
+    {
+        var clock = template ? Clock.Media : ReadClock(input);
+        var order = template ? 0 : ReadOrder(input);
+        var seed = input.Optional("seed") is { } seedValue ? Integer(input, seedValue, 0, int.MaxValue) : 0;
+        var image = input.Optional("asset") is { } asset ? Id(input, asset) : null;
+        var blend = input.Optional("blend") is { } blendValue ? Blend(input, blendValue) : StoryboardBlend.Normal;
+        StoryboardParticleShape? look = null;
+        if (input.Optional("look") is { } lookValue)
+        {
+            if (image is not null) throw input.Error(lookValue.Point, "Particle look and asset are mutually exclusive.", "UVSB090");
+            look = Text(input, lookValue) switch
+            {
+                "soft-dot" => StoryboardParticleShape.SoftDot, "dot" => StoryboardParticleShape.Dot,
+                "spark" => StoryboardParticleShape.Spark, "ring" => StoryboardParticleShape.Ring,
+                "shard" => StoryboardParticleShape.Shard,
+                _ => throw input.Error(lookValue.Point, "Unknown particle look.", "UVSB090")
+            };
+        }
+        var active = (Active?)null;
+        var origin = Vector2.Zero;
+        var area = EmitterArea.Point;
+        var areaSize = Vector2.Zero;
+        var radius = 0f;
+        var angle = 0f;
+        var spread = 0f;
+        var speedMin = 0f;
+        var speedMax = 0f;
+        var lifeMin = 0;
+        var lifeMax = 0;
+        var sizeMin = 0f;
+        var sizeMax = 0f;
+        var gravity = Vector2.Zero;
+        var wind = Vector2.Zero;
+        var drag = 0f;
+        var rate = 0d;
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        var bursts = new List<BurstSpec>();
+        var lifeKeys = new List<EmitterLifeKey>();
+        var spin = default(ParticleSpin);
+        var stretch = default(ParticleStretch);
+        StoryboardParticleGlow? glow = null;
+        var forces = new List<ParticleField>();
+        var fieldIds = new HashSet<string>(StringComparer.Ordinal);
+        var routes = new List<ParticleDeathRoute>();
+        foreach (var child in input.NonEmptyBlock())
+        {
+            var field = new NodeInput(child, input.ObjectId);
+            field.Arity(child.Name == "field" ? 1 : 0);
+            if (child.Name is not ("life" or "burst" or "field" or "on-death") && !fields.Add(child.Name))
+                throw field.Error(field.Point, $"Repeated emitter field '{child.Name}'.");
+            switch (child.Name)
+            {
+                case "active" when !template: active = ReadActive(field, clock, null); break;
+                case "spin":
+                    spin = new(Number(field, field.Require("angle-min"), -360_000, 360_000),
+                        Number(field, field.Require("angle-max"), -360_000, 360_000),
+                        Number(field, field.Require("speed-min"), -36_000, 36_000),
+                        Number(field, field.Require("speed-max"), -36_000, 36_000));
+                    if (spin.AngleMax < spin.AngleMin || spin.SpeedMax < spin.SpeedMin)
+                        throw field.Error(field.Point, "Particle spin minima must not exceed their maxima.", "UVSB090");
+                    field.Leaf(); break;
+                case "stretch":
+                    stretch = new(Number(field, field.Require("factor"), 0, 1), Number(field, field.Require("max"), 1, 32));
+                    field.Leaf(); break;
+                case "glow":
+                    Vector3? glowColor = null;
+                    if (field.Optional("color") is { } glowColorValue)
+                    {
+                        var rgb = Color(field, glowColorValue, false).ToLinearRgba();
+                        glowColor = new(rgb.X, rgb.Y, rgb.Z);
+                    }
+                    glow = new(PositiveEmitter(field, "width", 64), Unit(field, field.Require("strength")), glowColor);
+                    field.Leaf(); break;
+                case "field":
+                    var forceId = Id(field, field.Argument(0));
+                    if (!fieldIds.Add(forceId)) throw field.Error(field.Point, $"Duplicate particle field '{forceId}'.", "UVSB090");
+                    if (forces.Count == 32) throw field.Error(field.Point, "A particle type may declare at most 32 fields.", "UVSB002");
+                    var center = new Vector2(Measure(field, field.Require("x")), Measure(field, field.Require("y")));
+                    float? fieldRadius = field.Optional("radius") is { } rv ? Number(field, rv, 0.01f, 1_000_000) : null;
+                    var strength = field.Optional("strength") is { } sv ? Number(field, sv, -32, 32) : 1;
+                    var fieldFrom = field.Optional("from-ms") is { } fv ? Integer(field, fv, 0, MaxMediaMilliseconds) / 1000d : double.NegativeInfinity;
+                    var fieldUntil = field.Optional("until-ms") is { } uv ? Integer(field, uv, 0, MaxMediaMilliseconds) / 1000d : double.PositiveInfinity;
+                    if (fieldFrom >= fieldUntil) throw field.Error(field.Point, "Particle field requires from-ms < until-ms.", "UVSB090");
+                    var ax = field.Require("ax"); var ay = field.Require("ay");
+                    forces.Add(new(forceId, field.Point, center, fieldRadius, strength, fieldFrom, fieldUntil,
+                        StoryboardParticleFormula.Parse(Text(field, ax), ax.Point, input.ObjectId!),
+                        StoryboardParticleFormula.Parse(Text(field, ay), ay.Point, input.ObjectId!)));
+                    field.Leaf(); break;
+                case "on-death":
+                    if (routes.Count == 64) throw field.Error(field.Point, "A particle type may declare at most 64 death branches.", "UVSB002");
+                    var target = Id(field, field.Require("use"));
+                    var children = Integer(field, field.Require("count"), 1, 4096);
+                    var delay = field.Optional("delay-ms") is { } dv ? Integer(field, dv, 0, MaxMediaMilliseconds) : 0;
+                    var inherit = NumberOptional(field, "inherit-velocity", -1, 1);
+                    routes.Add(new(target, children, delay, inherit, field.Point));
+                    field.Leaf(); break;
+                case "origin":
+                    origin = new(Number(field, field.Require("x"), -1_000_000, 1_000_000),
+                        Number(field, field.Require("y"), -1_000_000, 1_000_000)); field.Leaf(); break;
+                case "area":
+                    var shape = Text(field, field.Require("shape"));
+                    switch (shape)
+                    {
+                        case "point": field.Leaf(); area = EmitterArea.Point; break;
+                        case "rect":
+                            area = EmitterArea.Rect;
+                            areaSize = new(PositiveEmitter(field, "width", 4096), PositiveEmitter(field, "height", 4096));
+                            field.Leaf(); break;
+                        case "circle":
+                            area = EmitterArea.Circle;
+                            radius = PositiveEmitter(field, "radius", 4096);
+                            field.Leaf(); break;
+                        default: throw field.Error(field.Point, "Emitter area shape must be 'point', 'rect' or 'circle'.");
+                    }
+                    break;
+                case "velocity":
+                    angle = Number(field, field.Require("angle"), -360_000, 360_000);
+                    spread = Number(field, field.Require("spread"), 0, 180);
+                    speedMin = Number(field, field.Require("speed-min"), 0, 8192);
+                    speedMax = Number(field, field.Require("speed-max"), 0, 8192);
+                    field.Leaf();
+                    if (speedMax < speedMin) throw field.Error(field.Point, "Emitter speed-max must be at least speed-min.");
+                    break;
+                case "lifetime":
+                    var minMs = Integer(field, field.Require("min-ms"), 1, 60_000);
+                    var maxMs = Integer(field, field.Require("max-ms"), 1, 60_000);
+                    field.Leaf();
+                    if (maxMs < minMs) throw field.Error(field.Point, "Emitter max-ms must be at least min-ms.");
+                    lifeMin = minMs; lifeMax = maxMs;
+                    break;
+                case "size":
+                    sizeMin = (float)Number64(field, field.Require("min"), 0.01, 4096);
+                    sizeMax = (float)Number64(field, field.Require("max"), 0.01, 4096);
+                    field.Leaf();
+                    if (sizeMax < sizeMin) throw field.Error(field.Point, "Emitter size max must be at least min.");
+                    break;
+                case "physics":
+                    gravity = new(NumberOptional(field, "gravity-x", -8192, 8192), NumberOptional(field, "gravity-y", -8192, 8192));
+                    wind = new(NumberOptional(field, "wind-x", -8192, 8192), NumberOptional(field, "wind-y", -8192, 8192));
+                    drag = NumberOptional(field, "drag", 0, 20);
+                    field.Leaf(); break;
+                case "life":
+                    var at = Number(field, field.Require("at"), 0, 1);
+                    var lifeSize = Number(field, field.Require("size"), 0, 8);
+                    var color = Color(field, field.Require("color"), false).ToLinearRgba();
+                    var opacity = Unit(field, field.Require("opacity"));
+                    field.Leaf();
+                    if (lifeKeys.Count > 0 && at <= lifeKeys[^1].At)
+                        throw field.Error(field.Point, "Emitter life keys must be strictly increasing.");
+                    lifeKeys.Add(new(at, lifeSize, new(color.X, color.Y, color.Z), opacity, field.Point));
+                    if (lifeKeys.Count > 32) throw field.Error(field.Point, "Emitter life key count exceeds 32.", "UVSB002");
+                    break;
+                case "rate" when !template:
+                    rate = Number64(field, field.Require("per-second"), 0, 8192);
+                    field.Leaf(); break;
+                case "burst" when !template:
+                    var burstAt = Time(field, field.Require("at"), clock);
+                    var count = Integer(field, field.Require("count"), 1, 4096);
+                    field.Leaf(); bursts.Add(new(burstAt, count, field.Point));
+                    if (bursts.Count > 4096) throw field.Error(field.Point, "Emitter burst count exceeds 4096.", "UVSB002");
+                    break;
+                default: throw field.Error(child.Point, $"Unknown or repeated emitter field '{child.Name}'.");
+            }
+        }
+        if (!fields.Contains("lifetime")) throw input.Error(input.Point, "Emitter requires one lifetime field.");
+        if (!fields.Contains("size")) throw input.Error(input.Point, "Emitter requires one size field.");
+        if (!template)
+        {
+            if (active is not { } window) throw input.Error(input.Point, "Emitter requires one explicit active interval.");
+            if (!fields.Contains("rate") && bursts.Count == 0) throw input.Error(input.Point, "Emitter requires a rate or at least one burst.");
+            if (fields.Contains("rate") && rate <= 0) throw input.Error(input.Point, "Emitter per-second rate must be positive.");
+            for (var i = 0; i < bursts.Count; i++)
+            {
+                var burst = bursts[i];
+                if (burst.At < window.From || burst.At >= window.Until)
+                    throw input.Error(burst.Point, "Emitter bursts must be inside the half-open active interval.");
+                if (i > 0 && burst.At <= bursts[i - 1].At)
+                    throw input.Error(burst.Point, "Emitter burst times must be strictly increasing.");
+            }
+        }
+        return new SceneNode(input.ObjectId!, input.Point, NodeKind.Emitter, clock, order)
+        {
+            Active = active,
+            ImageId = image,
+            Emitter = new(seed, blend, area, origin, areaSize, radius, angle, spread, speedMin, speedMax,
+                lifeMin, lifeMax, sizeMin, sizeMax, gravity, wind, drag, rate, bursts.ToArray(), lifeKeys.ToArray())
+            { Look = look, Spin = spin, Stretch = stretch, Glow = glow, Fields = forces.ToArray(), DeathRoutes = routes.ToArray() }
+        };
+
+        static float PositiveEmitter(NodeInput input, string name, float max) =>
+            Number(input, input.Require(name), 0, max) is var value && value > 0 ? value :
+                throw input.Error(input.Point, $"Emitter {name} must be positive.");
+        static float NumberOptional(NodeInput input, string name, float min, float max) =>
+            input.Optional(name) is { } value ? Number(input, value, min, max) : 0;
+        static StoryboardBlend Blend(NodeInput input, KdlValue value) => Text(input, value) switch
+        {
+            "normal" => StoryboardBlend.Normal,
+            "add" => StoryboardBlend.Add,
+            _ => throw input.Error(value.Point, "Emitter blend must be 'normal' or 'add'.")
+        };
     }
 
     private SceneNode ReadClip(NodeInput input, Clock? inheritedClock, HashSet<string> scope)
@@ -467,13 +770,6 @@ internal sealed class StoryboardDecoder
         {
             case "pivot" when scene.Kind != NodeKind.Group:
                 scene.Pivot = new(Unit(input, value), Unit(input, input.Argument(2))); break;
-            case "blend" when scene.Kind != NodeKind.Group:
-                scene.Blend = Text(input, value) switch
-                {
-                    "normal" => StoryboardBlend.Normal,
-                    "add" => StoryboardBlend.Add,
-                    _ => throw input.Error(value.Point, "Blend must be 'normal' or 'add'.")
-                }; break;
             case "sampling" when scene.Kind == NodeKind.Sprite:
                 scene.Sampling = Text(input, value) switch
                 {
@@ -498,13 +794,14 @@ internal sealed class StoryboardDecoder
             throw input.Error(arg.Point, $"Duplicate track '{name}'.", "UVSB041");
         scene.Tracks[(int)property] = ReadKeys(input, scene.Clock, name,
             (key, value) => PropertyValue(key, value, property),
-            property is Property.Visible or Property.FlipX or Property.FlipY);
+            property is Property.Visible or Property.FlipX or Property.FlipY or Property.Blend);
     }
 
     private Key[] ReadKeys(NodeInput input, Clock clock, string name,
-        Func<NodeInput, KdlValue, Vector3> readValue, bool discrete = false)
+        Func<NodeInput, KdlValue, Vector3> readValue, bool discrete = false, bool clip = false)
     {
         var block = input.NonEmptyBlock();
+        if (block[0].Name == "segment") return ReadSegments(input, block, clock, name, readValue, discrete, clip);
         var keys = new Key[block.Count];
         for (var i = 0; i < keys.Length; i++)
         {
@@ -518,6 +815,43 @@ internal sealed class StoryboardDecoder
             keys[i] = new(time, value, easing, timeValue.Point);
         }
         return keys;
+    }
+
+    private Key[] ReadSegments(NodeInput input, IReadOnlyList<KdlNode> block, Clock clock, string name,
+        Func<NodeInput, KdlValue, Vector3> readValue, bool discrete, bool clip)
+    {
+        var keys = new List<Key>(block.Count);
+        var unit = !clip && name is "opacity" or "tint";
+        foreach (var node in block)
+        {
+            var part = new NodeInput(node, input.ObjectId);
+            if (node.Name != "segment") throw part.Error(node.Point, "Track cannot mix keys and segments.", "UVSB041");
+            part.Arity(0);
+            var start = part.Require("from");
+            var end = part.Require("until");
+            var from = Time(part, start, clock);
+            var until = Time(part, end, clock);
+            if (from >= until) throw part.Error(end.Point, "Track segment requires from < until.", "UVSB041");
+            if (keys.Count != 0 && from < keys[^1].At)
+                throw part.Error(start.Point, $"Track '{name}' segments overlap or are out of order.", "UVSB041");
+            var a = readValue(part, part.Require("start-value"));
+            var b = readValue(part, part.Require("end-value"));
+            var p = part.Optional("progress-from");
+            var q = part.Optional("progress-until");
+            var first = p is { } firstValue ? Number64(part, firstValue, 0, 1) : 0;
+            var last = q is { } lastValue ? Number64(part, lastValue, 0, 1) : 1;
+            if (first >= last) throw part.Error((q ?? p)!.Value.Point, "Track segment progress requires progress-from < progress-until.", "UVSB042");
+            var easing = ReadEase(part, last: false, discrete);
+            part.Leaf();
+            var curve = new StoryboardTrackCurve(a, b, first, last);
+            var key = new Key(from, curve.Sample(easing, 0, unit, clip), easing, start.Point, curve);
+            // Both segments retain their own endpoints. At a shared time the start of
+            // the newer segment wins, but the older curve keeps its original endpoint.
+            if (keys.Count != 0 && from == keys[^1].At) keys[^1] = key;
+            else keys.Add(key);
+            keys.Add(new(until, curve.Sample(easing, 1, unit, clip), new(Ease.Step), end.Point));
+        }
+        return keys.ToArray();
     }
 
     private PathKey[] ReadPath(NodeInput input, Clock clock)
@@ -577,9 +911,13 @@ internal sealed class StoryboardDecoder
 
     private static void CheckTrackRanges(NodeInput input, Key[]?[] tracks, Active? active, ExactBarTime? clipDuration)
     {
-        foreach (var track in tracks)
-            if (track is not null)
-                foreach (var key in track) CheckKeyRange(input, key.At, key.Point, active, clipDuration);
+        foreach (var track in tracks) CheckTrackRange(input, track, active, clipDuration);
+    }
+
+    private static void CheckTrackRange(NodeInput input, Key[]? track, Active? active, ExactBarTime? clipDuration)
+    {
+        if (track is not null)
+            foreach (var key in track) CheckKeyRange(input, key.At, key.Point, active, clipDuration);
     }
 
     private StoryboardEasing ReadEase(NodeInput input, bool last, bool discrete)
@@ -617,9 +955,10 @@ internal sealed class StoryboardDecoder
             "loop" => true,
             _ => throw input.Error(mode.Point, "Sequence mode must be 'once-hold' or 'loop'.")
         };
+        var phase = input.Optional("phase-ms") is { } offset ? SequenceMilliseconds(input, offset, positive: false) : ExactBarTime.Zero;
         var block = input.NonEmptyBlock();
         var frames = new Frame[block.Count];
-        long total = 0;
+        var total = ExactBarTime.Zero;
         for (var i = 0; i < frames.Length; i++)
         {
             var node = block[i];
@@ -627,13 +966,22 @@ internal sealed class StoryboardDecoder
             if (node.Name != "frame") throw member.Error(node.Point, "Expected a sequence frame.");
             member.Arity(1);
             var id = Id(member, member.Argument(0));
-            var duration = Integer(member, member.Require("duration-ms"), 1, MaxMediaMilliseconds);
+            var duration = SequenceMilliseconds(member, member.Require("duration-ms"), positive: true);
             member.Leaf();
-            if ((total += duration) > MaxMediaMilliseconds)
-                throw member.Error(node.Point, "Sequence duration limit exceeded.", "UVSB002");
-            frames[i] = new(id, duration, node.Point);
+            total += duration;
+            if (StoryboardSequenceTiming.DurationError(total) is { } error)
+                throw member.Error(node.Point, error, "UVSB002");
+            frames[i] = new(id, total, node.Point);
         }
-        return new(loop, frames);
+        return new(loop, phase, frames);
+    }
+
+    private static ExactBarTime SequenceMilliseconds(NodeInput input, KdlValue value, bool positive)
+    {
+        if (value.Kind == KdlKind.Integer)
+            return new(Integer(input, value, positive ? 1 : 0, MaxMediaMilliseconds), 0, 1);
+        if (StoryboardSequenceTiming.TryReadFraction(value, positive, out var time)) return time;
+        throw input.Error(value.Point, StoryboardSequenceTiming.MillisecondsError(positive));
     }
 
     private static StoryboardGradient ReadGradient(NodeInput input)
@@ -685,7 +1033,7 @@ internal sealed class StoryboardDecoder
             tracks ??= new Key[4][];
             if (tracks[(int)property] is not null) throw track.Error(arg.Point, $"Duplicate clip-rect track '{name}'.", "UVSB041");
             tracks[(int)property] = ReadKeys(track, clock, name, (key, value) =>
-                new(Number(key, value, property is ClipProperty.X or ClipProperty.Y ? -MaxMeasure : 0, MaxMeasure), 0, 0));
+                new(Number(key, value, property is ClipProperty.X or ClipProperty.Y ? -MaxMeasure : 0, MaxMeasure), 0, 0), clip: true);
         }
         return new(rect, tracks);
     }
@@ -699,6 +1047,7 @@ internal sealed class StoryboardDecoder
         "tint" when kind != NodeKind.Group => Property.Tint,
         "flip-x" when kind != NodeKind.Group => Property.FlipX,
         "flip-y" when kind != NodeKind.Group => Property.FlipY,
+        "blend" when kind != NodeKind.Group => Property.Blend,
         _ => throw input.Error(arg.Point, $"Unknown or unsupported property '{name}'.")
     };
 
@@ -717,6 +1066,12 @@ internal sealed class StoryboardDecoder
             Property.Visible or Property.FlipX or Property.FlipY => value.Kind == KdlKind.Boolean
                 ? value.Text == "#true" ? 1f : 0f
                 : throw input.Error(value.Point, "Expected a #true or #false boolean."),
+            Property.Blend => Text(input, value) switch
+            {
+                "normal" => (float)StoryboardBlend.Normal,
+                "add" => (float)StoryboardBlend.Add,
+                _ => throw input.Error(value.Point, "Blend must be 'normal' or 'add'.")
+            },
             _ => Measure(input, value)
         };
         return new(scalar, 0, 0);
@@ -814,13 +1169,15 @@ internal sealed class StoryboardDecoder
             CultureInfo.InvariantCulture, out var integer) && integer >= min && integer <= max
             ? integer : throw input.Error(value.Point, $"Expected an integer in [{min}, {max}].");
 
-    private static float Number(NodeInput input, KdlValue value, float min, float max)
+    private static float Number(NodeInput input, KdlValue value, float min, float max) => (float)Number64(input, value, min, max);
+
+    private static double Number64(NodeInput input, KdlValue value, double min, double max)
     {
         if (value.Kind is not (KdlKind.Integer or KdlKind.Decimal) ||
             !double.TryParse(value.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
                 CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number) || number < min || number > max)
             throw input.Error(value.Point, $"Expected a finite decimal in [{min}, {max}].");
-        return (float)number;
+        return number;
     }
 
     private static float Unit(NodeInput input, KdlValue value) => Number(input, value, 0, 1);

@@ -11,6 +11,8 @@ uniform vec3 u_color = vec3(0.211765, 0.537255, 0.850980);
 uniform float u_impact_alpha = 0.0;
 uniform float u_low_pulse = 0.0;
 uniform float u_hardcore = 0.0;
+uniform float u_storyboard_opacity = 1.0;
+uniform vec4 u_storyboard_tint = vec4(0.0); // Canvas RGB; alpha switches from stock to authored tint.
 
 float rail_sdf(vec2 p) {
     float dx = abs(p.x - u_size.x * 0.5);
@@ -85,12 +87,14 @@ vec4 fill_layer(vec2 p) {
     float half_width = width * 0.5;
     float vertical = clamp(p.y / u_size.y, 0.0, 1.0);
     // Broad subtle tonal body, not a thick plastic bevel or a Note-style white core.
-    vec3 base = u_color * (0.66 + 0.14 * vertical);
-    base += u_color * (0.055 * exp(-pow((p.y - 26.0) / 19.0, 2.0)));
+    vec3 fill_color = mix(u_color, u_storyboard_tint.rgb, u_storyboard_tint.a);
+    vec3 base = fill_color * (0.66 + 0.14 * vertical);
+    base += fill_color * (0.055 * exp(-pow((p.y - 26.0) / 19.0, 2.0)));
     float light_distance = luminous_edge_distance(p);
     float line = exp(-light_distance * light_distance / 1.8);
     float inner_light = exp(-light_distance * light_distance / 22.0);
     vec3 hot = u_hardcore > 0.5 ? vec3(1.0, 0.16, 0.19) : vec3(0.20, 0.78, 1.0);
+    hot = mix(hot, u_storyboard_tint.rgb, u_storyboard_tint.a);
     base = mix(base, hot, line * 0.9);
     base += hot * inner_light * 0.15;
     // Strong near-edge glow, rapidly fading far field. Empty wings do not glow.
@@ -131,5 +135,6 @@ void fragment() {
     result = over(fill_layer(p), result);
     result = over(impact_layer(p), result);
     result = over(anchors_layer(p), result);
-    COLOR = result;
+    // The result is premultiplied: fade every layer by scaling both RGB and alpha.
+    COLOR = result * u_storyboard_opacity;
 }

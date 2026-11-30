@@ -12,6 +12,7 @@ public sealed record GameSettingsSnapshot
     public int UiVolume { get; init; } = 80;
     public string MotionMode { get; init; } = "full";
     public bool StoryboardEnabled { get; init; } = true;
+    public bool StoryboardHudEnabled { get; init; } = true;
     public int StoryboardBrightnessPercent { get; init; } = 100;
     public int StoryboardMemoryMiB { get; init; }
     public string HitEffectLevel { get; init; } = "full";
@@ -62,6 +63,7 @@ public static class GameSettingsCodec
             UiVolume = data.UiVolume,
             MotionMode = ParseString(data.MotionMode, "full", ("reduced", "reduced"), ("off", "off")),
             StoryboardEnabled = data.StoryboardEnabled.ValueKind != JsonValueKind.False,
+            StoryboardHudEnabled = data.StoryboardHudEnabled.ValueKind != JsonValueKind.False,
             StoryboardBrightnessPercent = data.StoryboardBrightnessPercent.ValueKind == JsonValueKind.Number &&
                 data.StoryboardBrightnessPercent.TryGetInt32(out var brightness) ? Math.Clamp(brightness, 0, 100) : 100,
             StoryboardMemoryMiB = data.StoryboardMemoryMiB.ValueKind == JsonValueKind.Number &&
@@ -93,6 +95,7 @@ public static class GameSettingsCodec
             UiVolume = snapshot.UiVolume,
             MotionMode = JsonSerializer.SerializeToElement(NormalizeMotion(snapshot.MotionMode)),
             StoryboardEnabled = JsonSerializer.SerializeToElement(snapshot.StoryboardEnabled),
+            StoryboardHudEnabled = JsonSerializer.SerializeToElement(snapshot.StoryboardHudEnabled),
             StoryboardBrightnessPercent = JsonSerializer.SerializeToElement(Math.Clamp(snapshot.StoryboardBrightnessPercent, 0, 100)),
             StoryboardMemoryMiB = JsonSerializer.SerializeToElement(snapshot.StoryboardMemoryMiB is 128 or 256 ? snapshot.StoryboardMemoryMiB : 0),
             GameplayEffectsEnabled = snapshot.HitEffectLevel != "off",
@@ -181,6 +184,7 @@ public static class GameSettingsCodec
         [JsonPropertyName("uiVolume")] public int UiVolume { get; set; } = 80;
         [JsonPropertyName("motionMode")] public JsonElement MotionMode { get; set; }
         [JsonPropertyName("storyboardEnabled")] public JsonElement StoryboardEnabled { get; set; }
+        [JsonPropertyName("storyboardHudEnabled")] public JsonElement StoryboardHudEnabled { get; set; }
         [JsonPropertyName("storyboardBrightnessPercent")] public JsonElement StoryboardBrightnessPercent { get; set; }
         [JsonPropertyName("storyboardMemoryMiB")] public JsonElement StoryboardMemoryMiB { get; set; }
         [JsonPropertyName("gameplayEffectsEnabled")] public bool? GameplayEffectsEnabled { get; set; }

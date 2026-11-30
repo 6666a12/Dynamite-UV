@@ -27,6 +27,8 @@ internal static class StoryboardSdkTests
             ValuesAndContext(root, check);
             Binding(root, check);
             AssetsAndSequence(root, check);
+            Videos(root, check);
+            Hud(root, check);
             StudyParity(root, check);
             FailuresAndCleanup(root, check);
             CallbackFailures(root, check);
@@ -119,6 +121,12 @@ internal static class StoryboardSdkTests
                   validated.Charts[1] is { ChartId: "spare", Status: StoryboardChartCheckStatus.NotBound },
                 "UV SDK binding: never mutates source, preserves Gameplay Digest and binds only the selected entry");
         }
+
+        var beatOverflow = StoryboardBuild.Run(new(project, Path.Combine(root, "beat-overflow"), Binding: new(pack, ChartId)),
+            (ctx, _) => ctx.Chart!.BeatGrid(B(0), B(3_000, 1, 4)));
+        check(IsFailure(beatOverflow, BuildPhase.Generate, "UVSDK002") &&
+              beatOverflow.Diagnostics[0].Detail.Message.Contains("12000 points", StringComparison.Ordinal),
+            "UV SDK chart: BeatGrid still rejects 12,001 points independently of scene size");
 
         var invoked = false;
         StoryboardGenerator mark = (_, _) => invoked = true;
@@ -248,6 +256,337 @@ internal static class StoryboardSdkTests
                 scene.Bars.Place("loop", fragment, B(4, 1, 8)).Repeat(2, duration);
                 scene.Bars.Fragment("unplaced", duration, body => body.Sprite("signal", spare).Active(B(0), B(0, 1, 4)));
             });
+        }
+    }
+
+    private static void Videos(string root, Action<bool, string> check)
+    {
+        var project = MakeDirectory(root, "video-project");
+        var art = MakeDirectory(project, "Art");
+        var movie = Path.Combine(art, "movie.MP4");
+        var fixture = VideoFixture();
+        File.WriteAllBytes(Path.Combine(art, "still.png"), PngHeader(2, 2));
+        File.WriteAllBytes(Path.Combine(art, "unused.mp4"), fixture);
+        File.WriteAllText(Path.Combine(art, "invalid.mp4"), "not an MP4");
+        var pack = NewPack(root, "sdk-video-pack");
+        VideoRef? old = null;
+        var bound = Build("sdk-video-bound", new(pack, ChartId));
+        var attachment = Build("sdk-video-attachment");
+        if (Require(bound, "bound video", check, out var boundOutput) &&
+            Require(attachment, "unbound video", check, out var attachmentOutput))
+        {
+            var script = Path.Combine(boundOutput.RootDirectory, boundOutput.ScriptRelativePath);
+            var story = Path.GetDirectoryName(script)!;
+            var text = File.ReadAllText(script);
+            var document = StoryboardValidation.CheckSource(script).Value;
+            check(document is { VideoAssets.Count: 2, VideoClips.Count: 2, Assets.Count: 1, Regions.Count: 1 } &&
+                  document.Assets.ContainsKey("shared") && document.VideoAssets.ContainsKey("shared") &&
+                  document.Regions.ContainsKey("crop") && document.VideoAssets.ContainsKey("crop") &&
+                  document.VideoClips.SequenceEqual([new("shared", "shared", 1000, 1500, 500), new("later", "crop", 1500, 2100, 0)]) &&
+                  text.Contains("video-asset \"shared\" file=\"assets/Art/movie.MP4\"\n", StringComparison.Ordinal) &&
+                  text.Contains("video \"shared\" use=\"shared\" at=1000 until=1500 source-in=500\n", StringComparison.Ordinal) &&
+                  text.Contains("video \"later\" use=\"crop\" at=1500 until=2100\n", StringComparison.Ordinal),
+                 "UV SDK video: real UVSB declarations, independent image IDs, exact source-in, adjacent cues and canonical order");
+            check(boundOutput.Assets.SequenceEqual([
+                      new("crop", "Art/movie.MP4", "assets/Art/movie.MP4"),
+                      new("shared", "Art/still.png", "assets/Art/still.png"),
+                      new("shared", "Art/movie.MP4", "assets/Art/movie.MP4")]) &&
+                  boundOutput.Assets.SequenceEqual(attachmentOutput.Assets) &&
+                  Directory.GetFiles(story, "*", SearchOption.AllDirectories).Count(file => Path.GetExtension(file).Equals(".mp4", StringComparison.OrdinalIgnoreCase)) == 1 &&
+                  File.ReadAllBytes(Path.Combine(story, "assets/Art/movie.MP4")).SequenceEqual(fixture) &&
+                  text == File.ReadAllText(Path.Combine(attachmentOutput.RootDirectory, attachmentOutput.ScriptRelativePath)),
+                 "UV SDK video: deduplicates snapshot paths, preserves bytes after source mutation, and drops unused registrations");
+            var checkedPack = StoryboardValidation.CheckPack(boundOutput.RootDirectory);
+            check(checkedPack.IsValid && checkedPack.Charts[0] is { Status: StoryboardChartCheckStatus.Valid, WorkingSet.PeakSlots: 1 } &&
+                  checkedPack.Charts[1].Status == StoryboardChartCheckStatus.NotBound &&
+                  File.ReadAllBytes(Path.Combine(pack, "meta.json")).SequenceEqual(File.ReadAllBytes(Path.Combine(boundOutput.RootDirectory, "meta.json"))) &&
+                  StoryboardAttachmentIndex.Decode(File.ReadAllBytes(Path.Combine(story, "index.json"))) is { Count: 1 } index && index[ChartId] == "scene.uvsb",
+                 "UV SDK video: legacy bound output is still checkable and video does not consume a PNG slot");
+        }
+
+        File.WriteAllBytes(movie, fixture);
+        RejectRegistration("bad-extension", "Art/still.png");
+        RejectRegistration("traversal", "Art/../movie.MP4");
+        RejectRegistration("absent", "Art/absent.mp4");
+        RejectRegistration("invalid-unused", "Art/invalid.mp4");
+        Reject("asset-conflict", (ctx, _) =>
+        {
+            ctx.Assets.RegisterVideo("same", "Art/movie.MP4");
+            ctx.Assets.RegisterVideo("same", "Art/unused.mp4");
+        }, "same");
+        Reject("case-collision", (ctx, _) =>
+        {
+            ctx.Assets.Register("still", "Art/still.png");
+            ctx.Assets.RegisterVideo("case", "art/movie.MP4");
+        }, "case");
+        Reject("foreign-handle", (_, scene) => scene.Video("foreign", old!, M(0), M(1)), "foreign");
+        Reject("foreign-info", (ctx, _) => ctx.Assets.Info(old!), null);
+        Reject("empty", (ctx, scene) => scene.Video("empty", Register(ctx), M(10), M(10)), "empty");
+        Reject("source-overrun", (ctx, scene) => scene.Video("overrun", Register(ctx), M(0), M(501), sourceIn: M(500)), "overrun");
+        Reject("scene-conflict", (ctx, scene) =>
+        {
+            scene.Video("conflict", Register(ctx), M(0), M(100));
+            scene.Bars.Group("group").Rect("conflict", 2, 2);
+        }, "conflict");
+        Reject("overlap", (ctx, scene) =>
+        {
+            var clip = Register(ctx);
+            scene.Video("late", clip, M(99), M(200));
+            scene.Video("early", clip, M(0), M(100));
+        }, "late", BuildPhase.SourceCheck, "UVSB070");
+        Reject("chart-audio-overrun", (ctx, scene) => scene.Video("past-audio", Register(ctx), M(13_001), M(14_001)),
+            "past-audio", BuildPhase.PackCheck, "UVSB106", new(pack, ChartId));
+
+        StoryboardGenerator Limits(int assetCount, int clipCount) => (ctx, scene) =>
+        {
+            var videos = Enumerable.Range(0, assetCount)
+                .Select(i => ctx.Assets.RegisterVideo(FormattableString.Invariant($"asset-{i}"), "Art/movie.MP4")).ToArray();
+            var png = ctx.Assets.Register("asset-0", "Art/still.png");
+            scene.Media.Sprite("png", png).Active(M(0), M(10));
+            for (var i = 0; i < clipCount; i++)
+                scene.Video(FormattableString.Invariant($"clip-{i}"), videos[i % videos.Length], M(i), M(i + 1));
+        };
+        var max = StoryboardBuild.Run(new(project, Path.Combine(root, "video-budget-max")), Limits(64, 512));
+        check(max is { Status: BuildStatus.Succeeded, Output.Assets.Count: 65 }, "UV SDK video: accepts 64 video assets and 512 cues alongside PNGs");
+        Reject("asset-limit", Limits(65, 1), "asset-64");
+        Reject("clip-limit", Limits(1, 513), "clip-512");
+
+        using var canceled = new CancellationTokenSource();
+        var before = Directory.GetFileSystemEntries(root).Order(StringComparer.Ordinal).ToArray();
+        var cancelled = StoryboardBuild.Run(new(project, Path.Combine(root, "video-cancelled")), (ctx, _) =>
+        {
+            Register(ctx);
+            canceled.Cancel();
+        }, canceled.Token);
+        check(cancelled is { Status: BuildStatus.Cancelled, Output: null } &&
+              before.SequenceEqual(Directory.GetFileSystemEntries(root).Order(StringComparer.Ordinal)),
+             "UV SDK video: cancellation prevents publication and removes private snapshots");
+
+        BuildResult Build(string name, ChartBinding? binding = null)
+        {
+            File.WriteAllBytes(movie, fixture);
+            return StoryboardBuild.Run(new(project, Path.Combine(root, name), Binding: binding), (ctx, scene) =>
+            {
+                var image = ctx.Assets.Register("shared", "Art/still.png");
+                var region = scene.Region("crop", image, 0, 0, 1, 1);
+                var reel = Register(ctx);
+                old = reel;
+                check(ReferenceEquals(reel, Register(ctx)) && ctx.Assets.Info(reel) == new VideoInfo(StoryboardVideoCodec.H264, 16, 16, 4, 1, 4),
+                    "UV SDK video: exact idempotence and metadata-only info");
+                File.WriteAllText(movie, "replaced after snapshot");
+                var alias = ctx.Assets.RegisterVideo("crop", "Art/movie.MP4");
+                ctx.Assets.RegisterVideo("unused-file", "Art/unused.mp4");
+                ctx.Assets.RegisterVideo("unused-alias", "Art/movie.MP4");
+                scene.Video("later", alias, M(1500), M(2100));
+                scene.Video("shared", reel, M(1000), M(1500), sourceIn: M(500));
+                scene.Media.Sprite("still", region).Active(M(0), M(2000));
+            });
+        }
+
+        static VideoRef Register(BuildContext ctx) => ctx.Assets.RegisterVideo("shared", "Art/movie.MP4");
+        void RejectRegistration(string label, string path) => Reject(label, (ctx, _) => ctx.Assets.RegisterVideo(label, path), label);
+        void Reject(string label, StoryboardGenerator generate, string? objectId, BuildPhase phase = BuildPhase.Generate,
+            string code = "UVSDK002", ChartBinding? binding = null)
+        {
+            var destination = Path.Combine(root, "video-" + label);
+            var result = StoryboardBuild.Run(new(project, destination, Binding: binding), generate);
+            check(IsFailure(result, phase, code) && result.Diagnostics.Any(d => d.Detail.ObjectId == objectId) && !Directory.Exists(destination),
+                $"UV SDK video: rejects {label} without publishing ({string.Join(", ", result.Diagnostics.Select(d => d.Detail))})");
+        }
+    }
+
+    // Synthetic container metadata only; the four sample bytes are not a decodable bitstream.
+    private static byte[] VideoFixture()
+    {
+        var ftyp = Box("ftyp", "isom"u8.ToArray(), U32(0), "mp42"u8.ToArray());
+        var movieHeader = new byte[100];
+        Put(movieHeader, 12, 1000); Put(movieHeader, 16, 1000);
+        Put(movieHeader, 36, 0x10000); Put(movieHeader, 52, 0x10000); Put(movieHeader, 68, 0x40000000);
+        var trackHeader = new byte[84];
+        Put(trackHeader, 0, 3); Put(trackHeader, 12, 1); Put(trackHeader, 20, 1000);
+        Put(trackHeader, 40, 0x10000); Put(trackHeader, 56, 0x10000); Put(trackHeader, 72, 0x40000000);
+        Put(trackHeader, 76, 16 << 16); Put(trackHeader, 80, 16 << 16);
+        var visual = new byte[78];
+        BinaryPrimitives.WriteUInt16BigEndian(visual.AsSpan(6), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(visual.AsSpan(24), 16);
+        BinaryPrimitives.WriteUInt16BigEndian(visual.AsSpan(26), 16);
+        var dataRef = Box("dinf", Box("dref", U32(0, 1), Box("url ", U32(1))));
+        var sampleTable = Box("stbl",
+            Box("stsd", U32(0, 1), Box("avc1", visual, Box("avcC", Convert.FromHexString("0142001EFFE100016701000168")))),
+            Box("stts", U32(0, 1, 4, 250)), Box("stsz", U32(0, 1, 4)), Box("stsc", U32(0, 1, 1, 4, 1)),
+            Box("stco", U32(0, 1, (uint)ftyp.Length + 8)));
+        var media = Box("mdia", Box("mdhd", U32(0, 0, 0, 1000, 1000, 0)),
+            Box("hdlr", U32(0, 0), "vide"u8.ToArray(), new byte[13]),
+            Box("minf", Box("vmhd", U32(1, 0, 0)), dataRef, sampleTable));
+        // A legal padding box forces the snapshot copy to loop across multiple chunks.
+        return [.. ftyp, .. Box("mdat", new byte[4]), .. Box("moov", Box("mvhd", movieHeader), Box("trak", Box("tkhd", trackHeader), media)),
+            .. Box("free", new byte[256 * 1024])];
+
+        static byte[] Box(string type, params byte[][] items) =>
+            [.. U32((uint)items.Sum(item => item.Length) + 8), .. Encoding.ASCII.GetBytes(type), .. items.SelectMany(item => item)];
+        static byte[] U32(params uint[] values)
+        {
+            var bytes = new byte[4 * values.Length];
+            for (var i = 0; i < values.Length; i++) Put(bytes, 4 * i, values[i]);
+            return bytes;
+        }
+        static void Put(byte[] bytes, int offset, uint value) => BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(offset), value);
+    }
+
+    private static void Hud(string root, Action<bool, string> check)
+    {
+        var project = BuildDirectories.PhysicalPath(AuthorSourceDirectory());
+        var pack = NewPack(root, "sdk-hud-pack");
+        var binding = new ChartBinding(pack, ChartId);
+        const StoryboardHudTarget Stats = StoryboardHudTarget.JudgmentStats;
+        const string StatsName = "judgment-stats";
+        const string shape = "storyboard 0\nshape \"judgment-stats\" kind=\"rect\" width=2 height=3 clock=\"media-ms\" {\n" +
+                             "    active from=0 until=100\n}\n";
+        const string windows = """
+            hud "bleed-health" clock="bar" {
+                active from="0+1/4" until="1"
+                track "tint" {
+                    key at="0+1/4" value="#010203" ease="step"
+                    key at="1" value="#FF8000"
+                }
+            }
+            hud "judgment-stats" clock="media-ms" {
+                active from=0 until=125
+                base "opacity" 0.75
+                base "tint" "#ABCDEF"
+                track "opacity" {
+                    key at=25 value=0.25 ease="custom" custom-expr="t*t"
+                    key at=125 value=1
+                }
+                track "tint" {
+                    key at=25 value="#0F0A05" ease="cubic-out"
+                    key at=125 value="#010002"
+                }
+            }
+            hud "judgment-stats" clock="media-ms" {
+                active from=500 until=600
+                base "opacity" 0.5
+            }
+            hud "judgment-stats" clock="bar" {
+                active from="0+1/32" until="0+1/8"
+                base "tint" "#00FF10"
+            }
+            """;
+        var first = Run("canonical-unbound", (_, scene) => Author(scene, reverse: false));
+        var second = Run("canonical-bound", (_, scene) => Author(scene, reverse: true), binding);
+        if (Require(first, "HUD attachment", check, out var unbound) &&
+            Require(second, "HUD bound", check, out var bound))
+        {
+            var a = File.ReadAllBytes(Path.Combine(unbound.RootDirectory, unbound.ScriptRelativePath));
+            var b = File.ReadAllBytes(Path.Combine(bound.RootDirectory, bound.ScriptRelativePath));
+            var validated = StoryboardValidation.CheckPack(bound.RootDirectory);
+            check(a.SequenceEqual(Encoding.UTF8.GetBytes(shape + windows + "\n")) && a.SequenceEqual(b) &&
+                  unbound is { Scope: OutputScope.AttachmentPreflight, Assets.Count: 0 } &&
+                  bound is { Scope: OutputScope.BoundChartPreflight, Assets.Count: 0 } && validated.IsValid &&
+                  validated.Charts[0] is { ChartId: ChartId, Status: StoryboardChartCheckStatus.Valid } &&
+                  !Directory.Exists(Path.Combine(pack, "storyboard")),
+                "UV SDK HUD: canonical dual-clock UVSB is identical across authoring order and scope; touching mixed-clock windows bind without assets");
+
+            var sampler = StoryboardTests.Compile(StoryboardTests.Parse(Encoding.UTF8.GetString(a)), null, Timeline(0.0625));
+            var later = sampler.SampleHud(Stats, 0.5);
+            var tween = sampler.SampleHud(Stats, 0.075);
+            var barStart = sampler.SampleHud(Stats, 0.125);
+            var beforeFirstKey = sampler.SampleHud(Stats, 0.01);
+            check(later == new StoryboardHudStyle(0.5f, null) && Math.Abs(tween.Opacity - 0.4375f) < .00001f &&
+                  tween.Tint is not null && barStart is { Opacity: 1, Tint.Y: 1 } &&
+                  beforeFirstKey is { Opacity: 0.75f, Tint: not null } &&
+                  sampler.SampleHud(Stats, 0.3125) == new StoryboardHudStyle(1, null),
+                "UV SDK HUD: generated base and eased tracks sample independently across half-open windows and backward seeks");
+        }
+        var ordinary = Run("ordinary-output", (_, scene) => AddShape(scene));
+        if (Require(ordinary, "no HUD", check, out var ordinaryOutput))
+            check(File.ReadAllBytes(Path.Combine(ordinaryOutput.RootDirectory, ordinaryOutput.ScriptRelativePath))
+                    .SequenceEqual(Encoding.UTF8.GetBytes(shape)),
+                "UV SDK HUD: no declarations leave non-HUD script bytes unchanged");
+
+        Reject("unknown-target", (_, scene) => scene.Hud((StoryboardHudTarget)99, M(0), M(1)).Opacity(1), id: null);
+        Reject("empty-window", (_, scene) => scene.Hud(Stats, M(10), M(10)).Opacity(1));
+        Reject("reversed-window", (_, scene) => scene.Hud(Stats, B(1), B(0)).Tint(new(0, 0, 0)));
+        Reject("missing-property", (_, scene) => scene.Hud(Stats, M(0), M(10)), BuildPhase.Serialize, "UVSDK004");
+        Reject("invalid-base-opacity", (_, scene) => scene.Hud(Stats, M(0), M(10)).Opacity(double.NaN));
+        Reject("invalid-key-opacity", (_, scene) => scene.Hud(Stats, M(0), M(10)).TrackOpacity(t => t.Key(M(0), 1.01)));
+        Reject("duplicate-base", (_, scene) =>
+        {
+            var hud = scene.Hud(Stats, M(0), M(10)).Opacity(0.5);
+            try { hud.Opacity(1); }
+            catch (StoryboardAuthoringException) { }
+        }, related: true);
+        Reject("duplicate-track", (_, scene) =>
+        {
+            var hud = scene.Hud(Stats, B(0), B(1)).TrackTint(t => t.Key(B(0), new(0, 0, 0)));
+            hud.TrackTint(t => t.Key(B(1), new(255, 255, 255)));
+        }, related: true);
+        Reject("unordered-key", (_, scene) => scene.Hud(Stats, B(0), B(1))
+            .TrackOpacity(t => t.Key(B(0, 2, 4), 0.5).Key(B(0, 1, 2), 1)));
+        Reject("empty-track", (_, scene) => scene.Hud(Stats, M(0), M(10)).TrackTint(_ => { }), BuildPhase.Serialize, "UVSDK004");
+        Reject("last-key-ease", (_, scene) => scene.Hud(Stats, M(0), M(10))
+            .TrackOpacity(t => t.Key(M(5), 1, Ease.Linear)), BuildPhase.Serialize, "UVSDK004");
+        Reject("out-of-window-key", (_, scene) =>
+        {
+            var hud = scene.Hud(Stats, M(10), M(20));
+            hud.TrackTint(t => t.Key(M(21), new(0, 0, 0)));
+        }, BuildPhase.Serialize, "UVSDK004", related: true);
+        var enteredAsync = false;
+        Reject("async-callback", (_, scene) =>
+        {
+            var hud = scene.Hud(Stats, M(0), M(10));
+            try { hud.TrackOpacity(async t => { enteredAsync = true; await Task.Yield(); t.Key(M(0), 1); }); }
+            catch (StoryboardAuthoringException) { }
+        });
+        check(!enteredAsync, "UV SDK HUD: async track callback is rejected before invocation, even if caught");
+        Reject("same-clock-overlap", (_, scene) =>
+        {
+            scene.Hud(Stats, M(99), M(120)).Tint(new(255, 0, 0));
+            scene.Hud(Stats, M(0), M(100)).Opacity(0.5);
+        }, BuildPhase.SourceCheck, "UVSB080");
+
+        var unboundOverlap = Run("unbound-mixed-overlap", MixedOverlap);
+        check(unboundOverlap is { Status: BuildStatus.Succeeded, Output.Scope: OutputScope.AttachmentPreflight },
+            "UV SDK HUD: attachment preflight defers mixed-clock overlap until chart binding");
+        Reject("bound-mixed-overlap", MixedOverlap, BuildPhase.PackCheck, "UVSB080", binding: binding);
+
+        void Author(SceneBuilder scene, bool reverse)
+        {
+            AddShape(scene);
+            Action[] declare =
+            [
+                () => scene.Hud(StoryboardHudTarget.BleedHealth, B(0, 2, 8), B(1)).TrackTint(t =>
+                    t.Key(B(0, 1, 4), new(1, 2, 3), Ease.Step).Key(B(1), new(255, 128, 0))),
+                () => scene.Hud(Stats, B(0, 1, 32), B(0, 1, 8)).Tint(new(0, 255, 16)),
+                () => scene.Hud(Stats, M(500), M(600)).Opacity(0.5),
+                () => scene.Hud(Stats, M(0), M(125)).Tint(new(171, 205, 239)).Opacity(0.75)
+                    .TrackTint(t => t.Key(M(25), new(15, 10, 5), Ease.CubicOut).Key(M(125), new(1, 0, 2)))
+                    .TrackOpacity(t => t.Key(M(25), 0.25, Ease.Custom("t*t")).Key(M(125), 1))
+            ];
+            foreach (var emit in reverse ? declare.Reverse() : declare) emit();
+        }
+
+        static void AddShape(SceneBuilder scene) => scene.Media.Rect(StatsName, 2, 3).Active(M(0), M(100));
+
+        static void MixedOverlap(BuildContext _, SceneBuilder scene)
+        {
+            scene.Hud(Stats, M(0), M(126)).Opacity(0.25);
+            // B(0+1/32) begins at 125ms for this chart (62.5ms offset plus 62.5ms).
+            scene.Hud(Stats, B(0, 1, 32), B(0, 1, 8)).Tint(new(255, 0, 0));
+        }
+
+        BuildResult Run(string label, StoryboardGenerator generate, ChartBinding? chart = null) =>
+            StoryboardBuild.Run(new(project, Path.Combine(root, "sdk-hud-" + label), Binding: chart), generate);
+
+        void Reject(string label, StoryboardGenerator generate, BuildPhase phase = BuildPhase.Generate,
+            string code = "UVSDK002", string? id = StatsName, bool related = false, ChartBinding? binding = null)
+        {
+            var result = Run(label, generate, binding);
+            check(IsFailure(result, phase, code) && result.Diagnostics is [{ AuthorCall: { Line: > 0 } call } diagnostic] &&
+                  diagnostic.Detail.ObjectId == id && !Path.IsPathRooted(call.File) &&
+                  (!related || diagnostic.RelatedAuthorCall is { Line: > 0 } other && other.Line != call.Line) &&
+                  !Directory.Exists(Path.Combine(root, "sdk-hud-" + label)),
+                $"UV SDK HUD: rejects {label} with author provenance and no output ({string.Join(", ", result.Diagnostics.Select(d => d.Detail))})");
         }
     }
 
@@ -519,18 +858,19 @@ internal static class StoryboardSdkTests
     {
         var project = MakeDirectory(root, "budget-project");
         const string GroupId = "budget-owner";
-        var exactNodes = Emit("node-limit", StoryboardLimits.MaxNodes - 3);
-        var tooMany = Emit("node-over", StoryboardLimits.MaxNodes - 2);
-        check(exactNodes.Status == BuildStatus.Succeeded && Limit(tooMany, "node count", GroupId),
-            "UV SDK serializer: exactly the shared node cap succeeds; one more node fails before preflight (braces are not nodes)");
-
+        const int keyCount = 12_010;
         var padding = Ease.Custom("t" + new string('\u3000', 900)); // Valid three-byte formula whitespace.
-        var byBytes = Emit("utf8-limit", 700, padding);
-        var tooWide = Emit("utf8-over", 800, padding);
-        check(byBytes is { Status: BuildStatus.Succeeded, Output: { } output } &&
-              new FileInfo(Path.Combine(output.RootDirectory, output.ScriptRelativePath)).Length > 1_800_000 &&
-              Limit(tooWide, "UTF-8 byte limit", GroupId),
-            "UV SDK serializer: counts encoded UTF-8, including repeated multibyte tokens, before shared preflight");
+        var pack = NewPack(root, "large-script-pack");
+        var large = StoryboardBuild.Run(new(project, Path.Combine(root, "large-script"), Binding: new(pack, ChartId)),
+            (_, scene) => scene.Media.Group(GroupId).Track(Props.PositionX, track =>
+            {
+                for (var i = 0; i < keyCount; ++i) track.Key(M(i), 0, i < 900 ? padding : null);
+            }));
+        string? path = large.Output is { } output ? Path.Combine(output.RootDirectory, output.ScriptRelativePath) : null;
+        check(large is { Status: BuildStatus.Succeeded, Output.Scope: OutputScope.BoundChartPreflight } &&
+              path is not null && new FileInfo(path).Length > 2 * 1024 * 1024 &&
+              File.ReadLines(path).Count(line => line.StartsWith("        key ", StringComparison.Ordinal)) == keyCount,
+            "UV SDK serializer: publishes a bound scene above 2 MiB and 12,000 nodes after disk and compiler preflight");
 
         var quotedBoundary = "t" + new string('\t', (StoryboardLimits.MaxTokenLength - 4) / 2) + " ";
         var exactToken = Emit("escaped-token-limit", 2, Ease.Custom(quotedBoundary));
@@ -542,7 +882,7 @@ internal static class StoryboardSdkTests
             "UV SDK serializer: exact KDL escaped length passes; over-limit raw/escaped tokens and malformed UTF-16 fail at emission");
 
         var pathPrefix = string.Join('/', Enumerable.Repeat(new string('p', 199), 5)) + "/";
-        var pathAtCap = pathPrefix + new string('x', StoryboardLimits.MaxTokenLength - AssetRef.ExportPrefix.Length - 2 - pathPrefix.Length - 4) + ".png";
+        var pathAtCap = pathPrefix + new string('x', StoryboardLimits.MaxTokenLength - AssetFile.ExportPrefix.Length - 2 - pathPrefix.Length - 4) + ".png";
         var pathOver = pathAtCap.Insert(pathAtCap.Length - 4, "x");
         foreach (var relative in new[] { pathAtCap, pathOver })
         {
@@ -554,7 +894,7 @@ internal static class StoryboardSdkTests
             scene.Media.Sprite("sprite", ctx.Assets.Register("picture", pathAtCap)).Active(M(0), M(1)));
         var assetOver = Run("asset-token-over", (ctx, _) => ctx.Assets.Register("picture", pathOver));
         check(assetAtCap is { Output: { } imageOutput, Status: BuildStatus.Succeeded } &&
-              File.Exists(Path.Combine(imageOutput.RootDirectory, AssetRef.ExportPrefix + pathAtCap)) &&
+              File.Exists(Path.Combine(imageOutput.RootDirectory, AssetFile.ExportPrefix + pathAtCap)) &&
               IsFailure(assetOver, BuildPhase.Generate, "UVSDK002") &&
               assetOver.Diagnostics[0].Detail.Message.Contains("token length", StringComparison.Ordinal) &&
               assetOver.Diagnostics[0].Detail.ObjectId == "picture" &&

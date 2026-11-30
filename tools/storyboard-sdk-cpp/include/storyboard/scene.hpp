@@ -1,0 +1,502 @@
+#pragma once
+
+#include "emitter.hpp"
+
+namespace storyboard {
+class backdrop {
+    std::optional<rgb> color_;
+    explicit backdrop(std::optional<rgb> color) : color_(color) {}
+    friend class scene;
+public:
+    static backdrop keep() { return backdrop{{}}; }
+    static backdrop replace(rgb color) { return backdrop{color}; }
+};
+
+// Exact milliseconds used only by image sequences, not by integer media-clock positions.
+class sequence_ms {
+    std::int64_t n_{}, d_{1};
+public:
+    sequence_ms() = default;
+    explicit sequence_ms(std::int64_t n, std::int64_t d = 1) {
+        if (n < 0 || n > detail::max_exact || d < 1 || d > detail::max_exact ||
+            n / d > detail::max_media || (n / d == detail::max_media && n % d != 0))
+            detail::reject("Sequence milliseconds or fraction components are out of range.");
+        auto g = std::gcd(n, d);
+        n_ = n / g; d_ = d / g;
+    }
+    std::int64_t numerator() const noexcept { return n_; }
+    std::int64_t denominator() const noexcept { return d_; }
+    std::string to_kdl() const {
+        return d_ == 1 ? detail::decimal(n_) : detail::quoted(detail::decimal(n_) + '/' + detail::decimal(d_));
+    }
+};
+
+class frame {
+    image_ref image_;
+    sequence_ms duration_;
+    frame(const image_ref& image, sequence_ms duration) : image_(image), duration_(duration) {}
+    friend class sequence;
+    template<class, class, bool> friend class child_scope;
+public:
+    static frame of(const image_ref& image, ms_duration duration) { return of(image, sequence_ms{duration.value()}); }
+    static frame of(const image_ref& image, sequence_ms duration) {
+        if (duration.numerator() == 0) detail::reject("Frame duration must be positive.");
+        return frame(image, duration);
+    }
+};
+class sequence {
+    bool loop_;
+    sequence_ms phase_;
+    std::vector<frame> frames_;
+    sequence(bool loop, sequence_ms phase, const std::vector<frame>& frames) : loop_(loop), phase_(phase) {
+        if (frames.empty()) detail::reject("Sequence must contain at least one frame.");
+        // Preserve the immediate integer range check. A lower bound also rejects definite excess
+        // for fractional sequences; the managed host validates the exact sum before publication.
+        constexpr auto scale = std::uint64_t{1} << 32;
+        constexpr auto limit = detail::max_media * scale;
+        std::uint64_t total = 0;
+        bool truncated = false;
+        for (const auto& f : frames) {
+            const auto n = static_cast<std::uint64_t>(f.duration_.numerator());
+            const auto d = static_cast<std::uint64_t>(f.duration_.denominator());
+            std::uint64_t scaled;
+            if (d == 1) scaled = n * scale;
+            else {
+                auto [q, r] = detail::divide(detail::product(n, scale), d);
+                scaled = q.low;
+                truncated |= r != 0;
+            }
+            if (scaled > limit - total || (scaled == limit - total && truncated))
+                detail::reject("Sequence duration exceeds the media timeline.");
+            total += scaled;
+        }
+        frames_ = frames;
+    }
+    template<class, class, bool> friend class child_scope;
+public:
+    static sequence loop(const std::vector<frame>& frames, sequence_ms phase = {}) { return sequence(true, phase, frames); }
+    static sequence once_hold(const std::vector<frame>& frames, sequence_ms phase = {}) { return sequence(false, phase, frames); }
+};
+
+struct gradient_stop { double at; rgba color; };
+class gradient {
+    point2 from_, to_;
+    std::vector<gradient_stop> stops_;
+    gradient(point2 from, point2 to, const std::vector<gradient_stop>& stops) : from_(from), to_(to) {
+        for (auto v : {from.x, from.y, to.x, to.y}) detail::range(v, 0, 1, "Gradient endpoint");
+        auto dx = to.x - from.x, dy = to.y - from.y;
+        auto rounded_dx = static_cast<float>(to.x) - static_cast<float>(from.x);
+        auto rounded_dy = static_cast<float>(to.y) - static_cast<float>(from.y);
+        if (dx * dx + dy * dy < 1e-12 || rounded_dx * rounded_dx + rounded_dy * rounded_dy < 1e-12f)
+            detail::reject("Gradient endpoints are too close.");
+        if (stops.size() < 2 || stops.size() > 512 || stops.front().at != 0 || stops.back().at != 1)
+            detail::reject("Gradient needs 2 to 512 stops and endpoints at 0 and 1.");
+        double previous = -1;
+        for (const auto& stop : stops) {
+            detail::range(stop.at, 0, 1, "Gradient stop");
+            auto rounded_distance = static_cast<double>(static_cast<float>(stop.at)) - static_cast<float>(previous);
+            if ((stop.at - previous) * 511 < 1 || rounded_distance * 511 < 1)
+                detail::reject("Gradient stops must be increasing and at least 1/511 apart.");
+            previous = stop.at;
+        }
+        stops_ = stops;
+    }
+    template<class> friend class shape_builder;
+public:
+    static gradient linear(point2 from, point2 to, const std::vector<gradient_stop>& stops) { return gradient(from, to, stops); }
+};
+
+namespace detail {
+template<class T> constexpr std::string_view clock_field() {
+    if constexpr (std::is_same_v<T, media_ms>) return " clock=\"media-ms\"";
+    else return " clock=\"bar\"";
+}
+template<class T> inline std::string object_tail(std::size_t parent, int order) {
+    std::string tail;
+    if (parent == commands::top) tail += clock_field<T>();
+    if (order != 0) tail += " order=" + decimal(order);
+    return tail;
+}
+inline std::string order_field(int order) { return order != 0 ? " order=" + decimal(order) : ""; }
+inline void base(commands& tree, std::size_t parent, std::string_view name, std::string value) {
+    auto prefix = "base " + quoted(name);
+    unique(tree, parent, prefix);
+    tree.add(parent, prefix + ' ' + value);
+}
+} // namespace detail
+
+template<class T, class Self, bool Group> class object_builder : private detail::handle {
+    Self& self() noexcept { return static_cast<Self&>(*this); }
+    void base_value(detail::property_spec spec, auto value) {
+        detail::base(*tree(), node_, spec.name, detail::value_text(spec, value));
+    }
+    void interval(detail::property_spec spec, T from, T until, auto initial, auto final, std::optional<ease> easing) {
+        if (from >= until) detail::reject("Animation interval requires from < until.");
+        (void)detail::time_text(until);
+        auto t = tree();
+        if (spec.name == "position.x" || spec.name == "position.y") detail::unique(*t, node_, "path");
+        auto name = "track " + detail::quoted(spec.name);
+        auto index = detail::commands::top;
+        for (auto child : t->at(node_).children) {
+            if (t->at(child).text == name) {
+                if (t->at(child).intervals.empty()) detail::reject("Interval helper conflicts with an explicit track.");
+                index = child;
+                break;
+            }
+        }
+        if (index == detail::commands::top) index = t->add(node_, std::move(name), true);
+        t->add_interval(index, {from, until, detail::value_text(spec, initial), detail::value_text(spec, final), detail::interpolate(easing)});
+    }
+protected:
+    std::size_t node_;
+    using detail::handle::tree;
+    object_builder(const std::shared_ptr<detail::commands>& t, std::size_t node) : detail::handle(t), node_(node) {}
+public:
+    Self& active(T from, T until) {
+        auto t = tree(); detail::unique(*t, node_, "active"); t->add(node_, detail::active_text(from, until)); return self();
+    }
+    Self& position(double x, double y) { base_value(props::position_x.spec(), x); base_value(props::position_y.spec(), y); return self(); }
+    Self& scale(double x, double y) { base_value(props::scale_x.spec(), x); base_value(props::scale_y.spec(), y); return self(); }
+    Self& rotation(double v) { base_value(props::rotation.spec(), v); return self(); }
+    Self& visible(bool v) { base_value(props::visible.spec(), v); return self(); }
+    Self& opacity(double v) requires (!Group) { base_value(props::opacity.spec(), v); return self(); }
+    Self& tint(rgb v) requires (!Group) { base_value(props::tint.spec(), v); return self(); }
+    Self& flip_x(bool v) requires (!Group) { base_value(props::flip_x.spec(), v); return self(); }
+    Self& flip_y(bool v) requires (!Group) { base_value(props::flip_y.spec(), v); return self(); }
+    Self& pivot(double u, double v) requires (!Group) {
+        detail::range(u, 0, 1, "Pivot U"); detail::range(v, 0, 1, "Pivot V");
+        detail::base(*tree(), node_, "pivot", detail::point({u, v}));
+        return self();
+    }
+    Self& blend(blend_mode mode) requires (!Group) {
+        if (mode != blend_mode::normal && mode != blend_mode::add) detail::reject("Unknown blend mode.");
+        detail::base(*tree(), node_, "blend", mode == blend_mode::normal ? "\"normal\"" : "\"add\""); return self();
+    }
+    template<class V, bool GroupAllowed, class F> requires (!Group || GroupAllowed)
+    Self& track(property<V, GroupAllowed> prop, F&& callback) {
+        auto t = tree();
+        auto spec = prop.spec();
+        if (spec.name == "position.x" || spec.name == "position.y") detail::unique(*t, node_, "path");
+        track_builder<T, V>::write(t, node_, spec, std::forward<F>(callback));
+        return self();
+    }
+    template<class F> Self& path(F&& callback) {
+        auto t = tree();
+        detail::unique(*t, node_, "path");
+        detail::unique(*t, node_, "track \"position.x\"");
+        detail::unique(*t, node_, "track \"position.y\"");
+        path_builder<T> b{t, t->add(node_, "path", true)};
+        detail::invoke_body(std::forward<F>(callback), b);
+        if (!b.previous_) detail::reject("Path requires a start key.");
+        return self();
+    }
+    Self& move(T start, T end, point2 from, point2 to, std::optional<ease> e = {}) {
+        move_x(start, end, from.x, to.x, e); return move_y(start, end, from.y, to.y, e);
+    }
+    Self& move_x(T start, T end, double from, double to, std::optional<ease> e = {}) {
+        interval(props::position_x.spec(), start, end, from, to, e); return self();
+    }
+    Self& move_y(T start, T end, double from, double to, std::optional<ease> e = {}) {
+        interval(props::position_y.spec(), start, end, from, to, e); return self();
+    }
+    Self& scale_to(T start, T end, double from, double to, std::optional<ease> e = {}) {
+        scale_x_to(start, end, from, to, e); return scale_y_to(start, end, from, to, e);
+    }
+    Self& scale_x_to(T start, T end, double from, double to, std::optional<ease> e = {}) {
+        interval(props::scale_x.spec(), start, end, from, to, e); return self();
+    }
+    Self& scale_y_to(T start, T end, double from, double to, std::optional<ease> e = {}) {
+        interval(props::scale_y.spec(), start, end, from, to, e); return self();
+    }
+    Self& rotate(T start, T end, double from, double to, std::optional<ease> e = {}) {
+        interval(props::rotation.spec(), start, end, from, to, e); return self();
+    }
+    Self& fade(T start, T end, double from, double to, std::optional<ease> e = {}) requires (!Group) {
+        interval(props::opacity.spec(), start, end, from, to, e); return self();
+    }
+    Self& tint_to(T start, T end, rgb from, rgb to, std::optional<ease> e = {}) requires (!Group) {
+        interval(props::tint.spec(), start, end, from, to, e); return self();
+    }
+};
+
+template<class T> class sprite_builder : public object_builder<T, sprite_builder<T>, false> {
+    using base = object_builder<T, sprite_builder<T>, false>;
+    using base::base;
+    template<class, class, bool> friend class child_scope;
+public:
+    sprite_builder& sampling(sampling_mode mode) {
+        if (mode != sampling_mode::linear && mode != sampling_mode::nearest) detail::reject("Unknown sampling mode.");
+        detail::base(*this->tree(), this->node_, "sampling", mode == sampling_mode::linear ? "\"linear\"" : "\"nearest\"");
+        return *this;
+    }
+};
+template<class T> class shape_builder : public object_builder<T, shape_builder<T>, false> {
+    using base = object_builder<T, shape_builder<T>, false>;
+    using base::base;
+    template<class, class, bool> friend class child_scope;
+public:
+    shape_builder& fill(const gradient& value) {
+        auto t = this->tree();
+        detail::unique(*t, this->node_, "linear-gradient");
+        auto n = t->add(this->node_, "linear-gradient" + detail::coordinates(value.from_, "from-x", "from-y") +
+                       detail::coordinates(value.to_, "to-x", "to-y"), true);
+        for (auto& stop : value.stops_)
+            t->add(n, "stop at=" + detail::number(stop.at) + " color=" + detail::color(stop.color));
+        return *this;
+    }
+};
+
+template<class T> class clip_rect_builder : private detail::handle {
+    std::size_t node_;
+    clip_rect_builder(const std::shared_ptr<detail::commands>& t, std::size_t n) : detail::handle(t), node_(n) {}
+    template<class, class, bool> friend class group_builder;
+public:
+    template<class F> clip_rect_builder& track(clip_property property, F&& body) {
+        track_builder<T, double>::write(tree(), node_, property.spec(), std::forward<F>(body)); return *this;
+    }
+};
+
+template<class T> using duration_for = std::conditional_t<std::is_same_v<T, media_ms>, ms_duration, bar_duration>;
+template<class T> class fragment_ref {
+    std::weak_ptr<detail::session> owner_;
+    std::string id_;
+    duration_for<T> duration_;
+    fragment_ref(const std::shared_ptr<detail::session>& owner, std::string_view id, duration_for<T> duration)
+        : owner_(owner), id_(id), duration_(duration) {}
+    template<class, class> friend class root_scope;
+    template<class, class, bool> friend class child_scope;
+public:
+    const std::string& id() const noexcept { return id_; }
+};
+template<class D> class placement_builder : private detail::handle {
+    std::size_t node_;
+    D duration_;
+    placement_builder(const std::shared_ptr<detail::commands>& t, std::size_t n, D duration)
+        : detail::handle(t), node_(n), duration_(duration) {}
+    template<class, class, bool> friend class child_scope;
+public:
+    placement_builder& repeat(int count, D period) {
+        if (count < 1 || count > 4096 || period < duration_) detail::reject("Repeat needs 1..4096 plays with a period at least the duration.");
+        auto t = tree();
+        detail::unique(*t, node_, "repeat");
+        t->add(node_, "repeat count=" + detail::decimal(count) + " period=" + detail::time_text(period));
+        return *this;
+    }
+};
+
+template<class T, class D, bool AllowClips = true> class group_builder;
+template<class T, class D, bool AllowClips> class child_scope : private detail::handle {
+    std::size_t parent_;
+    std::size_t add(std::string_view type, std::string_view id, std::string args, int order, bool block = false) {
+        detail::check_id(id);
+        return tree()->add(parent_, std::string(type) + ' ' + detail::quoted(id) + args + detail::object_tail<T>(parent_, order), block);
+    }
+    shape_builder<T> shape(std::string_view id, std::string_view kind, double width, double height, int order) {
+        detail::range(width, 0, detail::measure, "Shape width"); detail::range(height, 0, detail::measure, "Shape height");
+        if (static_cast<float>(width) <= 0 || static_cast<float>(height) <= 0) detail::reject("Shape size must be positive.");
+        return {tree(), add("shape", id, " kind=" + detail::quoted(kind) + " width=" + detail::number(width) + " height=" + detail::number(height), order, true)};
+    }
+protected:
+    child_scope(const std::shared_ptr<detail::commands>& t, std::size_t parent) : detail::handle(t), parent_(parent) {}
+    using detail::handle::tree;
+public:
+    sprite_builder<T> sprite(std::string_view id, const image_ref& image, int order = 0) {
+        auto t = tree();
+        auto owner = t->owner();
+        detail::same_owner(image.owner_, owner);
+        owner->use_image(image.id());
+        return {t, add("sprite", id, " asset=" + detail::quoted(image.id()), order, true)};
+    }
+    sprite_builder<T> animated_sprite(std::string_view id, const sequence& animation, int order = 0) {
+        auto t = tree();
+        auto owner = t->owner();
+        if (animation.frames_.empty()) detail::reject("Animated sprite requires a nonempty sequence.");
+        const auto expected = animation.frames_.front().image_.info_;
+        for (const auto& f : animation.frames_) {
+            detail::same_owner(f.image_.owner_, owner);
+            if (f.image_.info_ != expected) detail::reject("All sequence frame sizes must match after cropping.");
+        }
+        auto n = add("sprite", id, "", order, true);
+        std::string declaration = animation.loop_ ? "sequence mode=\"loop\"" : "sequence mode=\"once-hold\"";
+        if (animation.phase_.numerator() != 0) declaration += " phase-ms=" + animation.phase_.to_kdl();
+        auto frames = t->add(n, std::move(declaration), true);
+        for (const auto& f : animation.frames_) {
+            owner->use_image(f.image_.id());
+            t->add(frames, "frame " + detail::quoted(f.image_.id()) + " duration-ms=" + f.duration_.to_kdl());
+        }
+        return {t, n};
+    }
+    shape_builder<T> rect(std::string_view id, double width, double height, int order = 0) {
+        return shape(id, "rect", width, height, order);
+    }
+    shape_builder<T> ellipse(std::string_view id, double width, double height, int order = 0) {
+        return shape(id, "ellipse", width, height, order);
+    }
+    group_builder<T, D, AllowClips> group(std::string_view id, int order = 0) {
+        return {tree(), add("group", id, "", order)};
+    }
+    template<class F> placement_builder<D> clip(std::string_view id, T at, D duration, F&& body, int order = 0) requires (AllowClips) {
+        if (duration == D{}) detail::reject("Inline clip requires a positive duration.");
+        auto t = tree();
+        auto n = add("clip", id, " at=" + detail::time_text(at) + " duration=" + detail::time_text(duration), order, true);
+        child_scope<T, D, false> scope{t, n};
+        detail::invoke_body(std::forward<F>(body), scope);
+        return {t, n, duration};
+    }
+    placement_builder<D> place(std::string_view id, const fragment_ref<T>& fragment, T at, int order = 0) requires (AllowClips) {
+        auto t = tree();
+        detail::same_owner(fragment.owner_, t->owner());
+        detail::check_id(id);
+        auto n = t->add(parent_, "clip " + detail::quoted(id) + " use=" + detail::quoted(fragment.id()) +
+                         " at=" + detail::time_text(at) + detail::order_field(order));
+        return {t, n, fragment.duration_};
+    }
+    template<class, class, bool> friend class child_scope;
+    template<class, class> friend class root_scope;
+};
+template<class T, class D> using body_scope = child_scope<T, D, false>;
+
+template<class T, class D, bool AllowClips> class group_builder final : public child_scope<T, D, AllowClips>,
+    public object_builder<T, group_builder<T, D, AllowClips>, true> {
+    using object = object_builder<T, group_builder<T, D, AllowClips>, true>;
+    group_builder(const std::shared_ptr<detail::commands>& t, std::size_t n)
+        : child_scope<T, D, AllowClips>(t, n), object(t, n) {}
+    template<class, class, bool> friend class child_scope;
+public:
+    clip_rect_builder<T> clip_rect(double x, double y, double width, double height) {
+        detail::range(width, 0, detail::measure, "Clip width"); detail::range(height, 0, detail::measure, "Clip height");
+        auto t = object::tree();
+        detail::unique(*t, object::node_, "clip-rect");
+        auto n = t->add(object::node_, "clip-rect" + detail::coordinates({x, y}, "x", "y") +
+                       " width=" + detail::number(width) + " height=" + detail::number(height));
+        return {t, n};
+    }
+};
+
+template<class T, class D> class root_scope final : public child_scope<T, D, true> {
+    using base = child_scope<T, D, true>;
+    explicit root_scope(const std::shared_ptr<detail::commands>& t) : base(t, detail::commands::top) {}
+    friend class scene;
+
+    emitter_builder<T> make_emitter(std::string_view id, const image_ref* image, emitter_options options) {
+        auto t = this->tree();
+        detail::check_id(id);
+        auto header = "emitter " + detail::quoted(id) + detail::object_tail<T>(detail::commands::top, options.order) +
+            detail::particle_tail(image, options.seed, options.blend, options.look);
+        if (image) {
+            auto owner = t->owner();
+            detail::same_owner(image->owner_, owner);
+            owner->use_image(image->id());
+        }
+        return {t, t->add(detail::commands::top, std::move(header), true)};
+    }
+public:
+    emitter_builder<T> emitter(std::string_view id, emitter_options options = {}) {
+        return make_emitter(id, nullptr, options);
+    }
+    emitter_builder<T> emitter(std::string_view id, const image_ref& image, emitter_options options = {}) {
+        return make_emitter(id, &image, options);
+    }
+
+    template<class F> fragment_ref<T> fragment(std::string_view id, D duration, F&& body) {
+        detail::check_id(id);
+        if (duration == D{}) detail::reject("Fragment requires a positive duration.");
+        auto t = this->tree();
+        std::string name{id}; // The callback may mutate the caller's original string.
+        auto n = t->add(detail::commands::top, "fragment " + detail::quoted(name) +
+                        std::string(detail::clock_field<T>()) + " duration=" + detail::time_text(duration), true);
+        body_scope<T, D> scope{t, n};
+        detail::invoke_body(std::forward<F>(body), scope);
+        if (t->at(n).children.empty()) detail::reject("Fragment body must not be empty.");
+        return {t->owner(), name, duration};
+    }
+};
+
+enum class hud_target { judgment_stats, bleed_health, judgment_line_left, judgment_line_center, judgment_line_right, difficulty_label };
+
+template<class T> class hud_builder : private detail::handle {
+    std::size_t node_;
+    hud_builder(const std::shared_ptr<detail::commands>& t, std::size_t n) : detail::handle(t), node_(n) {}
+    friend class scene;
+public:
+    hud_builder& opacity(double value) {
+        auto p = props::opacity.spec(); detail::base(*tree(), node_, p.name, detail::value_text(p, value)); return *this;
+    }
+    hud_builder& tint(rgb color) { detail::base(*tree(), node_, "tint", detail::color(color)); return *this; }
+    template<class F> hud_builder& track_opacity(F&& body) {
+        track_builder<T, double>::write(tree(), node_, props::opacity.spec(), std::forward<F>(body)); return *this;
+    }
+    template<class F> hud_builder& track_tint(F&& body) {
+        track_builder<T, rgb>::write(tree(), node_, props::tint.spec(), std::forward<F>(body)); return *this;
+    }
+};
+
+class scene {
+    std::shared_ptr<detail::commands> tree_;
+    bool backdrop_set_{};
+    explicit scene(const std::shared_ptr<detail::session>& owner) : tree_(std::make_shared<detail::commands>(owner)) {}
+    friend class detail::worker;
+
+    particle_template_builder make_particle_template(std::string_view id, const image_ref* image,
+                                                      particle_template_options options) {
+        auto owner = tree_->owner();
+        detail::check_id(id);
+        auto header = "particle-template " + detail::quoted(id) + detail::particle_tail(image, options.seed, options.blend, options.look);
+        if (image) {
+            detail::same_owner(image->owner_, owner);
+            // The definition will validate as part of the whole script, whether or not anyone uses it.
+            owner->use_image(image->id());
+        }
+        return {tree_, tree_->add(detail::commands::top, std::move(header), true)};
+    }
+public:
+    scene(const scene&) = delete;
+    scene& operator=(const scene&) = delete;
+    root_scope<media_ms, ms_duration> media() { return root_scope<media_ms, ms_duration>{tree_}; }
+    root_scope<bar_time, bar_duration> bars() { return root_scope<bar_time, bar_duration>{tree_}; }
+    particle_template_builder particle_template(std::string_view id, particle_template_options options = {}) {
+        return make_particle_template(id, nullptr, options);
+    }
+    particle_template_builder particle_template(std::string_view id, const image_ref& image, particle_template_options options = {}) {
+        return make_particle_template(id, &image, options);
+    }
+    void backdrop(storyboard::backdrop value) {
+        tree_->owner();
+        if (backdrop_set_) detail::reject("Backdrop is already set.");
+        backdrop_set_ = true;
+        tree_->add(detail::commands::top, value.color_ ? "backdrop mode=\"replace\" color=" + detail::color(*value.color_) : "backdrop mode=\"keep\"");
+    }
+    region_ref region(std::string_view id, const asset_ref& image, int x, int y, int width, int height) {
+        auto owner = tree_->owner();
+        detail::same_owner(image.owner_, owner); detail::check_id(id);
+        if (x < 0 || y < 0 || width <= 0 || height <= 0 || width > image.info_.width - x || height > image.info_.height - y)
+            detail::reject("Region rectangle must be positive and fit inside its source image.");
+        if (!owner->images.contains(image.id())) detail::reject("Region must crop a registered whole image.");
+        if (owner->images.contains(id) || owner->regions.contains(id))
+            detail::reject("Region ID is already assigned to an image or region.");
+        auto declaration = "region " + detail::quoted(id) + " asset=" + detail::quoted(image.id()) +
+            " x=" + detail::decimal(x) + " y=" + detail::decimal(y) + " width=" + detail::decimal(width) + " height=" + detail::decimal(height);
+        owner->regions.emplace(id, detail::source_region{image.id(), std::move(declaration)});
+        return region_ref{owner, id, {width, height}};
+    }
+    void video(std::string_view id, const video_ref& asset, media_ms at, media_ms until, media_ms source_in = {}) {
+        auto owner = tree_->owner();
+        detail::same_owner(asset.owner_, owner); detail::check_id(id);
+        if (at >= until) detail::reject("Video interval requires at < until.");
+        owner->videos.at(asset.id()).used = true;
+        auto text = "video " + detail::quoted(id) + " use=" + detail::quoted(asset.id()) +
+            " at=" + detail::time_text(at) + " until=" + detail::time_text(until);
+        if (source_in != media_ms{}) text += " source-in=" + detail::time_text(source_in);
+        tree_->add(detail::commands::top, std::move(text));
+    }
+    template<class T> requires (std::is_same_v<T, media_ms> || std::is_same_v<T, bar_time>)
+    hud_builder<T> hud(hud_target target, T from, T until) {
+        constexpr std::string_view names[] = {"judgment-stats", "bleed-health", "judgment-line-left", "judgment-line-center", "judgment-line-right", "difficulty-label"};
+        auto i = static_cast<unsigned>(target);
+        if (i >= std::size(names)) detail::reject("Unknown HUD target.");
+        auto n = tree_->add(detail::commands::top, "hud " + detail::quoted(names[i]) + std::string(detail::clock_field<T>()), true);
+        tree_->add(n, detail::active_text(from, until));
+        return {tree_, n};
+    }
+};
+} // namespace storyboard

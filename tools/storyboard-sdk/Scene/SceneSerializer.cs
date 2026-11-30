@@ -3,10 +3,11 @@ using System.Globalization;
 using System.Text;
 using DynamiteUniverse.Shared.Chart.V2;
 using DynamiteUniverse.Shared.Storyboard;
+using static DynamiteUniverse.Storyboard.Sdk.UvsbTokens;
 
 namespace DynamiteUniverse.Storyboard.Sdk;
 
-/// <summary>Writes the one canonical UVSB representation and retains author provenance outside the script.</summary>
+/// <summary>Writes the managed author's UVSB representation and retains author provenance outside the script.</summary>
 internal sealed class SceneSerializer(CancellationToken cancellation)
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -14,19 +15,18 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
     private readonly Dictionary<int, SourceCall> _calls = [];
     private int _line = 1;
     private int _depth;
-    private int _nodes;
-    private int _bytes;
 
-    internal static (string Text, IReadOnlyList<AssetRef> Assets, IReadOnlyDictionary<int, SourceCall> Calls) Serialize(
-        SceneBuilder scene, (Backdrop Value, SourceCall? Call)? backdrop,
-        IReadOnlyCollection<SceneFragment> definitions, IReadOnlyList<SceneNodeDraft> roots)
+    internal static BuildSource Serialize(SceneBuilder scene, (Backdrop Value, SourceCall? Call)? backdrop,
+        IReadOnlyCollection<SceneFragment> definitions, IReadOnlyCollection<SceneParticle> templates,
+        IReadOnlyList<SceneNodeDraft> roots, IReadOnlyList<SceneVideo> videos, IReadOnlyList<SceneHud> hud)
     {
         var cancellation = scene.Assets.State.Cancellation;
         cancellation.ThrowIfCancellationRequested();
-        if ((long)definitions.Count + roots.Count + 1 > StoryboardLimits.MaxNodes)
-            throw SceneChecks.NodeLimitError();
         var fragments = definitions.OrderBy(definition => definition.Id, StringComparer.Ordinal).ToArray();
-        var (assets, regions) = CollectImages(scene, fragments, roots, cancellation);
+        var particleTemplates = templates.OrderBy(template => template.Id, StringComparer.Ordinal).ToArray();
+        var (assets, regions) = CollectImages(scene, fragments, particleTemplates, roots, cancellation);
+        var videoAssets = videos.Select(video => video.Asset).DistinctBy(asset => asset.Id, StringComparer.Ordinal)
+            .OrderBy(asset => asset.Id, StringComparer.Ordinal).ToArray();
         var writer = new SceneSerializer(cancellation);
         writer.Line("storyboard 0");
         if (backdrop is { } bg)
@@ -34,51 +34,74 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
                 ? $"backdrop mode=\"replace\" color={Color(bg.Value.Color)}"
                 : "backdrop mode=\"keep\"", bg.Call);
         foreach (var asset in assets)
-            writer.Line($"asset {Quote(asset.Id)} file={Quote(asset.ExportRelativePath, asset.Call, asset.Id)}", asset.Call, asset.Id);
+            writer.Asset("asset", asset.Id, asset.Snapshot.File, asset.Call);
+        foreach (var asset in videoAssets)
+            writer.Asset("video-asset", asset.Id, asset.Snapshot.File, asset.Call);
         foreach (var region in regions)
             writer.Line($"region {Quote(region.Id)} asset={Quote(region.Image.Id)} x={Integer(region.X)} y={Integer(region.Y)}" +
                 $" width={Integer(region.Width)} height={Integer(region.Height)}", region.Call, region.Id);
         foreach (var fragment in fragments) writer.Fragment(fragment);
+        foreach (var template in particleTemplates) writer.Particle($"particle-template {Quote(template.Id)}", template);
         writer.Nodes(roots, topLevel: true);
-        return (writer._output.ToString(), Array.AsReadOnly(assets), new ReadOnlyDictionary<int, SourceCall>(writer._calls));
+        foreach (var video in videos.OrderBy(video => video.Clip.AtMilliseconds).ThenBy(video => video.Clip.Id, StringComparer.Ordinal))
+            writer.Video(video);
+        foreach (var window in hud.OrderBy(window => window.TargetName, StringComparer.Ordinal).ThenBy(window => window.Clock)
+                     .ThenBy(window => window.Active.From).ThenBy(window => window.Active.Until))
+            writer.Hud(window);
+        return new(writer._output.ToString(), new ReadOnlyDictionary<int, SourceCall>(writer._calls));
+    }
+
+    private void Asset(string nodeName, string id, AssetFile file, SourceCall? call) =>
+        Line($"{nodeName} {Quote(id)} file={Quote(file.ExportRelativePath, call, id)}", call, id);
+
+    private void Video(SceneVideo video)
+    {
+        var clip = video.Clip;
+        var sourceIn = clip.SourceInMilliseconds == 0 ? "" : $" source-in={Integer(clip.SourceInMilliseconds)}";
+        Line($"video {Quote(clip.Id)} use={Quote(clip.AssetId)} at={Integer(clip.AtMilliseconds)} until={Integer(clip.UntilMilliseconds)}{sourceIn}",
+            video.Call, clip.Id);
+    }
+
+    private void Hud(SceneHud hud)
+    {
+        var id = hud.TargetName;
+        var active = hud.Active;
+        if (hud.Bases.Count == 0 && hud.Tracks.Count == 0)
+            throw SceneChecks.FinishError("HUD window requires at least one opacity or tint property.", active.Call, id: id);
+        Open($"hud {Quote(id)} clock={ClockValue(hud.Clock)}", active.Call, id);
+        Line($"active from={Time(hud.Clock, active.From)} until={Time(hud.Clock, active.Until)}", active.Call, id);
+        foreach (var (name, @base) in hud.Bases.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            Line($"base {Quote(name)} {Value(@base.Value)}", @base.Call ?? active.Call, id);
+        if (hud.Tracks.Count > 0) Tracks(hud.Clock, id, active.Call, hud.Tracks, hud.CheckKeyRange);
+        Close();
     }
 
     private static (AssetRef[] Assets, RegionRef[] Regions) CollectImages(SceneBuilder scene,
-        IReadOnlyList<SceneFragment> fragments, IReadOnlyList<SceneNodeDraft> roots, CancellationToken cancellation)
+        IReadOnlyList<SceneFragment> fragments, IReadOnlyList<SceneParticle> particleTemplates,
+        IReadOnlyList<SceneNodeDraft> roots, CancellationToken cancellation)
     {
         var assets = new SortedDictionary<string, AssetRef>(StringComparer.Ordinal);
         var regions = new SortedDictionary<string, RegionRef>(StringComparer.Ordinal);
+        // Even unreachable definitions are serialized, so their image references must resolve.
+        foreach (var template in particleTemplates)
+            if (template.Asset is { } image) Require(image, template.Call, template.Id);
         var definitions = new HashSet<SceneFragment>(fragments);
         var pending = new Stack<SceneNodeDraft>(roots);
-        var minimumNodes = 1 + fragments.Count + roots.Count;
-        foreach (var fragment in fragments) Push(fragment.Children, fragment.Call, fragment.Id);
+        foreach (var fragment in fragments)
+            foreach (var child in fragment.Children) pending.Push(child);
         while (pending.TryPop(out var node))
         {
             cancellation.ThrowIfCancellationRequested();
-            Push(node.Children, node.Call, node.Id);
+            foreach (var child in node.Children) pending.Push(child);
             if (node is ScenePlacement { Fragment: { } fragment } && !definitions.Contains(fragment))
                 throw SceneChecks.FinishError("Placement refers to an undefined fragment.", node.Call, fragment.Call, node.Id);
+            if (node is SceneEmitter { Particle.Asset: { } particleImage }) Require(particleImage, node.Call, node.Id);
             if (node is not SceneObject owner) continue;
             if (owner.Image is { } image) Require(image, owner.Call, owner.Id);
             if (owner.Sequence is { } sequence)
-            {
-                Reserve(1L + sequence.Frames.Count, owner.Call, owner.Id);
                 foreach (var frame in sequence.Frames) Require(frame.Image, frame.Call ?? owner.Call, owner.Id);
-            }
         }
         return (assets.Values.ToArray(), regions.Values.ToArray());
-
-        void Push(IReadOnlyList<SceneNodeDraft> children, SourceCall? call, string id)
-        {
-            Reserve(children.Count, call, id);
-            foreach (var child in children) pending.Push(child);
-        }
-
-        void Reserve(long count, SourceCall? call, string id)
-        {
-            if (count > StoryboardLimits.MaxNodes - minimumNodes) throw SceneChecks.NodeLimitError(call, id);
-            minimumNodes += (int)count;
-        }
 
         void Require(ImageRef image, SourceCall? source, string id)
         {
@@ -108,9 +131,70 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
         foreach (var node in nodes.OrderBy(node => node.Order).ThenBy(node => node.Id, StringComparer.Ordinal))
         {
             if (node is ScenePlacement place) Placement(place, topLevel);
+            else if (node is SceneEmitter emitter) Emitter(emitter);
             else Object((SceneObject)node, topLevel);
         }
     }
+
+    private void Emitter(SceneEmitter emitter) =>
+        Particle($"emitter {Quote(emitter.Id)} clock={ClockValue(emitter.Clock)}{Order(emitter.Order)}", emitter.Particle, emitter.Clock);
+
+    private void Particle(string header, SceneParticle particle, Clock clock = Clock.Media)
+    {
+        var id = particle.Id;
+        if (particle.Seed is { } seed) header += $" seed={Integer(seed)}";
+        if (particle.Blend is { } blend) header += $" blend={Value(blend)}";
+        if (particle.Asset is { } asset) header += $" asset={Quote(asset.Id)}";
+        if (particle.Look is { } look) header += $" look={Look(look)}";
+        Open(header, particle.Call, id);
+        foreach (var item in particle.Body)
+        {
+            var call = item.Call ?? particle.Call;
+            var text = item switch
+            {
+                SceneEmitterItem.Active x => $"active from={Time(clock, x.From)} until={Time(clock, x.Until)}",
+                SceneEmitterItem.Origin x => $"origin x={Number(x.X)} y={Number(x.Y)}",
+                SceneEmitterItem.PointArea => "area shape=\"point\"",
+                SceneEmitterItem.RectArea x => $"area shape=\"rect\" width={Number(x.Width)} height={Number(x.Height)}",
+                SceneEmitterItem.CircleArea x => $"area shape=\"circle\" radius={Number(x.Radius)}",
+                SceneEmitterItem.Velocity x => $"velocity angle={Number(x.Angle)} spread={Number(x.Spread)} speed-min={Number(x.SpeedMin)} speed-max={Number(x.SpeedMax)}",
+                SceneEmitterItem.Lifetime x => $"lifetime min-ms={Integer(x.MinMs)} max-ms={Integer(x.MaxMs)}",
+                SceneEmitterItem.Size x => $"size min={Number(x.Min)} max={Number(x.Max)}",
+                SceneEmitterItem.Physics x => $"physics gravity-x={Number(x.GravityX)} gravity-y={Number(x.GravityY)}" +
+                    $" wind-x={Number(x.WindX)} wind-y={Number(x.WindY)} drag={Number(x.Drag)}",
+                SceneEmitterItem.Life x => $"life at={Number(x.At)} size={Number(x.SizeMultiplier)} color={Color(x.Color)} opacity={Number(x.Opacity)}",
+                SceneEmitterItem.Spin x => $"spin angle-min={Number(x.AngleMin)} angle-max={Number(x.AngleMax)}" +
+                    $" speed-min={Number(x.SpeedMin)} speed-max={Number(x.SpeedMax)}",
+                SceneEmitterItem.Stretch x => $"stretch factor={Number(x.Factor)} max={Number(x.Max)}",
+                SceneEmitterItem.Glow x => $"glow width={Number(x.Width)} strength={Number(x.Strength)}" +
+                    (x.Color is { } color ? $" color={Color(color)}" : ""),
+                SceneEmitterItem.Field x => $"field {Quote(x.Id)} x={Number(x.X)} y={Number(x.Y)}" +
+                    OptionalNumber("radius", x.Radius) + OptionalNumber("strength", x.Strength) +
+                    OptionalInteger("from-ms", x.FromMs) + OptionalInteger("until-ms", x.UntilMs) +
+                    $" ax={Quote(x.Ax, call, id)} ay={Quote(x.Ay, call, id)}",
+                SceneEmitterItem.OnDeath x => $"on-death use={Quote(x.TemplateId)} count={Integer(x.Count)}" +
+                    OptionalInteger("delay-ms", x.DelayMs) + OptionalNumber("inherit-velocity", x.InheritVelocity),
+                SceneEmitterItem.Rate x => $"rate per-second={Number(x.PerSecond)}",
+                SceneEmitterItem.Burst x => $"burst at={Time(clock, x.At)} count={Integer(x.Count)}",
+                _ => throw new InvalidOperationException("Unsupported particle command.")
+            };
+            Line(text, call, id);
+        }
+        Close();
+    }
+
+    private static string OptionalNumber(string name, double? value) => value is { } n ? $" {name}={Number(n)}" : "";
+    private static string OptionalInteger(string name, int? value) => value is { } n ? $" {name}={Integer(n)}" : "";
+
+    private static string Look(ParticleLook look) => Quote(look switch
+    {
+        ParticleLook.SoftDot => "soft-dot",
+        ParticleLook.Dot => "dot",
+        ParticleLook.Spark => "spark",
+        ParticleLook.Ring => "ring",
+        ParticleLook.Shard => "shard",
+        _ => throw new InvalidOperationException("Unsupported particle look.")
+    });
 
     private void Placement(ScenePlacement placement, bool topLevel)
     {
@@ -169,15 +253,36 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
 
     private void Tracks(SceneObject owner, Dictionary<string, SceneTrack> tracks)
     {
+        if (tracks.Count > 0) Tracks(owner.Clock, owner.Id, owner.Call, tracks, owner.CheckKeyRange);
+    }
+
+    private void Tracks(Clock clock, string id, SourceCall? ownerCall, Dictionary<string, SceneTrack> tracks,
+        Action<ExactBarTime, SourceCall?> checkKeyRange)
+    {
         foreach (var (name, track) in tracks.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            var keys = track.Finish(owner.Id);
-            Open($"track {Quote(name)}", track.Call ?? owner.Call, owner.Id);
-            foreach (var key in keys)
+            Open($"track {Quote(name)}", track.Call ?? ownerCall, id);
+            if (track.Intervals.Count != 0)
             {
-                var call = key.Call ?? track.Call ?? owner.Call;
-                owner.CheckKeyRange(key.At, call);
-                Line($"key at={Time(owner.Clock, key.At)} value={Value(key.Value)}{Easing(key.Ease, call, owner.Id)}", call, owner.Id);
+                foreach (var part in track.FinishSegments(id))
+                {
+                    var call = part.Call ?? track.Call ?? ownerCall;
+                    checkKeyRange(part.Start, call);
+                    checkKeyRange(part.End, call);
+                    var progress = (part.ProgressFrom == 0 ? "" : $" progress-from={Number(part.ProgressFrom)}") +
+                        (part.ProgressUntil == 1 ? "" : $" progress-until={Number(part.ProgressUntil)}");
+                    Line($"segment from={Time(clock, part.Start)} until={Time(clock, part.End)}" +
+                        $" start-value={Value(part.From)} end-value={Value(part.To)}{progress}{Easing(part.Ease, call, id)}", call, id);
+                }
+            }
+            else
+            {
+                foreach (var key in track.FinishKeys(id))
+                {
+                    var call = key.Call ?? track.Call ?? ownerCall;
+                    checkKeyRange(key.At, call);
+                    Line($"key at={Time(clock, key.At)} value={Value(key.Value)}{Easing(key.Ease, call, id)}", call, id);
+                }
             }
             Close();
         }
@@ -203,11 +308,15 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
 
     private void Sequence(SceneObject owner, Sequence sequence)
     {
-        Open($"sequence mode={Quote(sequence.Loops ? "loop" : "once-hold")}", owner.Call, owner.Id);
+        var phase = sequence.Phase.Numerator == 0 ? "" : $" phase-ms={SequenceTime(sequence.Phase)}";
+        Open($"sequence mode={Quote(sequence.Loops ? "loop" : "once-hold")}{phase}", owner.Call, owner.Id);
         foreach (var frame in sequence.Frames)
-            Line($"frame {Quote(frame.Image.Id)} duration-ms={Integer(frame.Duration.Value)}", frame.Call ?? owner.Call);
+            Line($"frame {Quote(frame.Image.Id)} duration-ms={SequenceTime(frame.Duration)}", frame.Call ?? owner.Call);
         Close();
     }
+
+    private static string SequenceTime(SequenceMs time) => time.Denominator == 1 ? Integer((int)time.Numerator) :
+        Quote(FormattableString.Invariant($"{time.Numerator}/{time.Denominator}"));
 
     private void Gradient(SceneObject owner, Gradient gradient, SourceCall? call)
     {
@@ -239,23 +348,15 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
         ++_depth;
     }
 
-    private void Close() { --_depth; Line("}", isNode: false); }
+    private void Close() { --_depth; Line("}"); }
 
-    private void Line(string text, SourceCall? call = null, string? id = null, bool isNode = true)
+    private void Line(string text, SourceCall? call = null, string? id = null)
     {
         cancellation.ThrowIfCancellationRequested();
-        // Like the KDL reader, count declarations, not closing braces. Spaces and LF still
-        // consume bytes. Every interpolated string token was bounded before forming this line.
-        if (isNode && ++_nodes > StoryboardLimits.MaxNodes) throw SceneChecks.NodeLimitError(call, id);
-        var indentation = 4 * _depth;
-        int lineBytes;
-        try { lineBytes = indentation + StrictUtf8.GetByteCount(text) + 1; }
+        try { _ = StrictUtf8.GetByteCount(text); }
         catch (EncoderFallbackException)
         { throw SceneChecks.FinishError("Storyboard source contains invalid Unicode.", call, id: id); }
-        if (lineBytes > StoryboardLimits.MaxSourceBytes - _bytes)
-            throw SceneChecks.FinishError($"Storyboard source exceeds the UTF-8 byte limit of {StoryboardLimits.MaxSourceBytes}.", call, id: id);
-        _bytes += lineBytes;
-        _output.Append(' ', indentation).Append(text).Append('\n');
+        _output.Append(' ', 4 * _depth).Append(text).Append('\n');
         if (call is not null) _calls.Add(_line, call);
         ++_line;
     }
@@ -301,43 +402,4 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
         static string TrimDecimal(string text) => text.Contains('.') ? text.TrimEnd('0').TrimEnd('.') : text;
     }
 
-    internal static bool FitsQuotedToken(string value, int rawPrefixLength) => QuotedLength(value, rawPrefixLength) >= 0;
-
-    private static int QuotedLength(string value, int rawPrefixLength)
-    {
-        var length = 2 + rawPrefixLength; // Include both quotes; KDL counts UTF-16 code units, not UTF-8 bytes.
-        if (value.Length > StoryboardLimits.MaxTokenLength - length) return -1;
-        foreach (var c in value)
-        {
-            var escape = Escape(c);
-            length += escape == '\0' ? 1 : escape == 'u' ? 4 + (c < 0x10 ? 1 : c < 0x100 ? 2 : c < 0x1000 ? 3 : 4) : 2;
-            if (length > StoryboardLimits.MaxTokenLength) return -1;
-        }
-        return length;
-    }
-
-    private static string Quote(string value, SourceCall? call = null, string? id = null)
-    {
-        var length = QuotedLength(value, 0);
-        if (length < 0)
-            throw SceneChecks.FinishError($"KDL token length exceeds {StoryboardLimits.MaxTokenLength} including quotes and escapes.", call, id: id);
-        var text = new StringBuilder(length).Append('"');
-        foreach (var c in value)
-        {
-            var escape = Escape(c);
-            if (escape == '\0') text.Append(c);
-            else if (escape == 'u') text.Append("\\u{").Append(((int)c).ToString("X", CultureInfo.InvariantCulture)).Append('}');
-            else text.Append('\\').Append(escape);
-        }
-        return text.Append('"').ToString();
-    }
-
-    private static char Escape(char c) => c switch
-    {
-        '"' or '\\' => c,
-        '\b' => 'b', '\f' => 'f', '\n' => 'n', '\r' => 'r', '\t' => 't',
-        _ when char.IsControl(c) || c is '\u2028' or '\u2029' or '\u200E' or '\u200F' or >= '\u202A' and <= '\u202E'
-            or >= '\u2066' and <= '\u2069' or '\uFEFF' => 'u',
-        _ => '\0',
-    };
 }

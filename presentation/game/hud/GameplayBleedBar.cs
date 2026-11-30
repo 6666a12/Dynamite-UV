@@ -1,4 +1,5 @@
 using Godot;
+using DynamiteUniverse.Shared.Storyboard;
 using DynamiteUniverse.Ui;
 
 namespace DynamiteUniverse.Game;
@@ -14,8 +15,12 @@ public partial class GameplayBleedBar : ColorRect
     private ShaderMaterial _shader = null!;
     private bool _configured;
     private bool _hardcore;
+    private StoryboardHudVisualStyle _storyboardStyle = new();
+    private float _display = float.NaN, _trail = float.NaN, _impact = float.NaN,
+        _pulse = float.NaN, _glow = float.NaN;
     private static readonly StringName Health = "u_health", Trail = "u_trail_health",
-        Impact = "u_impact_alpha", Pulse = "u_low_pulse", Glow = "u_glow";
+        Impact = "u_impact_alpha", Pulse = "u_low_pulse", Glow = "u_glow",
+        StoryboardOpacity = "u_storyboard_opacity", StoryboardTint = "u_storyboard_tint";
 
     public override void _Ready()
     {
@@ -27,10 +32,28 @@ public partial class GameplayBleedBar : ColorRect
         _shader = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/bleed_hud.gdshader") };
         Material = _shader;
         Visible = false;
+        ApplyStoryboardUniforms(_storyboardStyle.Opacity != 1f, _storyboardStyle.Tint is not null);
     }
+
+    internal void ApplyStoryboardStyle(StoryboardHudStyle style)
+    {
+        var changed = _storyboardStyle.Update(style);
+        if (_shader is not null) ApplyStoryboardUniforms(changed.Opacity, changed.Tint);
+    }
+
+    private void ApplyStoryboardUniforms(bool opacityChanged, bool tintChanged)
+    {
+        if (opacityChanged) _shader.SetShaderParameter(StoryboardOpacity, _storyboardStyle.Opacity);
+        if (tintChanged)
+        {
+            var tint = _storyboardStyle.Tint is { } color ? new Vector4(color.R, color.G, color.B, 1f) : Vector4.Zero;
+            _shader.SetShaderParameter(StoryboardTint, tint);
+        }
+    }
+
     public void Observe(bool enabled, bool hardcore, double health)
     {
-        Visible = enabled;
+        if (Visible != enabled) Visible = enabled;
         if (!enabled) return;
         if (!_configured || _hardcore != hardcore)
         {
@@ -53,10 +76,17 @@ public partial class GameplayBleedBar : ColorRect
     private void Apply()
     {
         var motion = Motion();
-        _shader.SetShaderParameter(Health, (float)_state.Display);
-        _shader.SetShaderParameter(Trail, (float)_state.Trail);
-        _shader.SetShaderParameter(Impact, (float)_state.Impact);
-        _shader.SetShaderParameter(Pulse, (float)_state.LowPulse);
-        _shader.SetShaderParameter(Glow, motion == UiMotionMode.Full ? 1f : motion == UiMotionMode.Reduced ? 0.35f : 0f);
+        SetIfChanged(Health, (float)_state.Display, ref _display);
+        SetIfChanged(Trail, (float)_state.Trail, ref _trail);
+        SetIfChanged(Impact, (float)_state.Impact, ref _impact);
+        SetIfChanged(Pulse, (float)_state.LowPulse, ref _pulse);
+        SetIfChanged(Glow, motion == UiMotionMode.Full ? 1f : motion == UiMotionMode.Reduced ? 0.35f : 0f, ref _glow);
+    }
+
+    private void SetIfChanged(StringName parameter, float value, ref float applied)
+    {
+        if (value == applied) return;
+        applied = value;
+        _shader.SetShaderParameter(parameter, value);
     }
 }

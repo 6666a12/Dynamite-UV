@@ -15,6 +15,7 @@ internal sealed class StoryboardCompiler
     private int _textureUseCount;
     private int _drawCount;
     private int _clipCapacity;
+    private readonly List<ParticleBudgetEdge> _particleEdges = [];
 
     internal StoryboardCompiler(V2BpmTimeline? timeline) : this(timeline, new(StringComparer.Ordinal)) { }
 
@@ -46,8 +47,7 @@ internal sealed class StoryboardCompiler
         {
             var root = _images[region.AssetId];
             var crop = region.Crop;
-            if ((long)crop.X + crop.Width > root.Size.X || (long)crop.Y + crop.Height > root.Size.Y)
-                throw Error(region.Point, region.Id, $"Region is outside asset '{region.AssetId}'.", "UVSB051");
+            StoryboardScenePreflight.CheckRegion(region, (int)root.Size.X, (int)root.Size.Y);
             _images.Add(region.Id, new(new(region.AssetId, crop), new(crop.Width, crop.Height)));
         }
 
@@ -64,12 +64,90 @@ internal sealed class StoryboardCompiler
                 throw error;
             }
             var table = new MomentBuilder();
-            var compiled = BuildNode(root, table, 0, new(1, 0), null);
+            var compiled = root.Emitter is null ? BuildNode(root, table, 0, new(1, 0), null) : BuildEmitter(root, document.Particles.Root(root));
             _textureUseCount = AddTextureWork(_textureUseCount + (long)compiled.TextureUseCost, root);
             roots[i] = new(compiled, BuildTimeTable(table, root.Clock, ExactBarTime.Zero));
         }
-        return new(roots, document.Assets, _gradients.AsReadOnly(), _drawCount, _clipCapacity);
+        return new(roots, document.Assets, _gradients.AsReadOnly(), _drawCount + CheckParticleBudget(_particleEdges), _clipCapacity,
+            BuildHud(document.HudOverrides));
     }
+
+    internal static void CheckMediaParticleBudget(StoryboardDocument document)
+    {
+        List<ParticleBudgetEdge>? edges = null;
+        foreach (var root in document.Roots)
+            if (root is { Kind: NodeKind.Emitter, Clock: Clock.Media })
+                SamplerEmitter.Compile(root, document.Particles.Root(root), static (time, _) => (long)time.Bar / 1000d, edges ??= []);
+        if (edges is not null) CheckParticleBudget(edges);
+    }
+
+    private static int CheckParticleBudget(List<ParticleBudgetEdge> edges)
+    {
+        edges.Sort(static (a, b) => a.At != b.At ? a.At.CompareTo(b.At) : a.Delta.CompareTo(b.Delta));
+        var count = 0L;
+        var peak = 0L;
+        var integration = 0L;
+        foreach (var edge in edges)
+        {
+            count += edge.Delta;
+            integration += edge.Integration;
+            if (count > StoryboardLimits.MaxParticleCandidates)
+                throw Error(edge.Source.Point, edge.Source.Id,
+                    $"Overlapping emitters exceed {StoryboardLimits.MaxParticleCandidates} particle candidates.", "UVSB002");
+            if (integration > ParticleGraph.MaxFieldOperationsPerSample)
+                throw Error(edge.Source.Point, edge.Source.Id, "Overlapping emitters exceed the custom field integration budget.", "UVSB002");
+            peak = Math.Max(peak, count);
+        }
+        return (int)peak;
+    }
+
+    private SamplerHudWindow[]?[] BuildHud(HudDeclaration[] declarations)
+    {
+        if (declarations.Length == 0) return [];
+        var result = new SamplerHudWindow[StoryboardHudTargetCodec.Count][];
+        foreach (var group in declarations.GroupBy(source => source.Target))
+        {
+            var id = StoryboardHudTargetCodec.ToCanonicalName(group.Key);
+            var windows = new List<(SamplerHudWindow Sample, HudDeclaration Source)>();
+            foreach (var source in group)
+            {
+                if (source.Clock == Clock.Bar && _timeline is null)
+                    throw Error(source.Point, id, "A bar clock requires a strict v2 BPM timeline.", "UVSB052");
+                var moments = new MomentBuilder();
+                var first = moments.Add(source.Active.From, source.Point, id);
+                var last = moments.Add(source.Active.Until, source.Point, id);
+                var opacity = BuildTrack(id, source.Clock, source.Opacity, moments);
+                var tint = BuildTrack(id, source.Clock, source.Tint, moments);
+                var table = BuildTimeTable(moments, source.Clock, ExactBarTime.Zero);
+                windows.Add((new(new(table[first].Seconds, table[last].Seconds, table), source.Base, opacity, tint), source));
+            }
+            var sorted = windows.OrderBy(entry => entry.Sample.Window.From).ToArray();
+            for (var i = 1; i < sorted.Length; i++)
+            {
+                var (previous, previousSource) = sorted[i - 1];
+                var (current, currentSource) = sorted[i];
+                var relation = previous.Window.Until.CompareTo(current.Window.From);
+                if (relation == 0)
+                {
+                    // Rounded-equal doubles can hide either a real overlap or a gap. Only an
+                    // exact common boundary is permitted, even between different clock domains.
+                    var previousEnd = previousSource.Active.Until;
+                    var currentStart = currentSource.Active.From;
+                    relation = previousSource.Clock == currentSource.Clock ? previousEnd.CompareTo(currentStart)
+                        : ExactHudEdge(previousSource, previousEnd, id).CompareTo(ExactHudEdge(currentSource, currentStart, id));
+                    if (relation < 0)
+                        throw Error(currentSource.Point, id, "Distinct HUD boundaries cannot be distinguished at runtime.", "UVSB052");
+                }
+                if (relation > 0)
+                    throw Error(currentSource.Point, id, "HUD active intervals for the same target cannot overlap on the media timeline.", "UVSB080");
+            }
+            result[(int)group.Key] = Array.ConvertAll(sorted, entry => entry.Sample);
+        }
+        return result;
+    }
+
+    private ExactBarTime ExactHudEdge(HudDeclaration source, ExactBarTime edge, string id) => source.Clock == Clock.Bar
+        ? _barClock!.SecondsAt(edge, source.Point, id) : edge / 1000;
 
     private void ValidateUnplacedFragments(StoryboardDocument document, HashSet<StoryboardFragment> used)
     {
@@ -131,6 +209,17 @@ internal sealed class StoryboardCompiler
             error.AddFragmentContext(source.Fragment.Id, source.Id, repeatIndex);
             throw;
         }
+    }
+
+    private SamplerNode BuildEmitter(SceneNode source, ParticleType type)
+    {
+        var emitter = SamplerEmitter.Compile(source, type, (time, point) =>
+            ResolveTime(source.Clock, time, point, source.Id).Seconds, _particleEdges, imageId => _images[imageId].Image);
+        return new(source)
+        {
+            Emitter = emitter,
+            TextureUseCost = AddTextureWork((long)emitter.ImageUses.Length * (1 + emitter.Bursts.Length), source)
+        };
     }
 
     private SamplerNode BuildNode(SceneNode source, MomentBuilder moments, int clipDepth, StoryboardGeometryBounds parent,
@@ -208,19 +297,18 @@ internal sealed class StoryboardCompiler
             moments.MarkSequence(node.Last, anchor: false);
             var frames = new SamplerFrame[sequence.Frames.Length];
             var size = _images[sequence.Frames[0].ImageId].Size;
-            var endMs = 0;
+            var legacy = sequence.PhaseMilliseconds.IsZero;
             for (var i = 0; i < frames.Length; i++)
             {
                 var frame = sequence.Frames[i];
                 var img = _images[frame.ImageId];
-                if (img.Size != size)
-                    throw Error(frame.Point, source.Id, "All sequence frames must have the same visible dimensions.", "UVSB053");
-                endMs += frame.DurationMilliseconds;
-                frames[i] = new(img.Image, endMs);
+                StoryboardScenePreflight.CheckSequenceSize(img.Size == size, frame.Point, source.Id);
+                legacy &= frame.EndMilliseconds.Numerator.IsZero;
+                frames[i] = new(img.Image, frame.EndMilliseconds / 1000, (int)frame.EndMilliseconds.Bar);
             }
             node.Size = size;
             var distinct = frames.Select(frame => frame.Image).Distinct().ToArray();
-            node.Frames = new(sequence.Loop, frames, distinct);
+            node.Frames = new(sequence.Loop, frames, distinct, sequence.PhaseMilliseconds / 1000, legacy);
             node.TextureUseCost = distinct.Length;
         }
         world.Check(source, node.Size.X, node.Size.Y);
@@ -235,18 +323,22 @@ internal sealed class StoryboardCompiler
     private static void BuildTracks(SceneNode source, Key[]?[] authored, SamplerKey[]?[] compiled, MomentBuilder moments)
     {
         for (var i = 0; i < authored.Length; i++)
+            compiled[i] = BuildTrack(source.Id, source.Clock, authored[i], moments);
+    }
+
+    private static SamplerKey[]? BuildTrack(string id, Clock clock, Key[]? track, MomentBuilder moments)
+    {
+        if (track is null) return null;
+        var keys = new SamplerKey[track.Length];
+        for (var i = 0; i < track.Length; i++)
         {
-            if (authored[i] is not { } track) continue;
-            var keys = compiled[i] = new SamplerKey[track.Length];
-            for (var j = 0; j < track.Length; j++)
-            {
-                var key = track[j];
-                var index = moments.Add(key.At, key.Point, source.Id);
-                keys[j] = new(index, key.Value, key.Easing);
-                if (source.Clock == Clock.Bar && j > 0 && track[j - 1].Easing.Kind != Ease.Step)
-                    moments.AddSegment(keys[j - 1].Index, index);
-            }
+            var key = track[i];
+            var index = moments.Add(key.At, key.Point, id);
+            keys[i] = new(index, key.Value, key.Easing, key.Curve);
+            if (clock == Clock.Bar && i > 0 && track[i - 1].Easing.Kind != Ease.Step)
+                moments.AddSegment(keys[i - 1].Index, index);
         }
+        return keys;
     }
 
     private SamplerNode[] BuildChildren(SceneNode[] authored, MomentBuilder moments, int clipDepth, StoryboardGeometryBounds parent,
@@ -418,11 +510,15 @@ internal sealed class SamplerTimeTable(SamplerMoment[] moments, Dictionary<Sampl
     internal SamplerProgressPoint[]? ProgressPoints(int from, int until) =>
         interpolation?.GetValueOrDefault(new(from, until));
 }
-internal readonly record struct SamplerKey(int Index, Vector3 Value, StoryboardEasing Easing);
+internal readonly record struct SamplerKey(int Index, Vector3 Value, StoryboardEasing Easing, StoryboardTrackCurve? Curve);
 internal readonly record struct SamplerPathKey(int Index, Vector2 Position, Vector2? C1, Vector2 C2, StoryboardEasing Easing);
 internal readonly record struct SamplerClipRect(LocalRect Base, SamplerKey[]?[]? Tracks);
-internal readonly record struct SamplerFrame(StoryboardImage Image, int EndMilliseconds);
-internal sealed record SamplerFrames(bool Loop, SamplerFrame[] Frames, StoryboardImage[] DistinctImages);
+internal readonly record struct SamplerFrame(StoryboardImage Image, ExactBarTime EndSeconds, int LegacyEndMilliseconds);
+internal sealed record SamplerFrames(bool Loop, SamplerFrame[] Frames, StoryboardImage[] DistinctImages,
+    ExactBarTime PhaseSeconds, bool LegacyIntegerTiming)
+{
+    internal ExactBarTime DurationSeconds => Frames[^1].EndSeconds;
+}
 
 internal sealed class SamplerNode(SceneNode authored)
 {
@@ -440,16 +536,17 @@ internal sealed class SamplerNode(SceneNode authored)
     {
         NodeKind.Rect => StoryboardDrawKind.Rect,
         NodeKind.Ellipse => StoryboardDrawKind.Ellipse,
+        NodeKind.Emitter when authored.ImageId is null => StoryboardDrawKind.SoftParticle,
         _ => StoryboardDrawKind.Sprite
     };
-    internal StoryboardBlend Blend { get; } = authored.Blend;
     internal StoryboardSampling Sampling { get; } = authored.Sampling;
     internal SamplerClipRect? ClipRect { get; set; }
     internal StoryboardGradient? Gradient { get; } = authored.Gradient;
+    internal SamplerEmitter? Emitter { get; set; }
     internal Vector2 Size { get; set; } = authored.Size;
     internal int First { get; set; } = -1;
     internal int Last { get; set; } = -1;
-    internal SamplerKey[]?[] Tracks { get; } = new SamplerKey[10][];
+    internal SamplerKey[]?[] Tracks { get; } = new SamplerKey[(int)Property.Blend + 1][];
     internal SamplerPathKey[]? Path { get; set; }
     internal StoryboardImage? Image { get; set; }
     internal SamplerFrames? Frames { get; set; }

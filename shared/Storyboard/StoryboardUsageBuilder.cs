@@ -48,6 +48,23 @@ internal sealed class StoryboardUsageBuilder
             }
             return;
         }
+        if (node.Emitter is { } emitter)
+        {
+            foreach (var use in emitter.ImageUses)
+            {
+                if (emitter.ContinuousCount != 0)
+                    AddIntersection(use, emitter.From, emitter.BirthAt(emitter.ContinuousCount - 1));
+                foreach (var burst in emitter.Bursts) AddIntersection(use, burst.At, burst.At);
+            }
+            return;
+
+            void AddIntersection(ParticleImageUse use, double first, double last)
+            {
+                var start = Math.Max(from, first + use.First);
+                var end = Math.Min(until, last + use.Last);
+                if (start < end) Add(use.Image, start, end);
+            }
+        }
         if (node.First >= 0)
         {
             from = Math.Max(from, moments[node.First].Seconds);
@@ -79,17 +96,18 @@ internal sealed class StoryboardUsageBuilder
         }
         _remainingSequenceSpans -= (int)count;
         var index = first.Index;
-        var cycleStart = first.CycleStartMilliseconds;
-        for (var i = 0; i < count; i++)
+        var cycle = first.Cycle;
+        var spanCount = (int)count;
+        for (var i = 0; i < spanCount; i++)
         {
             // The frame owning the last representable sample also owns the clipped tail.
-            var end = i == count - 1 ? until : StoryboardSequenceTiming.Boundary(start, cycleStart + frames[index].EndMilliseconds);
+            var end = i == spanCount - 1 ? until : StoryboardSequenceTiming.FrameEnd(sequence, start, cycle, index);
             if (from < end) Add(frames[index].Image, from, end);
             from = end;
             if (++index == frames.Length)
             {
                 index = 0;
-                cycleStart += frames[^1].EndMilliseconds;
+                cycle++;
             }
         }
     }

@@ -42,6 +42,13 @@ internal static class GameSettingsCodecTests
         check(malformedStoryboard.StoryboardEnabled && malformedStoryboard.MusicVolume == 37,
             "a non-boolean Storyboard preference defaults to ON without discarding other settings");
 
+        var hudOff = DynamiteUniverse.Game.GameSettingsCodec.Decode(DynamiteUniverse.Game.GameSettingsCodec.Encode(
+            defaults with { StoryboardHudEnabled = false }));
+        check(defaults.StoryboardHudEnabled && !hudOff.StoryboardHudEnabled && hudOff.StoryboardEnabled &&
+              restoredOff.StoryboardHudEnabled &&
+              DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"storyboardHudEnabled":"off"}""").StoryboardHudEnabled,
+            "Storyboard HUD opt-out persists independently and missing/malformed values retain the default");
+
         var dim = defaults with { StoryboardBrightnessPercent = 37, StoryboardEnabled = false };
         var restoredDim = DynamiteUniverse.Game.GameSettingsCodec.Decode(DynamiteUniverse.Game.GameSettingsCodec.Encode(dim));
         check(defaults.StoryboardBrightnessPercent == 100 && !restoredDim.StoryboardEnabled &&

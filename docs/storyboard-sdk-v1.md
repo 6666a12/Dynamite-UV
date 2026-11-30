@@ -1,5 +1,7 @@
 # UV Storyboard SDK 首版 API 规格
 
+本文描述托管 C# API。C++ 作者程序通过[独立工作进程入口](<../tools/storyboard-sdk-cpp/README.md>)复用同一组构建、预检及交付操作。
+
 > C# 作者生成链已在 [Storyboard SDK](<../tools/storyboard-sdk/README.md>) 实现；可运行 [Switchyard](<../tools/storyboard-sdk-demo/README.md>)。已有的播放格式仍以 [UVSB 脚本规格](<storyboard-script-spec.md>) 为准；游戏、商店和录制行为未改。后续短方法另见[评估](<storyboard-editor-plan.md#作者短方法评估>)。
 
 ## 1. 入口与生命周期
@@ -56,7 +58,7 @@ public static class StoryboardBuild
 
 | 句柄 | 由谁返回 | 可以传给谁 |
 | --- | --- | --- |
-| `ImageRef` | `AssetRef` 和 `RegionRef` 的不可由作者构造的共同基类；公开 `string Id { get; }`。 | `Sprite`、`Frame.Of` 接任一种。 |
+| `ImageRef` | `AssetRef` 和 `RegionRef` 的不可由作者构造的共同基类；公开 `string Id { get; }`。 | `Sprite`、`Frame.Of` 和 `Emitter` 接任一种。 |
 | `AssetRef : ImageRef` | `Assets.Register`、`Assets.Image` | 还可以传给 `Assets.Info` 和 `SceneBuilder.Region`。 |
 | `RegionRef : ImageRef` | `SceneBuilder.Region` | 不能作为再次裁切的源。 |
 | `FragmentRef<T>` | `RootScope<T,D>.Fragment`；公开 `string Id { get; }`。 | 同时钟的 `Place`；不能改正文或当作已放置对象。 |
@@ -79,8 +81,12 @@ void ThrowIfCancelled();
 | `AssetRef Register(string id, string relativePath)` | 注册整图并返回句柄。`relativePath` 是工程根下使用 `/` 的相对 `.png` 路径。用现有[本地文件规则](<../shared/Storyboard/StoryboardLocalFiles.cs#L18-L95>)验证；拒绝绝对路径、`..`、反斜杠、符号链接／reparse point、设备路径、路径大小写碰撞。复用共享 PNG 头规则（单文件最多 16 MiB，每边最多 4096 像素）。登记后暂存的是同一份已预检的字节，输出不重新读取实时工作区文件。 |
 | `AssetRef Image(string id)` | 只在本次登记表按精确 ID 查整图。未知 ID 报错；不查图集裁口，也不扫描目录。 |
 | `ImageInfo Info(AssetRef image)` | 返回 `readonly record struct ImageInfo(int Width, int Height)`，单位为像素。外来句柄报错；不做 PNG 像素解码。 |
+| `VideoRef RegisterVideo(string id, string relativeMp4)` | 注册相对作者工程根的 `.mp4` 并返回视频句柄。复用本地路径规则及[静音单轨 MP4 合同](<storyboard-script-spec.md#24-windows-本地单轨视频>)，离线流式暂存并检查该快照；不运行 FFmpeg，不解码或转码。 |
+| `VideoInfo Info(VideoRef video)` | 读取已验证的编码、像素宽高、精确帧率、帧数和时长；只接受本次构建的句柄。 |
 
-相同 ID 和规范路径重复注册是幂等操作，返回同一个句柄；同一个 ID 对应不同路径则报冲突。不同 ID 可指向同一个路径，共用该路径首次成功预检时的字节与尺寸快照，导出只复制一次。素材 ID 存在作者源码调用和最终的 UVSB `asset` 声明中；不写回作者工程。写出时从所有场景节点以及全部 `fragment` 定义（包括未放置的定义）收集静态精灵和序列帧的 `ImageRef`；引用是裁口则同时保留裁口和它指向的整图。未被依赖链覆盖的裁口、整图 ID 和 PNG 不交付。登记与裁口声明的有效性仍在调用时检查，不会因最终被省略而绕过。
+相同 ID 和规范路径重复注册是幂等操作，返回同一个句柄；同一个 ID 对应不同路径则报冲突。不同 ID 可指向同一个路径，共用该路径首次成功预检时的字节与尺寸快照，导出只复制一次。素材 ID 存在作者源码调用和最终的 UVSB `asset` 声明中；不写回作者工程。写出时从所有场景节点以及全部 `fragment` 定义（包括未放置的定义）收集静态精灵、序列帧和发射器的 `ImageRef`；引用是裁口则同时保留裁口和它指向的整图。未被依赖链覆盖的裁口、整图 ID 和 PNG 不交付。登记与裁口声明的有效性仍在调用时检查，不会因最终被省略而绕过。
+
+视频素材 ID 独立于图像和裁口 ID。同一视频 ID／路径对重复登记返回同一 `VideoRef`；不同 ID 指向同一路径时复用同一份快照。视频登记也会验证未使用的输入，但只有剪段实际引用的视频才会写出 `video-asset` 并进入素材清单。视频句柄不能用于精灵、序列或裁口。
 
 ### 3.2 `ChartView`
 
@@ -115,9 +121,12 @@ RootScope<MediaMs, MsDuration> Media { get; }
 RootScope<BarTime, BarDuration> Bars { get; }
 void Backdrop(Backdrop value);
 RegionRef Region(string id, AssetRef image, int x, int y, int width, int height);
+void Video(string id, VideoRef video, MediaMs at, MediaMs until, MediaMs sourceIn = default);
 ```
 
 值类型 `Backdrop` 提供 `static Backdrop Keep { get; }` 和 `static Backdrop Replace(Rgb color)`。`Backdrop.Keep` 是缺省；`Replace` 使用不透明 `Rgb`，一份演出最多设置一次。`Region` 的原点是源图左上角，像素矩形为 `[x,x+width) × [y,y+height)`；`x/y >= 0`、`width/height > 0` 且不能越过通过预检的 PNG 尺寸。返回裁口句柄；裁口和整图的 ID 同一命名空间。
+
+`Video` 声明一个顶层剪段，`[at, until)` 相对歌曲音频开头，`sourceIn` 相对源视频开头，缺省为零。例如 `scene.Video("intro", reel, MediaMs.At(1200), MediaMs.At(3200), sourceIn: MediaMs.At(500))` 在歌曲 1.2–3.2 秒使用源 0.5–2.5 秒。剪段不得重叠或越过源视频；同一素材可重复用于不重叠的剪段。剪段 ID 与普通场景对象共用，不支持组、片段正文、按拍时钟或独立音轨。
 
 | 接收者 | 签名 | 创建内容和返回值 |
 | --- | --- | --- |
@@ -134,12 +143,64 @@ RegionRef Region(string id, AssetRef image, int x, int y, int width, int height)
 
 普通场景（包括内联片段正文以及 `Place`）的对象 ID 跨全树唯一；每份复用定义另有局部对象 ID 空间，定义名在文件内唯一。ID 用现有 UVSB 长度和字符规则、按序数比较，大小写不同可区分。SDK 不自动加编号。顶层按拍和按秒对象同池排序，同级按 `(order, id)` 升序；子对象不能穿过父组与另一个组直接抢层。
 
+### v1 二维粒子发射器
+
+C# 在 `scene.Media` 或 `scene.Bars` 根作用域调用 `Emitter(string id, ImageRef? asset = null, int order = 0, int? seed = null, BlendMode? blend = null, ParticleLook? look = null)`。用 `scene.ParticleTemplate(string id, ImageRef? asset = null, int? seed = null, BlendMode? blend = null, ParticleLook? look = null)` 定义子粒子类型；模板没有独立顺序和时钟。示例中火花在媒体 1.5 秒出生，受限时力场影响，死后带出两颗光环：
+
+```csharp
+scene.Media.Emitter("edge-sparks", order: 10, seed: 17, look: ParticleLook.Spark)
+    .Active(MediaMs.At(1000), MediaMs.At(2000)).Burst(MediaMs.At(1500), 6)
+    .Origin(320, 740).Velocity(-65, 24, 100, 240)
+    .Lifetime(350, 800).Size(6, 14).Spin(-30, 30, -90, 90).Stretch(0.004, 2.5)
+    .Field("curl", 360, 680, "-2*y", "2*x", radius: 160, strength: 0.5, fromMs: 1250, untilMs: 2200)
+    .OnDeath("ember-ring", 2, delayMs: 120, inheritVelocity: 0.25);
+scene.ParticleTemplate("ember-ring", blend: BlendMode.Add, look: ParticleLook.Ring)
+    .Lifetime(180, 350).Size(3, 6).Glow(4, 0.6, new Rgb(255, 130, 60))
+    .Life(0, 1, new Rgb(255, 179, 101), 0.8).Life(1, 0.4, new Rgb(255, 105, 64), 0);
+```
+
+C++ 的同一写法如下。根作用域 `sb.media()`／`sb.bars()` 支持 `.emitter(id, options)` 或 `.emitter(id, image, options)`，用 `emitter_options` 设 `order`、`seed`、`blend`、`look`。模板在 `sb` 上定义：`sb.particle_template(id, options)` 或 `sb.particle_template(id, image, options)`，用 `particle_template_options` 设 `seed`、`blend`、`look`。
+
+```cpp
+sb.media().emitter("edge-sparks", {.order = 10, .seed = 17, .look = particle_look::spark})
+    .active(media_ms{1000}, media_ms{2000}).burst(media_ms{1500}, 6)
+    .origin(320, 740).velocity(-65, 24, 100, 240)
+    .lifetime(350, 800).size(6, 14).spin(-30, 30, -90, 90).stretch(0.004, 2.5)
+    .field("curl", 360, 680, "-2*y", "2*x", 160, 0.5, 1250, 2200)
+    .on_death("ember-ring", 2, 120, 0.25);
+sb.particle_template("ember-ring", {.blend = blend_mode::add, .look = particle_look::ring})
+    .lifetime(180, 350).size(3, 6).glow(4, 0.6, rgb{255, 130, 60})
+    .life(0, 1, {255, 179, 101}, 0.8).life(1, 0.4, {255, 105, 64}, 0);
+```
+
+- 只有发射器能调用 `Active`／`Burst`（C++ `active`／`burst`）和 `Rate`（`rate`）。前两者的参数用根作用域的时钟；发射频率始终按媒体秒，`Lifetime` 和死亡延迟始终按媒体毫秒，力场窗始终用歌曲开头起算的绝对媒体毫秒。
+- 发射器和模板共用 `Origin`、`AreaPoint`／`AreaRect`／`AreaCircle`、`Velocity`、`Lifetime`、`Size`、`Physics`、`Life`、`Spin`、`Stretch`、`Glow`、`Field` 和 `OnDeath`，C++ 用对应的小写下划线命名。`OnDeath` 可引用稍后定义的模板；分支声明顺序会写入 UVSB。字段范围、公式、引用关系及共享工作量由同一个 UVSB 预检器校验，见[脚本规范](<storyboard-script-spec.md#26-v1-二维粒子发射器>)。
+- `asset`（同一构建的整图或裁口）与 `look` 二选一；缺省为柔边圆点。`seed` 与作者侧的构建随机数种子独立。交付文件仍包括模板引用的素材，以保证定义完整；运行时只为从发射器可达的模板计入纹理需求。
+
+实现入口见 [C# 构建器](<../tools/storyboard-sdk/Scene/EmitterBuilder.cs>)和 [C++ 头文件](<../tools/storyboard-sdk-cpp/include/storyboard/emitter.hpp>)；双语言示例见 [C#](<../tools/storyboard-sdk-cpp/examples/managed/Program.cs#L118-L135>)／[C++](<../tools/storyboard-sdk-cpp/examples/parity_worker.cpp#L138-L153>)，完整效果见 [AFTERLIGHT 粒子样片](<../tools/storyboard-demo/particles/README.md>)。
+
+### 原生游玩界面
+
+```csharp
+using DynamiteUniverse.Shared.Storyboard;
+
+scene.Hud(StoryboardHudTarget.JudgmentLineLeft, MediaMs.At(0), MediaMs.At(4000))
+    .Opacity(0)
+    .Tint(new Rgb(96, 198, 255))
+    .TrackOpacity(t => t.Key(MediaMs.At(2500), 0, Ease.SineOut)
+                        .Key(MediaMs.At(3500), 1));
+```
+
+`SceneBuilder.Hud(StoryboardHudTarget target, MediaMs from, MediaMs until)` 返回 `HudBuilder<MediaMs>`；两个端点改用 `BarTime` 则返回 `HudBuilder<BarTime>`。构建器提供 `Opacity(double)`、`Tint(Rgb)`、`TrackOpacity(Action<TrackBuilder<T,double>>)` 与 `TrackTint(Action<TrackBuilder<T,Rgb>>)`，都返回同一构建器。可用的目标是 `JudgmentStats`、`BleedHealth`、`JudgmentLineLeft`、`JudgmentLineCenter`、`JudgmentLineRight`、`DifficultyLabel`；写成现有 `.uvsb` 的 [`hud` 块](<storyboard-script-spec.md#25-原生游玩界面覆盖>)。
+
+必须指定非空活动窗和至少一个颜色或透明度设置。`Key` 用对应时钟，支持原有 `Ease`，可等于活动窗终点作为插值端点；窗口在运行时仍然不含终点。只交付附件时检查同钟相交，绑定差分后还检查跨时钟相交。该接口不暴露样式、布局、节点操作或游戏状态。
+
 ### 序列帧和渐变的值工厂
 
 | 签名 | 返回／约束 |
 | --- | --- |
-| `static Frame Of(ImageRef image, MsDuration duration)` | 返回不可变帧；时长必须为正，即使所属精灵按拍，也使用媒体毫秒。 |
-| `static Sequence Loop(params Frame[] frames)` / `OnceHold`（同签名） | 返回不可变序列，复制输入数组、保留顺序、至少一帧、总时长不超过 86,400,000 ms。附到精灵时检查所有图像来自本次构建且裁后尺寸一致。`Loop` 播完循环，`OnceHold` 停在末帧；从精灵每次自身出现点开始计时。 |
+| `Frame.Of(ImageRef image, MsDuration duration)` / `Frame.Of(ImageRef image, SequenceMs duration)` | 返回不可变帧；时长必须为正，即使所属精灵按拍，也使用媒体毫秒。`SequenceMs.Fraction(numerator, denominator)` 可以精确写出每帧时长，如 `1000/3` 毫秒。 |
+| `Sequence.Loop(params Frame[] frames)` / `OnceHold`；也可传 `SequenceMs phase` 作为首参数 | 返回不可变序列，复制输入数组、保留顺序、至少一帧；相位和总时长不超过 86,400,000 ms。图像须来自本次构建且裁后尺寸一致。`Loop` 播完循环，`OnceHold` 停在末帧；从精灵每次自身出现点起算，用媒体经过时间加上指定相位查帧。省略相位行为不变。 |
 | `GradientStop(double At, Rgba Color)` | 不可变色标，`At` 是 `0..1` 的位置（不是时间）。 |
 | `static Gradient Linear(Point2 from, Point2 to, params GradientStop[] stops)` | 返回不可变静态填充，复制色标数组、保留顺序。两端坐标为形状内部的归一化坐标；要求至少两根色标、首尾 `0` 与 `1`，不得自动排序或补色标。端点距离、色标间距及线性 RGB 插值沿用[现有规格](<storyboard-script-spec.md#L114-L126>)。 |
 
@@ -179,7 +240,7 @@ RegionRef Region(string id, AssetRef image, int x, int y, int width, int height)
 | 精灵、形状 | `Self Fade(T start, T end, double from, double to, Ease? ease = null)` | `opacity`。 |
 | 精灵、形状 | `Self TintTo(T start, T end, Rgb from, Rgb to, Ease? ease = null)` | `tint`，按现有 UVSB 色彩规则求值。 |
 
-同一属性可多次调用区间助手，最终按起点排序。重叠一律报错；相接且值相同合并共享端点；相隔且值相同保留两端，间隙保持不变。相接或相隔但值不同，都拒绝自动补间／补阶跃，改用显式轨表达。相同值指对应标量或各颜色字节相等，不用误差阈值。如果前一段的终点被下一段共用，共用键的出向缓动属于下一段。
+同一属性可多次调用区间助手，最终按起点排序并写成 `segment`。重叠一律报错；相接时可用不同值做硬切，间隙保持前段的终值，直到下一段起点。想裁短并保留原缓动进度，用下面的 `Segment`。
 
 ### 5.3 显式轨和缓动
 
@@ -187,7 +248,8 @@ RegionRef Region(string id, AssetRef image, int x, int y, int width, int height)
 | --- | --- |
 | `Self Track<TValue>(Property<TValue> property, Action<TrackBuilder<T,TValue>> body)` | 在组、精灵或形状上写一条非空轨，返回对象自身。`Props` 是只读属性令牌表，不接受字符串字段名；组只接受位置、缩放、旋转和显隐。 |
 | `ClipRectBuilder<T> Track(ClipProperty property, Action<TrackBuilder<T,double>> body)` | 写一条裁口轨；令牌从 `ClipProps` 取，返回同一个裁口构建器。不是对象位置／缩放。 |
-| `TrackBuilder<T,TValue> Key(T at, TValue value, Ease? easeToNext = null)` | 追加一个键并返回轨构建器；时刻必须按调用严格递增。省略缓动时数值／颜色线性、布尔阶跃。末键必须不带出向缓动；布尔键不能使用其他缓动。 |
+| `TrackBuilder<T,TValue> Key(T at, TValue value, Ease? easeToNext = null)` | 追加一个键并返回轨构建器；时刻必须严格递增。省略缓动时数值／颜色线性，布尔和混合模式阶跃。末键不得带出向缓动。 |
+| `TrackBuilder<T,TValue> Segment(T from, T until, TValue startValue, TValue endValue, Ease? ease = null, double progressFrom = 0, double progressUntil = 1)` | 追加一个半开区间并返回轨构建器。同轨不能混写 `Key`；按时间追加，可相接、留空，不可重叠。用 `progressFrom`／`progressUntil` 选择原缓动区间；离散属性只接受阶跃。 |
 | `static Ease Custom(string expression)` | 返回受限公式缓动值，交给共享规则校验；不收 C# 委托、不外部求值。 |
 
 | 令牌 | 值类型 | 写出的名字 |
@@ -195,9 +257,10 @@ RegionRef Region(string id, AssetRef image, int x, int y, int width, int height)
 | `Props.PositionX`、`PositionY`、`ScaleX`、`ScaleY`、`Rotation`、`Opacity` | `public static Property<double> … { get; }` | `position.x`、`position.y`、`scale.x`、`scale.y`、`rotation`、`opacity` |
 | `Props.Visible`、`FlipX`、`FlipY` | `public static Property<bool> … { get; }` | `visible`、`flip-x`、`flip-y` |
 | `Props.Tint` | `public static Property<Rgb> Tint { get; }` | `tint` |
+| `Props.Blend` | `public static Property<BlendMode> Blend { get; }`（`Normal`／`Add`） | `blend` |
 | `ClipProps.X`、`Y`、`Width`、`Height` | `public static ClipProperty … { get; }`；轨值固定为 `double` | `x`、`y`、`width`、`height` |
 
-`Props` 和 `ClipProps` 都是 `public static class`；`Property<TValue>` 与 `ClipProperty` 是不可由作者构造的密封令牌。每个属性只收一条显式轨，且不能和同属性的区间助手混用。基值可共存：首键前用基值，踩到键用该键值，末键后持有末值。所有命名缓动都是 `public static Ease … { get; }`。除 `Ease.Step`、`Ease.Linear` 外，其余按 `Ease.SineIn`、`Ease.SineOut`、`Ease.SineInOut` 的规则提供 `Sine`、`Quad`、`Cubic`、`Quart`、`Quint`、`Expo`、`Circ`、`Back`、`Elastic`、`Bounce` 三个变体。公式、超调和数值边界沿用[共享规则](<storyboard-script-spec.md#L48-L67>)，SDK 不额外钳值。
+`Props` 和 `ClipProps` 都是 `public static class`；`Property<TValue>` 与 `ClipProperty` 是不可由作者构造的密封令牌。每个属性只收一条显式轨，且不能和同属性的区间助手混用。基值可共存：首键／首段前用基值，踩到键或段的起点用该处的值，末键后或段间空档持有终值。所有命名缓动都是 `public static Ease … { get; }`。除 `Ease.Step`、`Ease.Linear` 外，其余按 `Ease.SineIn`、`Ease.SineOut`、`Ease.SineInOut` 的规则提供 `Sine`、`Quad`、`Cubic`、`Quart`、`Quint`、`Expo`、`Circ`、`Back`、`Elastic`、`Bounce` 三个变体。公式、超调和数值边界沿用[共享规则](<storyboard-script-spec.md#L48-L67>)，SDK 不额外钳值。
 
 ### 5.4 路径
 
@@ -256,15 +319,15 @@ SDK 自己产生的错误代码按下表归类，均为 `Error`；共享校验�
 
 | 情形 | `BuildResult` 与磁盘行为 |
 | --- | --- |
-| 没有绑定 | 成功时 `Scope=AttachmentPreflight`、`ScriptRelativePath="scene.uvsb"`、`ChartId=null`、`WorkingSet=null`。用 `CheckSourceText` 检查源码，另检查注册 PNG 头、裁口和序列尺寸；**不执行整场上下文编译**，不承诺依赖精灵尺寸的世界几何或媒体窗口通过，拍轨照常可生成。 |
+| 没有绑定 | 成功时 `Scope=AttachmentPreflight`、`ScriptRelativePath="scene.uvsb"`、`ChartId=null`、`WorkingSet=null`。用 `CheckSourceText` 检查源码，另检查注册 PNG 头、裁口、序列尺寸、MP4 容器和源视频剪段窗口；**不执行整场上下文编译**，不承诺依赖精灵尺寸的世界几何或相对歌曲音频的时间窗通过，拍轨照常可生成。 |
 | 绑定有效差分 | 输入谱包必须没有 `storyboard/`；暂存时检查全树为本地普通文件／目录且无链接、路径碰撞。运行 `Build` 前在副本严格解码 `meta.json`，通过 `ValidatePackStructure` 检查**全部声明**的封面、差分文件和解析到的音频是否存在；只深验所选差分及其音频时长，以它的 BPM／偏移建立 `ChartView`，不深验其他差分。新副本的脚本在 `storyboard/scene.uvsb`，索引只绑定该 ID；写出后再用 `CheckPack(stagingDirectory, chartId)`，全包报告无错误且该差分为 `Valid` 才交付 `BoundChartPreflight`。`ChartId` 和 `WorkingSet` 非空。 |
 | 有预算警告但无错误 | `Succeeded`，保留警告；不是像素解码、视觉或设备性能通过证明。 |
 | 有错误、无效状态、异常或目标已存在 | `Failed`、`Output=null`；不发布暂存产物，不改原谱包或之前交付的目录。已有演出的谱包首版**不合并、不删除原有演出**，明确拒绝。 |
 | 发布前取消 | `Cancelled`、`Output=null`，清理本次私有暂存；目标成功生效后返回 `Succeeded`，不再回滚已交付目录。 |
 
-**唯一写出器。** 输出 `storyboard 0`、UTF-8 无 BOM、LF、四空格缩进、末尾一个换行，无多余空行。按头、底色、素材、裁口、片段定义、场景写出：素材／裁口／定义分别按 ID 序数排序；场景同级按 `(order,id)`。对象内按 `active`、按名称排的 `base`、按名称排的 `track`、`path`、`sequence`、`linear-gradient`、`clip-rect`、子对象的次序写出存在的部分；片段正文有 `repeat` 时先写它。键按时间，序列帧按声明顺序。连续数用 `double.ToString("R", InvariantCulture)` 后将科学记数法展开为普通十进制，移除末尾小数零，负零写 `0`；颜色为大写十六进制。交给共享语义作最终检查，不用静默降精度来救非法值。同样输入、种子和确定性生成器得到相同脚本字节与素材清单。
+**C# 写出器。** 输出 `storyboard 0`、UTF-8 无 BOM、LF、四空格缩进、末尾一个换行，无多余空行。按头、底色、图像素材、视频素材、裁口、片段定义、普通场景、视频剪段、HUD 块写出。两类素材、裁口与片段定义分别按 ID 序数排序；场景同级按 `(order,id)`，视频剪段按歌曲起点排序，HUD 块按目标名序数、时钟（媒体在前）、起止时间排序。对象内按 `active`、按名称排的 `base`、按名称排的 `track`、`path`、`sequence`、`linear-gradient`、`clip-rect`、子对象的次序写出存在的部分；片段正文有 `repeat` 时先写它。键或区间按时间，序列帧按声明顺序；分数以约分后的值写出，整数不加引号。单文件不再设 2 MiB 或 12,000 节点门槛。连续数用 `double.ToString("R", InvariantCulture)` 后将科学记数法展开为普通十进制，移除末尾小数零，负零写 `0`；颜色为大写十六进制。交给共享语义作最终检查，不用静默降精度来救非法值。同样输入、种子和确定性生成器得到相同脚本字节与素材清单。
 
-**路径基准。** `BuildOutput.RootDirectory` 是已交付目标根，`BuildOutput.ScriptRelativePath` 相对它。`OutputAsset.SourceRelativePath` 相对作者工程，`OutputAsset.ScriptRelativePath` 则**相对生成脚本所在目录**；素材清单按 ID 序数排序。例如源为 `art/lamp.png`，落盘路径就是脚本旁的 `assets/art/lamp.png`。输出路径也必须通过共享附件约束。源码、SDK、编译产物、作者路径、调试记录和构建结果对象都不写进谱包。
+**路径基准。** `BuildOutput.RootDirectory` 是已交付目标根，`BuildOutput.ScriptRelativePath` 相对它。`OutputAsset.SourceRelativePath` 相对作者工程，`OutputAsset.ScriptRelativePath` 则**相对生成脚本所在目录**；素材清单按 ID 序数排序；PNG 和 MP4 可以同 ID，此时 PNG 在前，可用路径区分。例如源为 `art/lamp.png`，落盘路径就是脚本旁的 `assets/art/lamp.png`。输出路径也必须通过共享附件约束。源码、SDK、编译产物、作者路径、调试记录和构建结果对象都不写进谱包。
 
 ## 7. 用法：普通函数复用，无参数清单
 
@@ -319,11 +382,12 @@ static void AddTitle(SceneBuilder scene, ImageRef image)
 }
 ```
 
-## 8. 已设计的延伸路径（不进首版）
+## 8. C++ 入口与后续扩展
 
-| 路径 | 复用什么、在哪一层加 | 验收边界 |
+[C++ SDK](<../tools/storyboard-sdk-cpp/README.md>) 和 C# SDK 各自生成完整的 UVSB。共同入口接收最终源码，按实际素材声明匹配已登记的快照，做现有预检、绑定与发布。宿主不把 C++ 源码重放到 C# Builder，不改脚本排版；相同夹具按共享采样结果对照，而非要求两种写出器文本相同。游戏端仍只有一个播放器。
+
+| 后续路径 | 复用什么、在哪一层加 | 验收边界 |
 | --- | --- | --- |
-| **C++ 作者入口** | 为同一组构建操作做语言适配。时间点／时长仍分别有类型；跨边界传精确小节分量、整数毫秒、显式 ID、素材注册和操作参数，不传 C++ 对象指针或 ABI。C++ 的输入落到同一组构建操作，由同一个 C# 写出器和校验器生产 `.uvsb`。 | 同一夹具的固定输入、种子和调用应得同一规范化产物；任意作者数学按画面状态容差另验。C++ 的传输编码和工具链不属于本页合同，不做第二套播放器。 |
 | **独立 GUI：重生成与错误跳转** | 工作台持有项目修订和生成任务版本，只接受当前版本且通过校验的结果。`BuildDiagnostic.AuthorCall` 非空即可跳作者代码。要在失败时跳生成 UVSB，工作台需接在「写出后、发布前」，保留该任务的只读文本／源映射；首版 `BuildResult` 不返回失败产物。失败保留上次成功预览，标成过期，不默认交付它。 | 编辑期间旧任务迟到不会覆盖新结果；打开项目预览已有产物不运行代码。GUI 不解析 CLI 输出，也不需要通用参数字典。 |
 | **独立 GUI：单项覆写／分离** | 覆写挂在「生成完成、规范化写出前」的作者数据上，不反写源码。普通对象用稳定 ID；`Place` 中的对象用原始 `(放置 ID, 从零起的重复索引, 局部对象 ID)`。编辑某轮时，可把该放置分为前段、单轮、后段，保留各轮原起点和兄弟绘制顺序；拆出的 UVSB ID 不回写作者身份。身份缺失或对象类型变化则标为孤立。不对内联 `Clip(...).Repeat(...)` 提供逐轮覆写：现有播放身份不区分它的重复轮次。 | 重生成、删目标、改类型和分离可重开复验；逐轮改动不重排兄弟绘制或改变未编辑轮次，不为此引入运行时覆盖字段。 |
 | **库级效果与离线分析** | 网格、圆环、粒子可以用普通函数返回位置／生成普通轨道；音频分析作为作者侧输入产生有时刻的频带值，由效果函数决定映射到高度、位置还是颜色。最终只提交普通 `Track` 或区间助手可表达的键。 | 音频分析与渲染分离；稠密键简化只能显式选择，按同一时刻的属性误差检查，保护阶跃、事件和片段边界。玩家端不运行分析。首版不公开频谱方法或采样格式。 |

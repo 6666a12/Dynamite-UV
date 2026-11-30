@@ -28,6 +28,7 @@ internal static class StoryboardValidationTests
         {
             var directory = BuildDirectories.PhysicalPath(scratch);
             SourceOnly(directory, check);
+            LargeSource(directory, check);
             BindingAndTimelines(directory, check);
             MissingPackAndUnbound(directory, check);
             InvalidIndex(directory, check);
@@ -81,6 +82,33 @@ internal static class StoryboardValidationTests
         source = StoryboardValidation.CheckSource(path);
         check(source.Value is null && source.Diagnostic is { Code: "UVSB010" },
             "UVSB source check: rejects unsupported script versions");
+    }
+
+    private static void LargeSource(string directory, Action<bool, string> check)
+    {
+        const int keyCount = 12_010;
+        // Multi-byte comment spans many reader buffers and pushes the source above the retired byte threshold.
+        var source = new StringBuilder("storyboard 0\n//").Append('\u96EA', 700_000).Append("\n")
+            .Append("shape \"large\" kind=\"rect\" width=1 height=1 clock=\"media-ms\" {\n")
+            .Append("active from=0 until=12010\ntrack \"position.x\" {\n");
+        for (var i = 0; i < keyCount; ++i) source.Append("key at=").Append(i).Append(" value=0\n");
+        source.Append("}\n}\n");
+        var text = source.ToString();
+        var parsed = StoryboardValidation.CheckSourceText(text, "large-draft.uvsb");
+        var path = Path.Combine(directory, "large-source.uvsb");
+        File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var loaded = StoryboardValidation.CheckSource(path);
+        check(Encoding.UTF8.GetByteCount(text) > 2 * 1024 * 1024 && parsed.Value is not null && loaded.Value is not null &&
+              StoryboardSampler.Compile(loaded.Value, new Dictionary<string, StoryboardTextureSize>()).Value is { MaxDrawItems: 1 },
+            "UVSB source check: in-memory and local BOM UTF-8 with over 2 MiB and 12,000 nodes remains valid and compiles");
+
+        // A stream reader must not silently switch to UTF-16 or drop an incomplete final scalar.
+        File.WriteAllText(path, "storyboard 0\n", Encoding.Unicode);
+        check(StoryboardValidation.CheckSource(path).Diagnostic is { Code: "UVSB001" },
+            "UVSB source check: rejects a UTF-16 BOM instead of auto-detecting another encoding");
+        File.WriteAllBytes(path, [.. "storyboard 0\n//"u8, 0xE9, 0x9B]);
+        check(StoryboardValidation.CheckSource(path).Diagnostic is { Code: "UVSB001" },
+            "UVSB source check: rejects an incomplete UTF-8 scalar at EOF in a comment");
     }
 
     private static void BindingAndTimelines(string directory, Action<bool, string> check)

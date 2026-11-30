@@ -8,7 +8,7 @@ namespace DynamiteUniverse.Game;
 /// <summary>Per-song ownership of a visual-only performance, its streaming work and its fallback.</summary>
 internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedStoryboard performance,
     StoryboardTextureStore textures, double audioLength, int tierMiB, StoryboardVideoPlayback? video,
-    StoryboardVideoPilot? pilot, Action restoreStockBackdrop, string identity)
+    StoryboardVideoPilot? pilot, Action restoreStockBackdrop, string identity, GameplayStoryboardHud? hud)
 {
     private bool _insidePlayback, _disposed, _gradientUnavailable;
     private readonly long _mountedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -29,7 +29,8 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
 
     public static GameplayStoryboardSession? Mount(ChartPack? pack, LoadedChart chart, GameplayStageRenderer stage,
         float stageOffsetY, double audioLength, GameSettings settings, bool verificationSkip, bool batchSprites,
-        int? verificationBrightness, int tierMiB, double? verificationLookahead, string? verificationVideo = null)
+        int? verificationBrightness, int tierMiB, double? verificationLookahead, string? verificationVideo = null,
+        GameplayHud? gameplayHud = null)
     {
         // Suppression and Public gating precede even checking for an attachment.
         if (pack is null || !ChartPack.IsEditorOrInternal || !settings.StoryboardEnabled ||
@@ -66,7 +67,9 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
             GD.Print(string.Create(CultureInfo.InvariantCulture,
                 $"STORYBOARD_LOAD chart={chart.ChartId} bytes={loaded.SourceBytes} read_ms={loaded.ReadMs:F3} parse_ms={loaded.ParseMs:F3} preflight_ms={loaded.AssetPreflightMs:F3} compile_ms={loaded.CompileMs:F3} backdrop={backdrop.Mode} declarations={loaded.Document.Assets.Count} tier_mib={tierMiB}"));
             ReportSet(loaded.TexturePlan);
-            var session = new GameplayStoryboardSession(canvas, loaded, textures, audioLength, tierMiB, video, pilot, restoreBackdrop, identity);
+            var hud = gameplayHud is not null && loaded.Sampler.HasHudOverrides
+                ? new GameplayStoryboardHud(loaded.Sampler, gameplayHud, stage, settings) : null;
+            var session = new GameplayStoryboardSession(canvas, loaded, textures, audioLength, tierMiB, video, pilot, restoreBackdrop, identity, hud);
             video?.BeginPreflight(loaded, audioLength);
             return session;
         }
@@ -127,12 +130,18 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
 
     public bool Prime(double mediaSeconds)
     {
-        if (_disposed || mediaSeconds >= audioLength) return true;
+        if (_disposed) return true;
+        if (!double.IsFinite(mediaSeconds) || mediaSeconds < 0 || mediaSeconds >= audioLength)
+        {
+            hud?.Reset();
+            return true;
+        }
         var gradientsReady = PrepareGradients();
         textures.Tick(mediaSeconds, warming: true, video: video?.Reservation ?? default);
         if (CheckFailure()) return true;
         var imagesReady = gradientsReady && textures.CurrentReady;
         video?.Tick(mediaSeconds, imagesReady, textures);
+        hud?.Sample(mediaSeconds);
         return imagesReady;
     }
 
@@ -155,10 +164,11 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
     public void Sample(double mediaSeconds, bool naturallyEnded)
     {
         if (_disposed) return;
-        if (naturallyEnded || mediaSeconds >= audioLength || !(mediaSeconds >= 0))
+        if (naturallyEnded || !double.IsFinite(mediaSeconds) || mediaSeconds < 0 || mediaSeconds >= audioLength)
         {
             if (_insidePlayback) textures.InvalidateRequests();
             _insidePlayback = false;
+            hud?.Reset();
             canvas.Hide();
             video?.LeavePlaybackRange();
             pilot?.LeavePlaybackRange();
@@ -168,6 +178,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
         var gradientsReady = PrepareGradients();
         textures.Tick(mediaSeconds, video: video?.Reservation ?? default);
         if (CheckFailure()) return;
+        hud?.Sample(mediaSeconds);
         pilot?.Sync(mediaSeconds);
         var imagesReady = gradientsReady && textures.CurrentReady;
         video?.Tick(mediaSeconds, imagesReady, textures);
@@ -234,6 +245,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
     {
         if (_disposed) return;
         _disposed = true;
+        hud?.Reset();
         video?.Dispose();
         pilot?.Stop();
         if (GodotObject.IsInstanceValid(canvas)) canvas.Finish();

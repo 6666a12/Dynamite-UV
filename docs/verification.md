@@ -98,6 +98,48 @@ Auto 预览对象回归：`<Godot-Mono> --headless --path editor -- --verify-aut
 
 ## 最近验证记录
 
+### 2026-11-30 · UVSB 粒子收尾与 AFTERLIGHT 展示
+
+- [粒子图和力场核心回归](<../tools/core-tests/Storyboard/StoryboardParticleGraphTests.cs>)通过：多级分支、死亡接点、速度继承、延迟、乱序 seek、素材尾段、预算、无效公式与环检测。Windows Clang 和 GCC 的[双 SDK 对照](<../tools/storyboard-sdk-cpp/examples/run_parity.py>)各匹配 707 个采样时刻与 8 个非脚本文件，重建后的 worker v3 协议回归和[全仓非图形验证](<../.tmp/afterlight-particles/repository-verify.log>)通过。
+- [AFTERLIGHT 样片](<../tools/storyboard-demo/particles/README.md>)通过独立采样探针的 2,160 帧和 8 个倒序时点。使用 Godot 4.7.1 Mono／Vulkan Forward Mobile 的实际 Storyboard 画布，在 RTX 4060 Laptop GPU 上以固定媒体时刻录制[36 秒、1080p60、H.264＋立体声 AAC](<../.tmp/afterlight-particles/AFTERLIGHT - UVSB Particle Studies 1080p60.mp4>)，原生录制无 shader 错误；[视频检查](<../.tmp/afterlight-particles/AFTERLIGHT - UVSB Particle Studies 1080p60-verification.json>)核对解码、时间戳、帧数和八帧内容。旋转前后两个裁口检查点均检测到发光，未检测到洋红邻格串色。演示用独立画布，预载素材并按游戏方式裁切，不是整局游戏或低端设备性能验收。
+
+### 2026-11-30 · UVSB 二维粒子发射器 v1 第一切片
+
+- [核心测试](<../tools/core-tests/Storyboard/StoryboardEmitterTests.cs>)通过：双时钟、半开出生和存活边界、变速、重力／风／近零线性阻力、生命周期曲线、乱序采样、绘制顺序、纹理存活尾段、跨发射器并发预算与长时低密度调度。文档的[无素材样例](<storyboard-script-spec.md#26-v1-二维粒子发射器>)通过 CLI `check`。
+- [Clang 与 GCC 的双语言回归及 v3 协议](<../.tmp/uvsb-emitter-parity-final.log>)通过：各匹配 C#／C++ UVSB 的 691 个共享采样时刻及 7 个非脚本交付文件，包括仅由粒子引用的 PNG。[全仓非图形验证](<../.tmp/uvsb-emitter-v1-final-verify.log>)通过。没有启动 Godot 验收画面或测量 GPU 帧率；并发保护值不是帧率承诺。
+
+### 2026-11-29 · C++ 直接生成 UVSB
+
+- Windows Clang 与 GCC 的[双语言回归](<../.tmp/storyboard-cpp-v3-final-parity.log>)通过：两份独立写出的 UVSB 经共享编译/采样核对 **679 个时刻**，并比较纹理使用、底色、视频和绑定；其余六个交付文件逐字节相同。未使用的裁口及其独占 PNG 不交付。不是 GPU 像素对照。
+- [Clang v3 协议回归](<../.tmp/storyboard-cpp-v3-clang.log#L79-L85>)与 [GCC v3 协议回归](<../.tmp/storyboard-cpp-v3-gcc.log>)通过：保持合法的 CRLF、制表符和 Unicode 源码字节，拒绝未注册或路径不符的素材，保留坏帧、超时、取消、交付回滚和超过 4 MiB 的单文件覆盖。[全仓非图形验证](<../.tmp/storyboard-cpp-v3-verify.log>)通过。旧 worker 重编，现有 UVSB 版本、绑定与播放器不变。
+- 用原 SEV-26 配方生成[完整单文件 UVSB](<../.tmp/sev26/compiled-single-v3/part000/scene.uvsb>)，11,123,542 字节；附件预检和 CLI `check` 通过。赛事素材仍在本地忽略目录；本轮没有启动 Godot、重录或声称游戏实机验证。
+
+### 2026-11-29 · Storyboard 区间硬切、帧相位与大型单文件（当时使用 v2 worker）
+
+- [轨道测试](<../tools/core-tests/Storyboard/StoryboardTrackSegmentTests.cs>)对照同刻硬切左右、区间空档、局部缓动、跨 BPM、倒拖与 `blend` 变更时序列不断相位。[序列时钟测试](<../tools/core-tests/Storyboard/StoryboardSequencePhaseTests.cs>)对照整数旧序列、分数帧边界、循环/末帧保持、片段重复、精确舍入及采样和驻留窗口一致性。`python -B tools/verify.py --no-restore` 和 Storyboard 核心专项均通过；客户端及 Godot 编辑器构建 0 错误。
+- Windows Clang 生成的 C++ / C# 绑定演出 [UVSB](<../.tmp/cpp-storyboard-track-final/cpp-out/storyboard/scene.uvsb>)与其余 6 个文件逐字节相同。C++ worker 协议 v2 的 64 KiB UTF-8 分块传输验证了大于 4 MiB、12,010 键的单份输出和坏帧／超时／取消。C# SDK 与普通本地读入也验证了大于 2 MiB、12,010 键。旧 v1 worker 要重新编译；普通 UVSB 旧脚本不需要改。仅移除字节和语法节点总上限，重复／编译工作限制保持，未新增分片合同。
+- 原 [SEV-26 本地配方全曲](<../.tmp/sev26/README.md>)经现有 C++ SDK 与预检生成[一份 UVSB](<../.tmp/sev26/compiled-single-sdk/part000/scene.uvsb>)（11,123,542 字节，218,018 个语法节点、170,811 个关键帧）；单次 Windows 离线全链路约 15.7 秒，含 C++ worker 编译、素材处理和预检，不是游戏加载耗时。保留之前的录制近似，未重录、未启动 Godot，不作为实时纹理或游玩验收；赛事媒体留在本地忽略目录。
+
+### 2026-11-29 · Omega ProtocoL 全曲本地转录
+
+- [本地作者样例](<../tools/storyboard-sdk-cpp/examples/omega-protocol/README.md>)从官方赛事包准备素材，保留原音频，以原创三轨练习谱承载，不转录 7K 玩法。C++ 用现有 SDK 生成，Clang/GCC 的 [74 个产物逐字节一致](<../.tmp/omega-protocol/final-verification.log#L1-L3>)；由另一新目录从官方输入复跑同一脚本哈希。[绑定预检](<../.tmp/omega-protocol/check-pack.json#L5-L20>)无诊断：估计活动纹理峰值 7 槽、52.8 MiB，两种峰值出现在不同时刻。
+- [共享采样断言](<../.tmp/omega-protocol/final-verification.log#L4-L6>) 124/124，通过逐毫秒全曲扫描及翻转枢轴、序列相位、循环硬切、顺序、淡入淡出重点核对；181 个原本应该可见的对象均出现。未启动 Godot、未做像素或实机验收，赛事素材和产物只在受控本地忽略目录。
+
+### 2026-11-29 · Storyboard C++ 作者 SDK
+
+- Windows [Clang 22.1.7](<../.tmp/storyboard-cpp-evidence/final-clang.log#L35>) 与 [GCC 16.1](<../.tmp/storyboard-cpp-evidence/final-gcc.log#L35>) 各跑一次独立 C++ 与 C# 生成器；绑定索引、脚本、PNG、原始 MP4、谱面和音频等七个生成文件逐字节一致。夹具含两种时钟、片段、裁切、路径、缓动、HUD、视频和共享的音符／节拍查询及 RNG。CMake/Ninja 样例目标亦构建成功。未启动 Godot、未验证实际画面。
+- [进程与作者错误回归](<../.tmp/storyboard-cpp-evidence/transport-final.log>)覆盖版本和帧错误、无效 UTF-8、超长输入、非法素材、输出后崩溃、超时、真实控制台取消、宽位有理时间和捕获异常时不交付部分产物。[全仓非图形验证](<../.tmp/storyboard-cpp-evidence/verify.log#L1997>)通过。Ubuntu 22.04 WSL 的 GCC 11 通过头文件、样例编译和 mock host 测试；完整托管／原生互通只在 Windows 验证。这个入口运行受信本地原生 worker，不提供 WASM 沙箱；未试 MSVC 端到端。
+
+### 2026-11-29 · Storyboard 原生游玩界面覆盖
+
+- [完整非图形验证](<../.tmp/storyboard-hud-native/verify.log#L2004>)和 [Storyboard 核心专项](<../tools/core-tests/Storyboard/StoryboardHudTests.cs>)通过；包括六目标、半开窗口与跳转、跨 BPM 和混合时钟相交、过渡缓动、玩家偏好独立保存及无目标的旧演出。用 [Switchyard `--hud`](<../tools/storyboard-sdk-demo/README.md#试用原生游玩界面轨道>)生成的独立谱包经既有索引通过 UVSB `check-pack`，估算仍为 2 张活动纹理槽。
+- Windows Godot 4.7.1 Mono [无窗口原生断言](<../.tmp/storyboard-hud-native/native-final.log>)通过，核对真实 HUD 节点、BLEED shader 参数、三线物理位置与 Mirror、原生暂停、半开边界和还原。固定 120 FPS 下，同一个 Switchyard 差分各跑 900 帧，[允许覆盖](<../.tmp/storyboard-hud-native/hud-on/trace.jsonl>)与[关闭覆盖](<../.tmp/storyboard-hud-native/hud-off/trace.jsonl>)的时刻、音符、判定和成绩记录逐字节相同。无窗口测试不等于实机画面或玩家目测；未接入录制，也未更改发布、商店或谱包格式。
+
+### 2026-11-29 · Storyboard C# SDK 视频素材
+
+- [完整非图形验证](<../.tmp/sdk-video-bound-smoke/verify.log>)通过；原有 Switchyard 纯 PNG 样例实际生成，CLI 仍判为 `Valid`。[SDK 回归](<../tools/core-tests/Storyboard/StoryboardSdkTests.cs>)覆盖 `video-asset` 和 `video` 写出、剪段重叠与源／歌曲越界、外来句柄与 ID 冲突、素材快照、未使用素材、64 素材／512 剪段上限及取消。带差分绑定的交付仍使用 `storyboard/index.json`，验证 `meta.json` 原样保留。
+- [独立样片验证](<../.tmp/sdk-video-bound-smoke/Program.cs>)用 H.264／HEVC／AV1 各一份 720p30 与 1080p60 的原创素材运行 SDK。六份生成包都经共享 `CheckPack` 验证；注册后改写工程源文件，导出 MP4 的 SHA-256 仍与原快照一致。本轮未启动 Godot，未验证画面，也未改播放渠道或 DynaMaker 录制。
+
 ### 2026-11-29 · Storyboard OCR 修复
 
 - [完整非图形验证](<../.tmp/storyboard-evidence/ocr-fixes-verify.log>)和 40 项 Storyboard Python 工具测试通过。新增回归覆盖媒体时钟精确帧边界、提前关闭的动画裁切、异步视频预检、MP4 显示几何、CLI 无效 Unicode JSON、共享坏音频和 16 MiB 上传警告；SDK 在 Windows 验证了异步回调和嵌套失败不交付、序列化上限、真实 8.3 短名及锁文件清理。Unix 专有分支本轮未实跑。

@@ -1,4 +1,5 @@
 using Godot;
+using DynamiteUniverse.Shared.Storyboard;
 using DynamiteUniverse.Ui;
 
 namespace DynamiteUniverse.Game;
@@ -41,6 +42,21 @@ public sealed class GameplayHudHeader
         _pause.SetText("II");
     }
     private bool _minimal;
+    private StoryboardHudVisualStyle _judgmentStatsStyle = new();
+
+    internal void ApplyJudgmentStatsStyle(StoryboardHudStyle style)
+    {
+        var changed = _judgmentStatsStyle.Update(style);
+        if (!changed.Opacity && !changed.Tint) return;
+        foreach (var plate in _plates)
+        {
+            if (changed.Opacity) plate.Modulate = _judgmentStatsStyle.AlphaModulation;
+            if (changed.Tint) plate.SetStoryboardAccent(_judgmentStatsStyle.Tint);
+        }
+    }
+
+    internal void ApplyBleedStyle(StoryboardHudStyle style) => _bleed.ApplyStoryboardStyle(style);
+
     public void SetMinimal(bool minimal)
     {
         _minimal = minimal;

@@ -1,6 +1,7 @@
 using Godot;
 using DynamiteUniverse.Ui;
 using DynamiteUniverse.Shared.Chart;
+using DynamiteUniverse.Shared.Storyboard;
 
 namespace DynamiteUniverse.Game;
 
@@ -18,6 +19,34 @@ public sealed class GameplayHud
     private readonly Node2D _hudRoot;
     private readonly Node2D _topHudRoot;
     private readonly GameplayHudHeader _header;
+    private StoryboardHudVisualStyle _difficultyStyle = new();
+    private Color _difficultyAccent = UiFonts.Cyan;
+
+    /// <summary>Apply a sampled style to the requested HUD element; stage lines are handled by the stage renderer.</summary>
+    public void ApplyStoryboardStyle(StoryboardHudTarget target, StoryboardHudStyle style)
+    {
+        switch (target)
+        {
+            case StoryboardHudTarget.JudgmentStats:
+                _header.ApplyJudgmentStatsStyle(style);
+                break;
+            case StoryboardHudTarget.BleedHealth:
+                _header.ApplyBleedStyle(style);
+                break;
+            case StoryboardHudTarget.DifficultyLabel:
+                var changed = _difficultyStyle.Update(style);
+                if (changed.Opacity)
+                    _titleTagStatus.Modulate = _titleTagAccent.Modulate = _difficultyStyle.AlphaModulation;
+                if (changed.Tint) ApplyDifficultyAccent();
+                break;
+        }
+    }
+
+    private void ApplyDifficultyAccent()
+    {
+        var color = _difficultyStyle.TintOr(_difficultyAccent);
+        if (_titleTagAccent.Color != color) _titleTagAccent.Color = color;
+    }
 
     public GameplayHud(Node2D root, Action pauseRequested, float stageOffsetY, float topOffsetY, Func<UiMotionMode> motion, Func<bool> frozen, Func<bool> canPause)
     {
@@ -70,15 +99,17 @@ public sealed class GameplayHud
 			_hudRoot.AddChild(_titleTagPanel);
 			_titleTagAccent = new ColorRect
 			{
+				Name = "DifficultyAccent",
 				Position = new Vector2(52, 884),
 				Size = new Vector2(6, 104),
-				Color = UiFonts.Cyan,
+				Color = _difficultyAccent,
 				MouseFilter = Control.MouseFilterEnum.Ignore,
 				ZIndex = 3,
 			};
 			_hudRoot.AddChild(_titleTagAccent);
 			_titleTag = new Label
 			{
+				Name = "SongTitle",
 				Position = new Vector2(78, 896),
 				Size = new Vector2(556, 42),
 				TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
@@ -91,6 +122,7 @@ public sealed class GameplayHud
 			_hudRoot.AddChild(_titleTag);
 			_titleTagStatus = new Label
 			{
+				Name = "DifficultyLabel",
 				Position = new Vector2(78, 944),
 				Size = new Vector2(556, 28),
 				TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
@@ -170,7 +202,8 @@ public sealed class GameplayHud
 			_titleTag.Text = run.SongTitle;
 			_titleTagStatus.Text = auto ? $"{difficulty}   /   AUTO · 不计成绩" : difficulty;
 			_titleTagStatus.AddThemeColorOverride("font_color", color);
-			_titleTagAccent.Color = color;
+			_difficultyAccent = color;
+			ApplyDifficultyAccent();
 
 		}
 

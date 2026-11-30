@@ -13,14 +13,18 @@
     "tools/store-browse-tests",
     "tools/storyboard-tool",
     "tools/storyboard-sdk",
-    "tools/storyboard-sdk-demo"
+    "tools/storyboard-sdk-demo",
+    "tools/storyboard-sdk-cpp/host",
+    "tools/storyboard-sdk-cpp/examples"
   ],
   "pure_roots": [
     "shared",
     "tools/chart-editor-core",
     "tools/storyboard-tool",
     "tools/storyboard-sdk",
-    "tools/storyboard-sdk-demo"
+    "tools/storyboard-sdk-demo",
+    "tools/storyboard-sdk-cpp/host",
+    "tools/storyboard-sdk-cpp/examples"
   ],
   "source_boundaries": [
     {
@@ -220,6 +224,21 @@
     },
     "tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj": {
       "references": ["../storyboard-sdk/StoryboardSdk.csproj"],
+      "source_links": [],
+      "packages": []
+    },
+    "tools/storyboard-sdk-cpp/host/StoryboardCppHost.csproj": {
+      "references": ["../../storyboard-sdk/StoryboardSdk.csproj"],
+      "source_links": [],
+      "packages": []
+    },
+    "tools/storyboard-sdk-cpp/examples/managed/ParityManaged.csproj": {
+      "references": ["../../../storyboard-sdk/StoryboardSdk.csproj"],
+      "source_links": [],
+      "packages": []
+    },
+    "tools/storyboard-sdk-cpp/examples/omega-protocol/verification/OmegaProbe.csproj": {
+      "references": ["../../../../../shared/DynamiteUniverse.Shared.csproj"],
       "source_links": [],
       "packages": []
     },

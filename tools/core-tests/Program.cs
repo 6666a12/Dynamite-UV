@@ -39,9 +39,12 @@ public static class Program
                 return StoryboardBenchmark.Run();
             StoryboardTests.Run(Check);
             StoryboardAnimationTests.Run(Check);
+            StoryboardTrackSegmentTests.Run(Check);
+            StoryboardSequencePhaseTests.Run(Check);
             StoryboardFragmentTests.Run(Check);
             StoryboardValidationTests.Run(Check);
             StoryboardVideoContractTests.Run(Check);
+            StoryboardHudTests.Run(Check);
             StoryboardSdkTests.Run(Check);
             if (args is ["--storyboard-only"])
                 return Report();

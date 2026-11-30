@@ -81,6 +81,7 @@ presentation 不引用 client/editor，不读取两端全局会话或设置；na
 | [MP4 合同与帧时间](<../shared/Storyboard/StoryboardVideo.cs>) / [Windows 后台解码](<../client/scripts/game/storyboard_video/>) / [视频播放表面](<../client/scripts/game/gameplay/StoryboardVideoPlayback.cs>) | shared 校验容器与剪段、给出指定源时刻的最新帧；后台进程核对时间戳并产出有界 RGBA 队列；游戏会话在主线程选择是否上传、共享 PNG 额度并释放 | 游玩保留歌曲时钟、暂停、跳转与判定；制谱录制尚未接线，未来可复用帧选择。见 [Windows 视频](<storyboard-runtime.md#windows-本地视频>) |
 | [StoryboardValidation](<../shared/Storyboard/StoryboardValidation.cs>) / [UVSB CLI](<../tools/storyboard-tool/README.md>) | 无引擎校验服务处理未保存源码和已绑定谱包，输出诊断和静态工作集；命令行只处理参数／显示／退出码 | 将来的独立 GUI 可直接调服务，持有草稿、后台任务和错误导航；不从 CLI 文本提取诊断，也不把工作集估算当设备结果 |
 | [Storyboard C# SDK](<../tools/storyboard-sdk/README.md>) / [Switchyard](<../tools/storyboard-sdk-demo/README.md>) | 作者侧类型化场景、快照与规范 UVSB 写出／预检交付；样例展示计划 Note、图集和双时钟 | SDK 仅依赖 shared；游戏和制谱器不引用作者库或运行代码，宿主拥有源程序的显式调用与任务生命周期 |
+| [Storyboard C++ SDK](<../tools/storyboard-sdk-cpp/README.md>) | C++ 作者头文件、显式本地 worker、原生 UVSB 写出和双语言采样对照 | .NET 宿主只提供作者服务并走共用 UVSB 预检和交付，不调用 C# 构建器重建场景；无新播放器、谱包格式或编辑器进程依赖，不沙箱化本地原生程序 |
 | `ResultFlow` | 一次结算的“字标前奏 → 结算页”交付顺序与“只一次”闸门 | 成绩快照与保存、结算回调（隐藏舞台、返回/下一首/重开）、结算数据 |
 | `ResultOutcomePrelude` / `ResultPreludeTimeline` | 前奏节点（压暗/斜纹区/字标/着色器）与其纯时钟（Full/Reduced/Off、跳过落终值） | 何时进入前奏、结算页本身、音效与导航 |
 | `ResultOutcome` / `ResultInputGuard` | 七类结果分类（普通完成为 TRACK COMPLETE）与徽章映射 / 120ms 防穿透算术；纯 C# | 展示字标与徽章、结算页输入派发 |

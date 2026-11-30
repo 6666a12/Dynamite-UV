@@ -15,3 +15,26 @@ dotnet run --project tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj -- ./swi
 - 复用两份拍格片段；第 2 小节的 BPM 切点将蓝色扫光换为琥珀色。跨越切点的 Hold 亮条仍按拍求值，另一盏状态灯则用 `ToMediaMs` 对齐后固定亮 480 ms。
 
 [Program.cs](<Program.cs>) 只是 .NET 宿主入口，[DemoInput.cs](<DemoInput.cs>) 只负责生成样例输入。真实项目直接提供自己的作者目录和 strict v2 谱包，无需复用样例造谱或音频代码。
+
+## 试用原生游玩界面轨道
+
+```powershell
+dotnet run --project tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj -- ./switchyard-hud --hud
+```
+
+[样例轨道](<SwitchyardHud.cs>)让左右判定线在开头错峰淡入，中线换色，统计栏和血条随后出现，难度标签渐隐再回归。用 Editor/Internal 客户端游玩生成的谱包；打开 BLEED 才能看到血条，关闭「允许演出改变游玩界面」可对照默认界面，不会关掉原本的 Switchyard 演出。
+
+## 给自己的演出加视频
+
+Switchyard 默认不带视频。把符合[静音单轨 MP4 合同](<../../docs/storyboard-script-spec.md#24-windows-本地单轨视频>)的素材放在自己的作者工程目录，生成器可以这样声明：
+
+```csharp
+static void AddVideo(BuildContext ctx, SceneBuilder scene)
+{
+    var reel = ctx.Assets.RegisterVideo("reel", "video/reel.mp4");
+    scene.Video("opening", reel, MediaMs.At(1200), MediaMs.At(3200),
+        sourceIn: MediaMs.At(500));
+}
+```
+
+这段从歌曲 1.2 秒播到 3.2 秒，不含终点。源视频至少需要覆盖前 2.5 秒；歌曲也必须覆盖剪段。SDK 复制原始 MP4，不转码。FFmpeg 只用于已支持的 Windows 本地播放，SDK 构建本身不需要它。差分绑定仍由原有索引完成。

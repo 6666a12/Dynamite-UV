@@ -1,6 +1,7 @@
 using Godot;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Storyboard;
 
 namespace DynamiteUniverse.Game;
 
@@ -16,7 +17,11 @@ public partial class GameplayStageRenderer : Node2D
     private double _previewBar;
     private double _previewTime;
     private Func<Note, double, float>? _previewDistanceProvider;
+    private static readonly Color IdleLineColor = new(.35f, .35f, .4f);
+    private static readonly Color ActiveLineColor = new(.82f, .85f, .91f);
     private readonly ColorRect?[] _judgmentLines = new ColorRect?[3];
+    private readonly StoryboardHudVisualStyle[] _judgmentLineStyles = [new(), new(), new()];
+    private readonly float?[] _judgmentLineActivity = new float?[3];
     private Node2D? _chromeRoot;
     private Node2D? _backdropRoot;
     private Node2D? _noteRoot;
@@ -90,11 +95,11 @@ public partial class GameplayStageRenderer : Node2D
         _backdropRoot ??= CreateBackdropLayer();
         foreach (var child in _backdropRoot.GetChildren()) child.Free();
         _backdropRoot.AddChild(new GameplayBackdrop { TopPadding = backdropTopPadding, RenderMode = backdropMode });
-        var lineColor = new Color(.35f, .35f, .4f);
-        _judgmentLines[(int)Track.Center] = AddChromeLine(new Vector2(gameplayHud ? 0f : 60f, GameplayStageGeometry.CenterLineY - 2f), new Vector2(gameplayHud ? 1920f : 1800f, 4f), lineColor);
+        Array.Clear(_judgmentLineActivity);
+        _judgmentLines[(int)Track.Center] = AddChromeLine(new Vector2(gameplayHud ? 0f : 60f, GameplayStageGeometry.CenterLineY - 2f), new Vector2(gameplayHud ? 1920f : 1800f, 4f), JudgmentLineColor((int)Track.Center));
         var sideTop = gameplayHud ? 72f - backdropTopPadding : 70f;
-        _judgmentLines[(int)Track.Left] = AddChromeLine(new Vector2(GameplayStageGeometry.LeftLineX - 2f, sideTop), new Vector2(4f, GameplayStageGeometry.CenterLineY - sideTop), lineColor);
-        _judgmentLines[(int)Track.Right] = AddChromeLine(new Vector2(GameplayStageGeometry.RightLineX - 2f, sideTop), new Vector2(4f, GameplayStageGeometry.CenterLineY - sideTop), lineColor);
+        _judgmentLines[(int)Track.Left] = AddChromeLine(new Vector2(GameplayStageGeometry.LeftLineX - 2f, sideTop), new Vector2(4f, GameplayStageGeometry.CenterLineY - sideTop), JudgmentLineColor((int)Track.Left));
+        _judgmentLines[(int)Track.Right] = AddChromeLine(new Vector2(GameplayStageGeometry.RightLineX - 2f, sideTop), new Vector2(4f, GameplayStageGeometry.CenterLineY - sideTop), JudgmentLineColor((int)Track.Right));
         if (gameplayHud) return; // Client HUD replaces the old inert Mixer decoration; editor unchanged.
         AddChromeLine(new Vector2(GameplayStageGeometry.CenterTrackX - 4f, 618f),
             new Vector2(8f, 28f), new Color(.5f, .5f, 1f));
@@ -229,9 +234,35 @@ public partial class GameplayStageRenderer : Node2D
     /// <summary>Caller supplies activity brightness in chart-track space; editor defaults remain untouched.</summary>
     public void SetJudgmentLineBrightness(Track track, float brightness)
     {
-        var line = _judgmentLines[(int)GameplayStageGeometry.MirroredTrack(track, MirrorEnabled)];
-        if (IsInstanceValid(line))
-            line!.Color = new Color(0.82f, 0.85f, 0.91f) * new Color(brightness, brightness, brightness, 1);
+        var index = (int)GameplayStageGeometry.MirroredTrack(track, MirrorEnabled);
+        if (_judgmentLineActivity[index] == brightness) return;
+        _judgmentLineActivity[index] = brightness;
+        RefreshJudgmentLine(index);
+    }
+
+    /// <summary>Style one physical screen line, independent of chart mirroring and line activity.</summary>
+    public void ApplyStoryboardJudgmentLineStyle(Track screenTrack, StoryboardHudStyle style)
+    {
+        var index = (int)screenTrack;
+        var changed = _judgmentLineStyles[index].Update(style);
+        if (changed.Opacity || changed.Tint) RefreshJudgmentLine(index);
+    }
+
+    private Color JudgmentLineColor(int index)
+    {
+        var activity = _judgmentLineActivity[index];
+        var style = _judgmentLineStyles[index];
+        var color = style.TintOr(activity.HasValue ? ActiveLineColor : IdleLineColor);
+        var brightness = activity ?? 1f;
+        return color * new Color(brightness, brightness, brightness, style.Opacity);
+    }
+
+    private void RefreshJudgmentLine(int index)
+    {
+        var line = _judgmentLines[index];
+        if (line is null || !IsInstanceValid(line)) return;
+        var color = JudgmentLineColor(index);
+        if (line.Color != color) line.Color = color;
     }
 
     private ColorRect AddChromeLine(Vector2 position, Vector2 size, Color color)

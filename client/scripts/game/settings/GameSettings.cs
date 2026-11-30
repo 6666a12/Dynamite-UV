@@ -20,6 +20,9 @@ public sealed class GameSettings : IGameplayVisualSettings
     /// <summary>是否允许加载谱面的 Storyboard 背景演出，不影响判定特效。</summary>
     public bool StoryboardEnabled { get; set; } = true;
 
+    /// <summary>是否允许演出改变原生 HUD 与判定线。不控制背景、视频或演出对象。</summary>
+    public bool StoryboardHudEnabled { get; set; } = true;
+
     /// <summary>仅调制演出和替换底色的 RGB；100 = 保持制作时的亮度。</summary>
     public int StoryboardBrightnessPercent { get; set; } = 100;
 
@@ -124,6 +127,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         UiVolume = 80;
         MotionMode = UiMotionMode.Full;
         StoryboardEnabled = true;
+        StoryboardHudEnabled = true;
         StoryboardBrightnessPercent = 100;
         StoryboardMemoryMiB = 0;
         HitEffectLevel = HitEffectLevel.Full;
@@ -235,6 +239,7 @@ public sealed class GameSettings : IGameplayVisualSettings
             _ => UiMotionMode.Full,
         };
         StoryboardEnabled = snapshot.StoryboardEnabled;
+        StoryboardHudEnabled = snapshot.StoryboardHudEnabled;
         StoryboardBrightnessPercent = snapshot.StoryboardBrightnessPercent;
         StoryboardMemoryMiB = snapshot.StoryboardMemoryMiB;
         HitEffectLevel = snapshot.HitEffectLevel switch
@@ -287,6 +292,7 @@ public sealed class GameSettings : IGameplayVisualSettings
             _ => "full",
         },
         StoryboardEnabled = StoryboardEnabled,
+        StoryboardHudEnabled = StoryboardHudEnabled,
         StoryboardBrightnessPercent = StoryboardBrightnessPercent,
         StoryboardMemoryMiB = StoryboardMemoryMiB,
         HitEffectLevel = HitEffectLevel switch

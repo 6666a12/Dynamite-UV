@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using DynamiteUniverse.Shared.Chart.V2;
 
@@ -89,9 +88,8 @@ public static class StoryboardAttachmentIndex
 internal static class StoryboardAttachment
 {
     internal const int MaxPngBytes = 16 * 1024 * 1024;
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static StoryboardDocument ReadSource(string absolutePath, string sourceName, out int sourceBytes, out double readMs, out double parseMs)
+    internal static StoryboardDocument ReadSource(string absolutePath, string sourceName, out long sourceBytes, out double readMs, out double parseMs)
     {
         var start = Stopwatch.GetTimestamp();
         string text;
@@ -100,9 +98,7 @@ internal static class StoryboardAttachment
             StoryboardLocalFiles.CheckDirectoryChain(Path.GetDirectoryName(absolutePath)!);
             if (!Path.GetExtension(absolutePath).Equals(".uvsb", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Storyboard source requires a .uvsb file.");
-            var bytes = StoryboardLocalFiles.Read(absolutePath, StoryboardLimits.MaxSourceBytes);
-            sourceBytes = bytes.Length;
-            text = StrictUtf8.GetString(bytes);
+            text = StoryboardLocalFiles.ReadUtf8Source(absolutePath, out sourceBytes);
         }
         catch (Exception error) when (StoryboardAttachmentException.IsReadFailure(error))
         {
@@ -199,7 +195,7 @@ internal sealed class StoryboardAttachmentException(StoryboardDiagnostic diagnos
 }
 
 internal sealed record PreparedStoryboard(StoryboardDocument Document, Dictionary<string, StoryboardPngSource> Sources,
-    Dictionary<string, StoryboardTextureSize> Sizes, int SourceBytes, double ReadMs, double ParseMs, double AssetPreflightMs,
+    Dictionary<string, StoryboardTextureSize> Sizes, long SourceBytes, double ReadMs, double ParseMs, double AssetPreflightMs,
     string ScriptDirectory, bool VideoMediaSkipped)
 {
     internal IReadOnlyList<StoryboardPreparedVideoClip> VideoClips { get; init; } = Array.Empty<StoryboardPreparedVideoClip>();
@@ -222,7 +218,7 @@ internal sealed record PreparedStoryboard(StoryboardDocument Document, Dictionar
 }
 
 internal sealed record LoadedStoryboard(StoryboardDocument Document, StoryboardSampler Sampler,
-    StoryboardTexturePlan TexturePlan, int SourceBytes, double ReadMs, double ParseMs, double AssetPreflightMs, double CompileMs,
+    StoryboardTexturePlan TexturePlan, long SourceBytes, double ReadMs, double ParseMs, double AssetPreflightMs, double CompileMs,
     string ScriptDirectory)
 {
     internal IReadOnlyList<StoryboardPreparedVideoClip> VideoClips { get; init; } = Array.Empty<StoryboardPreparedVideoClip>();

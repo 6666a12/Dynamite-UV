@@ -1,4 +1,5 @@
 using System.Numerics;
+using DynamiteUniverse.Shared.Chart.V2;
 using DynamiteUniverse.Shared.Storyboard;
 
 namespace DynamiteUniverse.Storyboard.Sdk;
@@ -59,46 +60,68 @@ public sealed class Ease
     }
 }
 
+/// <summary>Exact nonnegative milliseconds for a sequence phase or frame duration.</summary>
+public readonly record struct SequenceMs
+{
+    private readonly ExactBarTime _value;
+    internal SequenceMs(ExactBarTime value) => _value = value.IsZero ? default : value;
+    internal ExactBarTime Exact => _value.IsZero ? ExactBarTime.Zero : _value;
+    public long Numerator => (long)Exact.ImproperNumerator;
+    public long Denominator => (long)Exact.Denominator;
+
+    public static SequenceMs Of(int milliseconds) => Fraction(milliseconds, 1);
+    public static SequenceMs Fraction(long numerator, long denominator)
+    {
+        if (!StoryboardSequenceTiming.TryFraction(numerator, denominator, out var exact))
+            throw SceneChecks.Error(StoryboardSequenceTiming.MillisecondsError(positive: false), AuthorErrors.Capture());
+        return new(exact);
+    }
+}
+
 public sealed class Frame
 {
-    private Frame(ImageRef image, MsDuration duration, SourceCall? call) { Image = image; Duration = duration; Call = call; }
+    private Frame(ImageRef image, SequenceMs duration, SourceCall? call) { Image = image; Duration = duration; Call = call; }
     internal ImageRef Image { get; }
-    internal MsDuration Duration { get; }
+    internal SequenceMs Duration { get; }
     internal SourceCall? Call { get; }
 
-    public static Frame Of(ImageRef image, MsDuration duration)
+    public static Frame Of(ImageRef image, MsDuration duration) => Of(image, SequenceMs.Of(duration.Value));
+    public static Frame Of(ImageRef image, SequenceMs duration)
     {
         var call = AuthorErrors.Capture();
         if (image is null) throw SceneChecks.Error("A frame requires an image.", call);
-        if (duration.Value <= 0) throw SceneChecks.Error("Frame duration must be positive.", call);
+        if (duration.Numerator == 0) throw SceneChecks.Error("Frame duration must be positive.", call);
         return new(image, duration, call);
     }
 }
 
 public sealed class Sequence
 {
-    private Sequence(bool loops, Frame[] frames) { Loops = loops; Frames = Array.AsReadOnly(frames); }
+    private Sequence(bool loops, SequenceMs phase, Frame[] frames)
+    { Loops = loops; Phase = phase; Frames = Array.AsReadOnly(frames); }
     internal bool Loops { get; }
+    internal SequenceMs Phase { get; }
     internal IReadOnlyList<Frame> Frames { get; }
 
-    public static Sequence Loop(params Frame[] frames) => Create(true, frames);
-    public static Sequence OnceHold(params Frame[] frames) => Create(false, frames);
+    public static Sequence Loop(params Frame[] frames) => Create(true, default, frames);
+    public static Sequence Loop(SequenceMs phase, params Frame[] frames) => Create(true, phase, frames);
+    public static Sequence OnceHold(params Frame[] frames) => Create(false, default, frames);
+    public static Sequence OnceHold(SequenceMs phase, params Frame[] frames) => Create(false, phase, frames);
 
-    private static Sequence Create(bool loops, Frame[] frames)
+    private static Sequence Create(bool loops, SequenceMs phase, Frame[] frames)
     {
         if (frames is null || frames.Length == 0)
             throw SceneChecks.Error("Sequence requires at least one frame.", AuthorErrors.Capture());
-        // Every frame has at least one millisecond, and the copied array is never exposed.
         var snapshot = (Frame[])frames.Clone();
-        long total = 0;
+        var total = default(SequenceMs).Exact;
         foreach (var frame in snapshot)
         {
             if (frame is null) throw SceneChecks.Error("Sequence cannot contain a null frame.", AuthorErrors.Capture());
-            total += frame.Duration.Value;
-            if (total > MediaMs.Maximum)
-                throw SceneChecks.Error("Sequence duration exceeds the media timeline limit.", AuthorErrors.Capture(), frame.Call);
+            total += frame.Duration.Exact;
+            if (StoryboardSequenceTiming.DurationError(total) is { } error)
+                throw SceneChecks.Error(error, AuthorErrors.Capture(), frame.Call);
         }
-        return new(loops, snapshot);
+        return new(loops, phase, snapshot);
     }
 }
 

@@ -1,11 +1,12 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace DynamiteUniverse.Shared.Storyboard;
 
-/// <summary>Mounted local attachments are bounded, link-free files, not arbitrary filesystem streams.</summary>
+/// <summary>Mounted local attachments are link-free regular files; metadata and media use their own bounds.</summary>
 internal static class StoryboardLocalFiles
 {
     internal static bool Within(string root, string path)
@@ -109,6 +110,26 @@ internal static class StoryboardLocalFiles
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1) throw new InvalidDataException($"Storyboard attachment changed while reading: '{path}'");
         return bytes;
+    }
+
+    internal static string ReadUtf8Source(string path, out long length)
+    {
+        using var stream = OpenRegular(path, long.MaxValue, out length, allowEmpty: false);
+        const int BufferSize = 16 * 1024;
+        var encoding = new UTF8Encoding(false, true);
+        var decoder = encoding.GetDecoder();
+        var bytes = new byte[BufferSize];
+        var chars = new char[encoding.GetMaxCharCount(BufferSize)];
+        var text = new StringBuilder();
+        for (var remaining = length; remaining > 0;)
+        {
+            var chunk = bytes.AsSpan(0, (int)Math.Min(remaining, BufferSize));
+            stream.ReadExactly(chunk);
+            remaining -= chunk.Length;
+            text.Append(chars.AsSpan(0, decoder.GetChars(chunk, chars, flush: remaining == 0)));
+        }
+        if (stream.ReadByte() != -1) throw new InvalidDataException($"Storyboard attachment changed while reading: '{path}'");
+        return text.ToString();
     }
 
     internal static bool Exists(string path, bool directory = false)

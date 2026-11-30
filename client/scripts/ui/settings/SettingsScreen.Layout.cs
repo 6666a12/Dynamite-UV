@@ -78,16 +78,20 @@ public partial class SettingsScreen
     private void BuildDisplayTab(Control root)
     {
         var s=GameSession.Settings;
-        // The production settings model has a UI motion preference, not the lab's geometry dials.
-        AddSegments(Row(root,0,"界面动效"),MotionNames,()=> (int)s.MotionMode,
+        // Only the Internal display tab needs denser rows for its extra settings.
+        Control DisplayRow(int index, string name, string? description = null) =>
+            Row(root, index, name, description, height: ChartPack.IsEditorOrInternal ? 104 : RowHeight);
+        AddSegments(DisplayRow(0,"界面动效"),MotionNames,()=> (int)s.MotionMode,
             n=>s.MotionMode=n switch {1=>UiMotionMode.Reduced,2=>UiMotionMode.Off,_=>UiMotionMode.Full},"Motion");
         if (ChartPack.IsEditorOrInternal)
         {
-            AddToggle(Row(root,1,"Storyboard","本地演出需要完整界面动效；关闭演出不影响命中反馈。"),
+            AddToggle(DisplayRow(1,"Storyboard","本地演出需要完整界面动效；关闭演出不影响命中反馈。"),
                 ()=>s.StoryboardEnabled,()=>s.StoryboardEnabled=!s.StoryboardEnabled,"Storyboard");
-            AddSlider(Row(root,2,"演出亮度","只调暗演出及其替换底色；降低亮度不会停用演出。"),Teal,0,100,
+            AddToggle(DisplayRow(2,"允许演出改变游玩界面","关闭后保留默认 HUD 和判定线，背景、视频及其他演出照常。"),
+                ()=>s.StoryboardHudEnabled,()=>s.StoryboardHudEnabled=!s.StoryboardHudEnabled,"StoryboardHud");
+            AddSlider(DisplayRow(3,"演出亮度","只调暗演出及其替换底色；降低亮度不会停用演出。"),Teal,0,100,
                 ()=>s.StoryboardBrightnessPercent,v=>s.StoryboardBrightnessPercent=v,id:"StoryboardBrightness");
-            AddSegments(Row(root,3,"演出内存预算","两档均最多驻留 128 张物理纹理；下一局生效。"),
+            AddSegments(DisplayRow(4,"演出内存预算","两档均最多驻留 128 张物理纹理；下一局生效。"),
                 ["128 MiB", "256 MiB"], ()=>s.EffectiveStoryboardMemoryMiB == 128 ? 0 : 1,
                 n=>s.StoryboardMemoryMiB = n == 0 ? 128 : 256,"StoryboardMemory");
         }
@@ -122,16 +126,16 @@ public partial class SettingsScreen
         Line(entry,1,11,3,54,Teal);
     }
 
-    private Control Row(Control root,int index,string name,string? description=null)
+    private Control Row(Control root,int index,string name,string? description=null,float height=RowHeight)
     {
-        var row=new Control { Name="SettingRow"+index, Position=new(ColumnLeft,RowY(index)-RowHeight*.5f),
-            Size=new(ColumnRight-ColumnLeft,RowHeight), MouseFilter=Control.MouseFilterEnum.Ignore };
+        var row=new Control { Name="SettingRow"+index, Position=new(ColumnLeft,RowY(0)+index*height-height*.5f),
+            Size=new(ColumnRight-ColumnLeft,height), MouseFilter=Control.MouseFilterEnum.Ignore };
         root.AddChild(row); _enterItems.Add(row);
-        var centerY=RowHeight*.5f;
+        var centerY=height*.5f;
         Text(row,name,3,description is null ? centerY : centerY-19,495,58,30,SettingsSectionRail.Ink);
         if (description is not null)
             Text(row,description,3,centerY+26,850,30,20,SettingsSectionRail.Muted);
-        Line(row,0,RowHeight-1,ColumnRight-ColumnLeft,1.5f,Rule);
+        Line(row,0,height-1,ColumnRight-ColumnLeft,1.5f,Rule);
         return row;
     }
     private static void Line(Control parent,float x,float y,float w,float h,Color color) =>
@@ -165,15 +169,15 @@ public partial class SettingsScreen
     private void AddToggle(Control row,Func<bool> read,Action toggle,string id)
     {
         var control = new SettingsToggle { Name=id,MotionProfileProvider=()=>UiMotionProfile.For(GameSession.Settings.MotionMode),
-            Position=new(1634-ColumnLeft,(RowHeight-68)*.5f),Size=new(195,68) };
+            Position=new(1634-ColumnLeft,(row.Size.Y-68)*.5f),Size=new(195,68) };
         control.SetOn(read(),false);control.Pressed+=()=>{toggle();Commit();};row.AddChild(control);
         _stateRefreshers.Add(()=>control.SetOn(read(),true));
     }
     private void AddSlider(Control row,Color accent,int min,int max,Func<int> read,Action<int> write,string? bus=null,string? id=null)
     {
-        var centerY=RowHeight*.5f;
+        var centerY=row.Size.Y*.5f;
         var control=new SettingsSlider { Name=(id??bus??"Effect")+"Slider",Position=new(1168-ColumnLeft,0),
-            Size=new(SettingsSlider.TrackWidth+SettingsSlider.TrackHandle,RowHeight),Accent=accent,Min=min,Max=max };
+            Size=new(SettingsSlider.TrackWidth+SettingsSlider.TrackHandle,row.Size.Y),Accent=accent,Min=min,Max=max };
         var percent=Text(row,$"{read()}%",1720-ColumnLeft,centerY,109,59,32,accent,true,HorizontalAlignment.Right);
         control.SetValue(read());row.AddChild(control);
         var receipt = new SignalReceipt { Name="ChannelReceipt",Position=control.Position };row.AddChild(receipt);
@@ -191,7 +195,7 @@ public partial class SettingsScreen
     {
         var w = labels.Length==2 ? 196f : labels.Length==4 ? 138f : 162f;
         var width=labels.Length*w+(labels.Length-1)*9;
-        var control=new SettingsSegments { Name=id,CellWidth=w,Position=new(End-ColumnLeft-width,(RowHeight-68)*.5f),Size=new(width,68) };
+        var control=new SettingsSegments { Name=id,CellWidth=w,Position=new(End-ColumnLeft-width,(row.Size.Y-68)*.5f),Size=new(width,68) };
         control.Configure(labels,read());control.Chosen+=n=>{write(n);Commit();};row.AddChild(control);
         _stateRefreshers.Add(()=>control.SetSelected(read()));
     }

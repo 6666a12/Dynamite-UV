@@ -68,7 +68,11 @@ internal readonly record struct StoryboardGeometryBounds(double Scale, double Tr
             var key = keys[i];
             max = Math.Max(max, Math.Abs(key.Value.X));
             if (i + 1 == keys.Length) continue;
-            var (low, high) = key.Easing.ValueRange(key.Value.X, keys[i + 1].Value.X);
+            // For an authored slice, bounding the whole original curve is
+            // conservative and does not accidentally use the next segment's start.
+            var (low, high) = key.Curve is { } curve
+                ? key.Easing.ValueRange(curve.From.X, curve.Until.X)
+                : key.Easing.ValueRange(key.Value.X, keys[i + 1].Value.X);
             if (nonnegative && low < 0)
                 throw new StoryboardError("UVSB042", key.Point, source.Id, $"Outgoing easing makes {dimension} negative.");
             // Sampling stores float geometry, so bound both the mathematical and rounded values.

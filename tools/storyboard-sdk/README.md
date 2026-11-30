@@ -37,4 +37,19 @@ return result.Status == BuildStatus.Succeeded ? 0 : 1;
 
 生成器与 `Clip`、`Fragment`、`Track`、`Path` 等正文回调都是同步接口，不接受 `async void`。正文异常即使被外层生成器捕获，构建也不会交付部分草稿。若无法删除私有暂存目录，宿主会收到 `Cleanup` 阶段的 `UVSDK006` 警告及遗留路径，原有成功、失败或取消状态不变。
 
-预算警告不阻止交付。PNG 只验证头和尺寸，不替代完整解码、Godot 画面或设备性能验收。作者 C# 拥有普通本地代码的权限；SDK 不编译、不沙箱化，也不自动运行第三方工程。
+## 原生游玩界面覆盖
+
+`scene.Hud(target, from, until)` 可为统计栏、BLEED 血条、三条判定线和难度标签写透明度或颜色关键帧。支持歌曲毫秒和精确小节时间，窗口结束恢复游戏原样。见[接口与示例](<../../docs/storyboard-sdk-v1.md#原生游玩界面>)。
+
+## 静音 MP4
+
+```csharp
+var reel = ctx.Assets.RegisterVideo("reel", "video/reel.mp4");
+var info = ctx.Assets.Info(reel); // Codec, Width, Height, exact frame rate, frame count
+scene.Video("opening", reel, MediaMs.At(1200), MediaMs.At(3200),
+    sourceIn: MediaMs.At(500));
+```
+
+`scene.Video` 声明顶层剪段。这里在歌曲 `[1.2, 3.2)` 秒播放视频 `[0.5, 2.5)` 秒。SDK 复用[静音单轨 MP4 校验](<../../docs/storyboard-script-spec.md#24-windows-本地单轨视频>)，不需要 FFmpeg，不做转码。素材路径相对作者工程，生成的脚本通过 `video-asset` 引用随包复制的原始素材。生成带绑定的副本时仍使用 `storyboard/index.json`，不修改 `meta.json`。现有播放平台和限制不变。
+
+预算警告不阻止交付。PNG 只验证头和尺寸，MP4 只验容器，不替代完整解码、Godot 画面或设备性能验收。作者 C# 拥有普通本地代码的权限；SDK 不编译、不沙箱化，也不自动运行第三方工程。

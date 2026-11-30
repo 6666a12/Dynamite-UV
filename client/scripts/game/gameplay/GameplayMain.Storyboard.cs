@@ -30,7 +30,7 @@ public partial class GameplayMain
             Godot.GD.PushWarning("The old eager Storyboard atlas benchmark is unavailable in the streaming runtime");
         _storyboard = GameplayStoryboardSession.Mount(_storyboardPack, _loaded, _sharedStage,
             StageOffsetY, _playback.AudioDurationSeconds, GameSession.Settings, skip, batch, brightnessOverride,
-            tier, lookahead, Setting("DUV_STORYBOARD_VIDEO_FILE"));
+            tier, lookahead, Setting("DUV_STORYBOARD_VIDEO_FILE"), gameplayHud: _hud);
         if (Setting("DUV_STORYBOARD_BENCH") == "1")
             _storyboardBenchmark = new StoryboardBenchmark(_run.ChartId, _storyboard is not null, skip, GetViewport());
     }

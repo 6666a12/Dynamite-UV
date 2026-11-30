@@ -1,10 +1,11 @@
 # Storyboard A1–A3：游玩舞台原型与验证
 
-状态：开发原型。现已接入内置／自定义缓动、矩形裁切动画和片段复用，见[脚本规格](storyboard-script-spec.md)。[C# SDK 首版](<storyboard-sdk-v1.md>)已实现离线生成；C++ 作者入口和独立工作台排在后面，见[开发顺序](<storyboard-editor-plan.md#5-开发顺序与验收门槛>)。本轮没有改 v2／v2.1 谱面或 Gameplay Digest，也未开启商店、录制出包或公开发行的 Storyboard 合同。
+状态：开发原型。现已接入内置／自定义缓动、矩形裁切动画和片段复用，见[脚本规格](storyboard-script-spec.md)。[C#](<storyboard-sdk-v1.md>) 和 [C++](<../tools/storyboard-sdk-cpp/README.md>) 作者入口均可离线生成 UVSB；独立工作台另见[开发顺序](<storyboard-editor-plan.md#5-开发顺序与验收门槛>)。本轮没有改 v2／v2.1 谱面或 Gameplay Digest，也未开启商店、录制出包或公开发行的 Storyboard 合同。
 
 ## 如何试用
 
 - **Editor/Internal → 设置 → 画面与动效 → Storyboard**，默认开启；Public 无这组设置。关闭、或界面动效设为减弱／关闭时，在读取索引前返回，保留原游戏背景。打击特效设置独立。**演出内存预算**有 128／256 MiB 两档（分别为移动／桌面默认），下局生效；每档最多 128 槽，见[流式驻留](#流式驻留)。
+- **允许演出改变游玩界面**默认开启；关掉只锁回原生统计栏、血条、判定线与难度标签，不影响演出背景、图形或视频。它不改变演出总开关及 UI 动效的加载条件。见[六个目标及轨道合同](<storyboard-script-spec.md#25-原生游玩界面覆盖>)。
 - **演出亮度**可在同页调到 0–100%，默认 100%（保持作者亮度）。它只调制 Storyboard 与替换底色的 RGB；原有背景（`keep`）、脚本的 Alpha、判定线、音符及 HUD 不变。0% 只是画成黑色，仍会加载和更新；降低设备负担应关闭 Storyboard。不会按 Note 或休息段自动切换亮度。
 - 目前只发现 Editor/Internal 中用户本地的严格 v2 目录谱包，跳过商店安装包和 `res://` 资源。显式绑定放在包内 `storyboard/index.json`，结构为 `{"version":0,"charts":{"精确差分ID":"对应脚本.uvsb"}}`；脚本路径相对 `storyboard/`。脚本根素材路径相对脚本所在目录，首轮为 PNG。用[原创 Prism Relay 生成器](../tools/storyboard-demo/README.md)可重建样片，不需改现有谱。
 - DynaMaker 改名或删除差分时会先列出受影响的现有绑定，与差分在同一次显式保存里更新；复制差分不会自动继承演出。它不编辑脚本，不在制谱舞台播放演出，也不把演出带入视频导出。
@@ -13,17 +14,23 @@
 - [Fragment Study 样片](../tools/storyboard-demo/README.md#fragment-fixture-reference-vs-manual-expansion)提供单独的本地谱包。两种差分共用录音和谱面，使用 `fragment`／`clip use` 的版本应与手动展开版同画面；可在变速前后、连续重复边界和两处灯光重合时对照。
 - `backdrop mode="keep"` 是默认，演出叠在离子余辉上；`backdrop mode="replace" color="#10131A"` 的不透明底色在索引、脚本、素材头及编译通过后挂载，覆盖整个 1920×1080。预取来不及时保留静态底、不画部分演出；后台发现坏 PNG 则取消演出并恢复原背景。没有 RenderingDevice 的兼容渲染使用原背景。
 
+- [二维粒子发射器](<storyboard-script-spec.md#26-v1-二维粒子发射器>)遵循同一 Storyboard 总开关、完整界面动效和演出亮度设置。关闭游玩界面覆盖不影响粒子。粒子与普通演出对象一起排序，不新增播放层，也不影响判定。可用 [AFTERLIGHT 独立样片](<../tools/storyboard-demo/particles/README.md>)查看死亡分支、重叠力场、五种内置外观及裁口辉光对照；独立采集不等于游戏内性能或设备验收。
+
 ## 实现边界
 
 | 层 | 入口与职责 |
 | --- | --- |
 | 数据 | [StoryboardDocument](../shared/Storyboard/StoryboardDocument.cs) 读取并严格校验 KDL；[StoryboardCompiler](../shared/Storyboard/StoryboardCompiler.cs) 解析图集尺寸和时间窗；[StoryboardSampler](../shared/Storyboard/StoryboardSampler.cs) 按未校准的媒体秒求任意时刻的绘制状态，无需运行脚本代码。 |
 | 资源和局生命周期 | [GameplayStoryboardLoader](<../client/scripts/game/gameplay/GameplayStoryboardLoader.cs>) 判定游戏渠道和本地来源，将绑定与 PNG 头交给[共享预检](<../shared/Storyboard/StoryboardAttachment.cs>)；[纹理调度器](<../client/scripts/game/gameplay/StoryboardTextureStore.cs>)负责窗口、后台解码、主线程提交和退役；[GameplayStoryboardSession](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>)管理首屏预热、跳转、降级和离场；[SongClock](<../client/scripts/audio/SongClock.cs>)一次读出媒体与判定时刻。 |
-| 绘制 | [GameplayStageRenderer](../presentation/game/GameplayStageRenderer.cs) 背景、演出、玩法装饰／Note 分开；[StoryboardCanvas](../presentation/game/storyboard/StoryboardCanvas.cs) 保序合并相邻绘制状态，[StoryboardGeometry](../presentation/game/storyboard/StoryboardGeometry.cs) 将裁切框变换到舞台坐标后裁多边形，不以轴对齐边界凑近似。脚本不能越过判定线、Note、提示或 HUD。 |
+| 绘制 | [GameplayStageRenderer](../presentation/game/GameplayStageRenderer.cs) 背景、演出、玩法装饰／Note 分开；[StoryboardCanvas](../presentation/game/storyboard/StoryboardCanvas.cs) 保序合并相邻绘制状态，[StoryboardGeometry](../presentation/game/storyboard/StoryboardGeometry.cs) 将裁切框变换到舞台坐标后裁多边形，不以轴对齐边界凑近似。演出图形不能越过判定线、Note、提示或 HUD。独立的 `hud` 轨道只覆盖六处原生节点的颜色和透明度，由游玩会话采样并在结束或失败时复原；不等待图片或视频就绪，不改变层级。 |
 
 首轮包括组／`clip`／`repeat`、媒体／拍时钟、基础属性轨、加色、图集与序列、矩形／椭圆、线性渐变、祖先矩形裁切以及直线／三次贝塞尔路径。逐场景淘汰不在 1920×1080 内的绘制项。渐变颜色轨和色标先按线性 RGB 求值；首轮交给现有 Godot SDR canvas 混合，不能据此宣称跨渲染器的逐像素线性光合成已冻结。椭圆及渐变分别使用多段几何和纹理查表，边缘不是理想解析曲线。游戏暂停冻结位置；自然结束/失败停止绘制，不延长结算。
 
 片段定义不进入可见场景。只有 `clip use` 放置后，才按各次起点组成运行时窗口，并按放置与重复计入额度。各实例的身份由放置 ID、重复索引和局部对象 ID 组成；同一时刻可见多个放置，也不会共用播放进度。未放置的定义仍校验，但不会产生绘制项或纹理驻留窗口，也不要求提供该未放置片段的拍时钟。素材声明的包路径及 PNG 头仍按原规则预检；片段复用不改变驻留策略或绕过预算。
+
+粒子由 [共享运行时](<../shared/Storyboard/StoryboardEmitter.cs>)按根出生序号和当前媒体时刻求值；[死亡分支图](<../shared/Storyboard/StoryboardParticleGraph.cs>)提供保守的祖先窗口和预算，[运动求值](<../shared/Storyboard/StoryboardParticleMotion.cs>)只对有自定义力场的类型使用出生锚定的 120 Hz 中点积分。暂停不推进，跳转不回放之前的显示帧。预检的 8192 候选和 400 万积分工作权重是演出级上限，不是实机帧率目标。
+
+五种内置外观各共用一张按需创建的纹理。PNG／裁口沿用流式驻留：只有从根发射器可达的模板才产生纹理窗口，窗口计入分支延迟和预计寿命尾段。[辉光绘制](<../presentation/game/storyboard/StoryboardParticleGlowDrawing.cs>)在原粒子位置合成轮廓光和本体，不创建新的驻留贴图或播放层；图集裁口按独立纹理采样，不读取邻块。
 
 ## 流式驻留
 

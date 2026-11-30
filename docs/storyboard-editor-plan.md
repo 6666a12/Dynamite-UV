@@ -1,6 +1,6 @@
 # Dynamite UV Storyboard：独立编辑器方案
 
-**状态：C# SDK 首版已实现；独立编辑器、内置代码页及 C++ 入口均未实现。** [开发版脚本](storyboard-script-spec.md)已接内置／自定义缓动、矩形裁切动画和片段复用。现行 C# 合同见 [SDK 规格](<storyboard-sdk-v1.md>)；本文只有后续作者工作流、工具链候选和短方法评估。osu! 的规则见 [Storyboard 完整功能参考](archive/reports/2026-11-27-storyboard-research.md#2-完整功能速查从声明到动作)。
+**状态：C# SDK 和可信本地 [C++ 作者入口](<../tools/storyboard-sdk-cpp/README.md>)已实现；独立编辑器、内置代码页与 WASM 隔离尚未接入。** [开发版脚本](storyboard-script-spec.md)已接内置／自定义缓动、矩形裁切动画和片段复用。现行 C# 合同见 [SDK 规格](<storyboard-sdk-v1.md>)；本文只有后续作者工作流、工具链候选和短方法评估。osu! 的规则见 [Storyboard 完整功能参考](archive/reports/2026-11-27-storyboard-research.md#2-完整功能速查从声明到动作)。
 
 ## 后续 GUI 的作者工作流
 
@@ -65,7 +65,7 @@
 
 ### 首版 SDK 与后续作者入口
 
-首版签名统一见 [Storyboard SDK 首版 API](<storyboard-sdk-v1.md>)。C# 用 `Build(BuildContext ctx, SceneBuilder scene)`，从 `ctx.Assets.Register(id, relativePath)` 登记素材，用普通函数参数复用效果；**没有 `ctx.Params`、参数清单或必需的工程素材表**。C++ 后续适配同一生成操作，不另定一套写出和播放语义；本页不预先给出 C++ 签名。
+首版签名统一见 [Storyboard SDK 首版 API](<storyboard-sdk-v1.md>)。C# 用 `Build(BuildContext ctx, SceneBuilder scene)`，从 `ctx.Assets.Register(id, relativePath)` 登记素材，用普通函数参数复用效果；**没有 `ctx.Params`、参数清单或必需的工程素材表**。[C++ SDK](<../tools/storyboard-sdk-cpp/README.md>)复用同一生成操作，不另定一套写出和播放语义。当前原生 worker 只用于明确受信的本地工程；下一步研究的是在工作台内隔离运行的选项。
 
 编译器**不会把任意 C#/C++ 翻译成游戏脚本**。作者代码在生成期实际运行，SDK 只记录提交的对象、时间和轨道，再写出现有 UVSB。比如作者代码计算粒子轨迹，播放器只求值已写出的轨，不执行粒子程序。同样的输入、种子和受约束数值用于比较双语言产物，任意数学库不承诺位级相同。
 

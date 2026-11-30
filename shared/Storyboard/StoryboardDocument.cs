@@ -6,7 +6,6 @@ namespace DynamiteUniverse.Shared.Storyboard;
 
 public static class StoryboardLimits
 {
-    public const int MaxSourceBytes = 2 * 1024 * 1024;
     public const int MaxAssetCount = 1024;
     public const int MaxTextureDimension = 4096;
     public const int GradientRampWidth = 512;
@@ -15,7 +14,6 @@ public static class StoryboardLimits
     public const long MaxLocalPreviewTexturePixels = 25_165_824;
     internal const int MaxBar = 1_000_000;
     internal const int MaxDepth = 16;
-    internal const int MaxNodes = 12_000;
     internal const int MaxEntriesPerNode = 32;
     internal const int MaxTokenLength = 1024;
     internal const int MaxRepeatCount = 4096;
@@ -23,6 +21,7 @@ public static class StoryboardLimits
     internal const int MaxCompiledTextureUses = 250_000;
     internal const int MaxExpandedSequenceSpans = 250_000;
     internal const int MaxExpandedFragmentNodes = 120_000;
+    internal const int MaxParticleCandidates = 8192;
 }
 
 public enum StoryboardDiagnosticSeverity { Error, Warning }
@@ -57,9 +56,11 @@ public sealed class StoryboardResult<T> where T : class
 }
 
 public enum StoryboardBackdropMode { Keep, Replace }
-public enum StoryboardDrawKind { Sprite, Rect, Ellipse }
+public enum StoryboardDrawKind { Sprite, Rect, Ellipse, SoftParticle }
 public enum StoryboardBlend { Normal, Add }
 public enum StoryboardSampling { Linear, Nearest }
+public enum StoryboardParticleShape { SoftDot, Dot, Spark, Ring, Shard }
+public readonly record struct StoryboardParticleGlow(float Width, float Strength, Vector3? Color);
 
 /// <summary>sRGB bytes with independent linear alpha.</summary>
 public readonly record struct StoryboardColor(byte R, byte G, byte B, byte A = 255)
@@ -138,6 +139,8 @@ public readonly record struct StoryboardDrawItem(
 {
     // Inline clips keep their original globally unique object IDs and draw-record equality.
     public StoryboardInstance? Instance { get; init; }
+    public StoryboardParticleShape? ParticleShape { get; init; }
+    public StoryboardParticleGlow? ParticleGlow { get; init; }
 }
 
 /// <summary>Validated content only; no scripts are executed and no resources are opened.</summary>
@@ -157,10 +160,13 @@ public sealed class StoryboardDocument
     internal StoryboardFragment[] Fragments { get; }
     internal VideoAssetDeclaration[] VideoAssetDeclarations { get; }
     internal VideoClipDeclaration[] VideoClipDeclarations { get; }
+    internal HudDeclaration[] HudOverrides { get; }
+    internal ParticleGraph Particles { get; }
 
     internal StoryboardDocument(string sourceName, AssetDeclaration[] assets, RegionDeclaration[] regions,
         SceneNode[] roots, StoryboardFragment[] fragments, StoryboardBackdrop backdrop,
-        VideoAssetDeclaration[] videoAssets, VideoClipDeclaration[] videoClips)
+        VideoAssetDeclaration[] videoAssets, VideoClipDeclaration[] videoClips, HudDeclaration[] hudOverrides,
+        ParticleGraph particles)
     {
         SourceName = sourceName;
         AssetDeclarations = assets;
@@ -170,7 +176,10 @@ public sealed class StoryboardDocument
         Roots = roots;
         Fragments = fragments;
         Backdrop = backdrop;
-        UsesBarClock = Array.Exists(roots, root => root.Clock == Clock.Bar);
+        HudOverrides = hudOverrides;
+        Particles = particles;
+        UsesBarClock = Array.Exists(roots, root => root.Clock == Clock.Bar) ||
+            Array.Exists(hudOverrides, window => window.Clock == Clock.Bar);
         Assets = new ReadOnlyDictionary<string, string>(assets.ToDictionary(
             asset => asset.Id, asset => asset.Path, StringComparer.Ordinal));
         VideoAssetDeclarations = videoAssets;
@@ -217,8 +226,8 @@ internal sealed class StoryboardError(string code, SourcePoint point, string? ob
 }
 
 internal enum Clock { Media, Bar }
-internal enum NodeKind { Clip, Group, Sprite, Rect, Ellipse }
-internal enum Property { X, Y, ScaleX, ScaleY, Rotation, Opacity, Tint, Visible, FlipX, FlipY }
+internal enum NodeKind { Clip, Group, Sprite, Rect, Ellipse, Emitter }
+internal enum Property { X, Y, ScaleX, ScaleY, Rotation, Opacity, Tint, Visible, FlipX, FlipY, Blend }
 internal enum ClipProperty { X, Y, Width, Height }
 
 internal readonly record struct AssetDeclaration(string Id, string Path, SourcePoint Point);
@@ -227,10 +236,32 @@ internal readonly record struct Active(ExactBarTime From, ExactBarTime Until);
 internal readonly record struct Repeat(ExactBarTime At, ExactBarTime Duration, int Count, ExactBarTime Period);
 internal readonly record struct LocalRect(float X, float Y, float Width, float Height);
 internal sealed record ClipRect(LocalRect Base, Key[]?[]? Tracks);
-internal readonly record struct Key(ExactBarTime At, Vector3 Value, StoryboardEasing Easing, SourcePoint Point);
+internal readonly record struct Key(ExactBarTime At, Vector3 Value, StoryboardEasing Easing, SourcePoint Point,
+    StoryboardTrackCurve? Curve = null);
 internal readonly record struct PathKey(ExactBarTime At, Vector2 Position, Vector2? C1, Vector2 C2, StoryboardEasing Easing, SourcePoint Point);
-internal readonly record struct Frame(string ImageId, int DurationMilliseconds, SourcePoint Point);
-internal sealed record Sequence(bool Loop, Frame[] Frames);
+internal readonly record struct Frame(string ImageId, ExactBarTime EndMilliseconds, SourcePoint Point);
+internal sealed record Sequence(bool Loop, ExactBarTime PhaseMilliseconds, Frame[] Frames);
+internal enum EmitterArea { Point, Rect, Circle }
+internal readonly record struct EmitterLifeKey(float At, float Size, Vector3 Color, float Opacity, SourcePoint Point);
+internal sealed record EmitterSpec(
+    int Seed, StoryboardBlend Blend, EmitterArea Area, Vector2 Origin, Vector2 AreaSize,
+    float Radius, float Angle, float Spread, float SpeedMin, float SpeedMax, int LifeMinMs, int LifeMaxMs,
+    float SizeMin, float SizeMax, Vector2 Gravity, Vector2 Wind, float Drag, double Rate,
+    BurstSpec[] Bursts, EmitterLifeKey[] LifeKeys)
+{
+    internal StoryboardParticleShape? Look { get; init; }
+    internal ParticleSpin Spin { get; init; }
+    internal ParticleStretch Stretch { get; init; }
+    internal StoryboardParticleGlow? Glow { get; init; }
+    internal ParticleField[] Fields { get; init; } = [];
+    internal ParticleDeathRoute[] DeathRoutes { get; init; } = [];
+}
+internal readonly record struct ParticleSpin(float AngleMin, float AngleMax, float SpeedMin, float SpeedMax);
+internal readonly record struct ParticleStretch(float Factor, float Max);
+internal sealed record ParticleField(string Id, SourcePoint Point, Vector2 Center, float? Radius, float Strength,
+    double From, double Until, StoryboardParticleFormula Ax, StoryboardParticleFormula Ay);
+internal readonly record struct ParticleDeathRoute(string TemplateId, int Count, int DelayMs, float InheritVelocity, SourcePoint Point);
+internal readonly record struct BurstSpec(ExactBarTime At, int Count, SourcePoint Point);
 
 internal sealed class StoryboardFragment(string id, Clock clock, ExactBarTime duration, int bodyNodeCount)
 {
@@ -254,16 +285,16 @@ internal sealed class SceneNode(string id, SourcePoint point, NodeKind kind, Clo
     internal StoryboardFragment? Fragment { get; init; }
     internal Vector3[] Base { get; } =
         [Vector3.Zero, Vector3.Zero, Vector3.One, Vector3.One, Vector3.Zero,
-         Vector3.One, Vector3.One, Vector3.One, Vector3.Zero, Vector3.Zero];
-    internal Key[]?[] Tracks { get; } = new Key[10][];
+         Vector3.One, Vector3.One, Vector3.One, Vector3.Zero, Vector3.Zero, Vector3.Zero];
+    internal Key[]?[] Tracks { get; } = new Key[(int)Property.Blend + 1][];
     internal PathKey[]? Path { get; set; }
     internal Vector2 Pivot { get; set; } = new(0.5f, 0.5f);
-    internal StoryboardBlend Blend { get; set; }
     internal StoryboardSampling Sampling { get; set; }
     internal string? ImageId { get; set; }
     internal Sequence? Sequence { get; set; }
     internal Vector2 Size { get; set; }
     internal StoryboardGradient? Gradient { get; set; }
+    internal EmitterSpec? Emitter { get; set; }
     internal ClipRect? ClipRect { get; set; }
     internal SceneNode[] Children { get; set; } = [];
 }

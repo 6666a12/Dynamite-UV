@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../../shared/DynamiteUniverse.Shared.csproj" />
     <InternalsVisibleTo Include="StoryboardSdkDemo" />
+    <InternalsVisibleTo Include="StoryboardCppHost" />
     <InternalsVisibleTo Include="CoreTests" />
   </ItemGroup>
 </Project>

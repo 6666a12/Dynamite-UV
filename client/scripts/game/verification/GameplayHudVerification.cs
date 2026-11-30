@@ -1,4 +1,6 @@
 using Godot;
+using DynamiteUniverse.Shared.Chart;
+using DynamiteUniverse.Shared.Storyboard;
 using DynamiteUniverse.Ui;
 
 namespace DynamiteUniverse.Game;
@@ -100,6 +102,7 @@ public partial class GameplayHudVerification : Node
             stage.SetJudgmentLineBrightness(DynamiteUniverse.Shared.Chart.Track.Left, 1);
             var sideLines = chrome.GetChildren().OfType<ColorRect>().Where(p => p.Size.X == 4).OrderBy(p => p.Position.X).ToArray();
             Require(sideLines[1].Color == new Color(0.82f, 0.85f, 0.91f) && sideLines[0].Color == new Color(.35f, .35f, .4f), "mirror maps left activity to right line only");
+            CheckStoryboardHud(hud, stage, top, bottom, chrome, plates, pause, bar, shader, state);
             stage.Position = new Vector2(0, 40);
             var performance = new Node2D();
             var fallback = stage.AttachStoryboard(performance, 40, new Color("#10131a"), brightness: .45f);
@@ -134,6 +137,110 @@ public partial class GameplayHudVerification : Node
             GetTree().Quit(1);
         }
     }
+    private static void CheckStoryboardHud(GameplayHud hud, GameplayStageRenderer stage, Node2D top, Node2D bottom,
+        Node2D chrome, GameplayHudPlate[] plates, GameplayHudPlate pause, GameplayBleedBar bar, ShaderMaterial shader,
+        GameplayHudSnapshot state)
+    {
+        var source = StoryboardDocument.Parse("""
+            storyboard 0
+            hud "judgment-stats" clock="media-ms" {
+                active from=1000 until=3000
+                base "tint" "#FF00FF"
+                track "opacity" {
+                    key at=1000 value=0
+                    key at=2000 value=1
+                }
+            }
+            hud "bleed-health" clock="media-ms" {
+                active from=1000 until=3000
+                base "opacity" 0.25
+                base "tint" "#00FF00"
+            }
+            hud "judgment-line-left" clock="media-ms" {
+                active from=1000 until=3000
+                base "opacity" 0
+                base "tint" "#FF0000"
+            }
+            hud "judgment-line-center" clock="media-ms" {
+                active from=1000 until=3000
+                base "opacity" 0.25
+                base "tint" "#FFFFFF"
+            }
+            hud "judgment-line-right" clock="media-ms" {
+                active from=1000 until=3000
+                base "opacity" 0.75
+                base "tint" "#0000FF"
+            }
+            hud "difficulty-label" clock="media-ms" {
+                active from=1000 until=3000
+                base "opacity" 0.5
+                base "tint" "#FFFF00"
+            }
+            """, "hud-check.uvsb");
+        Require(source.Value is not null, $"HUD file parses: {source.Diagnostic}");
+        var compiled = StoryboardSampler.Compile(source.Value!, new Dictionary<string, StoryboardTextureSize>());
+        Require(compiled.Value is not null, $"HUD file compiles: {compiled.Diagnostic}");
+        var settings = new GameSettings { StoryboardBrightnessPercent = 0 };
+        var adapter = new GameplayStoryboardHud(compiled.Value!, hud, stage, settings);
+        var stats = plates.Where(p => p != pause).ToArray();
+        var accents = stats.Select(p => p.Accent).ToArray();
+        var statLabels = stats.Select(p => p.GetChildren().OfType<Label>().Single()).ToArray();
+        var statInk = statLabels.Select(label => label.GetThemeColor("font_color")).ToArray();
+        var topRules = top.GetChildren().OfType<ColorRect>().ToArray();
+        var difficulty = bottom.GetNode<Label>("DifficultyLabel");
+        var accent = bottom.GetNode<ColorRect>("DifficultyAccent");
+        var song = bottom.GetNode<Label>("SongTitle");
+        var stockAccent = accent.Color;
+        var lines = chrome.GetChildren().OfType<ColorRect>().ToArray();
+        var sides = lines.Where(p => p.Size.X == 4).OrderBy(p => p.Position.X).ToArray();
+        var center = lines.Single(p => p.Size.X > 4);
+        var positions = lines.Select(p => p.Position).ToArray();
+        var baseSize = difficulty.Size;
+        var basePosition = difficulty.Position;
+        var pauseMod = pause.Modulate;
+
+        hud.Update(state, 0); // The authored tint/alpha must not activate disabled BLEED.
+        adapter.Sample(1.5);
+        Require(!bar.Visible && stats.All(p => Mathf.IsEqualApprox(p.Modulate.A, .5f)),
+            "only stock-visible HUD components respond; stats fade from the sampled media time");
+        Require(stats.All(p => p.EffectiveAccent.IsEqualApprox(Colors.Magenta)) && pause.Modulate == pauseMod &&
+            statLabels.Select(label => label.GetThemeColor("font_color")).SequenceEqual(statInk) && topRules.All(p => p.Modulate == Colors.White),
+            "stats set plate accents but do not recolor text, pause or mode ornaments");
+        Require(difficulty.Modulate.A == .5f && accent.Modulate.A == .5f && accent.Color.IsEqualApprox(Colors.Yellow) &&
+            song.Modulate == Colors.White && difficulty.Size == baseSize && difficulty.Position == basePosition,
+            "difficulty fades its text and stripe, not song title or layout");
+        Require(sides[0].Color.A == 0 && center.Color.A == .25f && sides[1].Color.A == .75f &&
+            lines.Select(p => p.Position).SequenceEqual(positions) && sides[1].Color.B > sides[1].Color.R,
+            "three independent physical judgment lines retain their geometry even under Mirror");
+        stage.SetJudgmentLineBrightness(Track.Right, 1); // Physical left remains hidden even when now lit by mirrored input.
+        Require(sides[0].Color.A == 0 && sides[1].Color.A == .75f, "native brightness updates compose with authored opacity");
+
+        hud.Update(state with { BleedEnabled = true, BleedHealth = 42 }, 0);
+        Require(bar.Visible && Mathf.IsEqualApprox(shader.GetShaderParameter("u_health").AsSingle(), .42f) &&
+            shader.GetShaderParameter("u_storyboard_opacity").AsSingle() == .25f &&
+            shader.GetShaderParameter("u_storyboard_tint").AsVector4().IsEqualApprox(new Vector4(0, 1, 0, 1)),
+            "BLEED style is independent of actual health and the stock visibility gate");
+
+        adapter.Sample(3);
+        Require(Stock(), "exact window end restores stock colors and opacity");
+        adapter.Sample(1);
+        Require(stats.All(p => p.Modulate.A == 0), "backward seek recomputes a hidden stat bar without replay");
+        settings.StoryboardHudEnabled = false;
+        adapter.Sample(1.5);
+        Require(Stock() && settings.StoryboardEnabled && settings.StoryboardBrightnessPercent == 0,
+            "player opt-out restores game-owned styles without changing other storyboard controls");
+        settings.StoryboardHudEnabled = true;
+        adapter.Sample(1.5);
+        adapter.Reset();
+        Require(Stock(), "stopping an active overlay restores all six targets");
+        GD.Print("STORYBOARD_HUD_NATIVE PASS");
+
+        bool Stock() => stats.All(p => p.Modulate == Colors.White) && stats.Select(p => p.EffectiveAccent).SequenceEqual(accents) &&
+            difficulty.Modulate == Colors.White && accent.Modulate == Colors.White && accent.Color == stockAccent &&
+            lines.All(p => p.Color.A == 1) && shader.GetShaderParameter("u_storyboard_opacity").AsSingle() == 1 &&
+            shader.GetShaderParameter("u_storyboard_tint").AsVector4().W == 0;
+    }
+
     private static void Require(bool value, string message)
     {
         if (!value) throw new InvalidOperationException(message);

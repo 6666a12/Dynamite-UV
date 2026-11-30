@@ -205,10 +205,9 @@ internal static class StoryboardVideoPreflight
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!assets.TryGetValue(clip.AssetId, out var asset)) continue;
-            if (!asset.Metadata.ContainsEndMilliseconds((long)clip.SourceInMilliseconds + clip.UntilMilliseconds - clip.AtMilliseconds))
+            try { CheckSourceBounds(document, clip, point, asset.Asset.Path, asset.Metadata); }
+            catch (StoryboardAttachmentException error) when (reportPlaybackError is not null)
             {
-                var error = BoundsError(document, clip, point, $"Video interval extends past source '{asset.Asset.Path}'.");
-                if (reportPlaybackError is null) throw error;
                 reportPlaybackError(error.Diagnostic);
                 continue;
             }
@@ -235,6 +234,13 @@ internal static class StoryboardVideoPreflight
         }
         cancellationToken.ThrowIfCancellationRequested();
         return rejected is null ? prepared : Array.AsReadOnly(prepared.Where(c => !rejected.Contains(c.Clip.Id)).ToArray());
+    }
+
+    internal static void CheckSourceBounds(StoryboardDocument document, StoryboardVideoClip clip, SourcePoint point,
+        string path, StoryboardVideoMetadata metadata)
+    {
+        if (!metadata.ContainsEndMilliseconds((long)clip.SourceInMilliseconds + clip.UntilMilliseconds - clip.AtMilliseconds))
+            throw BoundsError(document, clip, point, $"Video interval extends past source '{path}'.");
     }
 
     private static StoryboardAttachmentException BoundsError(StoryboardDocument document, StoryboardVideoClip clip,

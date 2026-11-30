@@ -13,15 +13,17 @@ internal sealed class StoryboardGeometry
     private readonly record struct Vertex(Vector2 At, Vector2 Uv);
     private readonly record struct Point(double X, double Y);
 
-    internal static bool CanBeVisible(in StoryboardDrawItem item)
+    internal static bool CanBeVisible(in StoryboardDrawItem item, float padding = 0f)
     {
         var m = item.Transform;
-        var a = m.M11 * item.Width;
-        var b = m.M21 * item.Height;
-        var c = m.M12 * item.Width;
-        var d = m.M22 * item.Height;
-        var x = m.M31;
-        var y = m.M32;
+        var w = item.Width + 2f * padding;
+        var h = item.Height + 2f * padding;
+        var a = m.M11 * w;
+        var b = m.M21 * h;
+        var c = m.M12 * w;
+        var d = m.M22 * h;
+        var x = m.M31 - padding * m.M11 - padding * m.M21;
+        var y = m.M32 - padding * m.M12 - padding * m.M22;
         return float.IsFinite(x + y + a + b + c + d) && m.GetDeterminant() != 0f &&
             x + MathF.Min(a, 0f) + MathF.Min(b, 0f) < 1920 && x + MathF.Max(a, 0f) + MathF.Max(b, 0f) > 0 &&
             y + MathF.Min(c, 0f) + MathF.Min(d, 0f) < 1080 && y + MathF.Max(c, 0f) + MathF.Max(d, 0f) > 0;

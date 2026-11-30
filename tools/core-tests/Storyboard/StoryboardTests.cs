@@ -18,6 +18,9 @@ internal static class StoryboardTests
         MediaSequences(check);
         StoryboardUsageTests.Run(check);
         StoryboardPrecisionTests.Run(check);
+        StoryboardEmitterTests.Run(check);
+        StoryboardParticleFormulaTests.Run(check);
+        StoryboardParticleGraphTests.Run(check);
         Rejections(check);
     }
 
@@ -438,7 +441,9 @@ internal static class StoryboardTests
             ("gradient missing start", Shape("active from=0 until=10; linear-gradient from-x=0 from-y=0 to-x=1 to-y=0 " +
                 "{ stop at=0.1 color=\"#000000\"; stop at=1 color=\"#FFFFFF\" }")),
             ("degenerate gradient", Shape("active from=0 until=10; linear-gradient from-x=0 from-y=0 to-x=0 to-y=0 {}")),
-            ("source budget", new string(' ', StoryboardLimits.MaxSourceBytes + 1)),
+            ("token budget", "storyboard 0; " + new string('a', StoryboardLimits.MaxTokenLength + 1)),
+            ("entry budget", "storyboard 0" + string.Concat(Enumerable.Repeat(" 0", StoryboardLimits.MaxEntriesPerNode))),
+            ("invalid UTF-16 in comment", "storyboard 0\n//\uD800"),
             ("depth budget", "storyboard 0; " + string.Concat(Enumerable.Range(0, 40).Select(i => $"group \"a{i}\" {{ ")) + new string('}', 40))
         })
         {

@@ -59,14 +59,15 @@ class UvsbLocalCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn(expected, result.stderr)
 
-    def test_strict_utf8_and_bounded_raw_source(self):
+    def test_strict_utf8_and_large_source(self):
         self.fixture(1)
         self.assert_accepted('5')
         valid = self.script.read_bytes()
         self.script.write_bytes(b'// malformed comment \xff\n' + valid)
-        self.assert_rejected('Invalid UVSB UTF-8')
-        self.script.write_bytes(valid + b' ' * (2 << 20))
-        self.assert_rejected("Invalid size for 'official-excerpt.uvsb'")
+        self.assert_rejected('UVSB001')
+        nodes = ''.join(f'group "empty-{i}" clock="media-ms"\n' for i in range(12_001))
+        self.script.write_bytes(valid + nodes.encode('utf-8') + b' ' * (2 << 20))
+        self.assert_accepted('5')
 
     def test_preview_compatibility_does_not_cap_streamed_declarations(self):
         self.fixture(3, (4096, 2048))  # Above the old 64 MiB ceiling; exactly 96 MiB RGBA8.

@@ -12,27 +12,23 @@ internal sealed record KdlNode(string Name, SourcePoint Point, List<KdlValue> Ar
 /// <summary>Scanner for the storyboard KDL subset. No general KDL features are expanded or evaluated.</summary>
 internal sealed class KdlReader
 {
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly string _source;
     private int _index;
     private int _line = 1;
     private int _column = 1;
-    private int _nodes;
     private string? _objectId;
 
     private KdlReader(string source) => _source = source;
 
     internal static List<KdlNode> Read(string source)
     {
-        try
+        // Callers supplying UTF-16 directly must still provide valid Unicode, even in comments.
+        for (var i = 0; i < source.Length; ++i)
         {
-            if (source.Length > StoryboardLimits.MaxSourceBytes ||
-                StrictUtf8.GetByteCount(source) > StoryboardLimits.MaxSourceBytes)
-                throw new StoryboardError("UVSB002", new(1, 1), null, "Script exceeds the UTF-8 byte limit.");
-        }
-        catch (EncoderFallbackException)
-        {
-            throw new StoryboardError("UVSB001", new(1, 1), null, "Script contains invalid Unicode.");
+            if (!char.IsSurrogate(source[i])) continue;
+            if (i + 1 == source.Length || !char.IsSurrogatePair(source[i], source[i + 1]))
+                throw new StoryboardError("UVSB001", new(1, 1), null, "Script contains invalid Unicode.");
+            ++i;
         }
         var reader = new KdlReader(source);
         if (reader.Peek() == '\uFEFF') reader._index++;
@@ -63,8 +59,6 @@ internal sealed class KdlReader
                 TakeNewline();
                 continue;
             }
-            if (++_nodes > StoryboardLimits.MaxNodes)
-                throw Error(Point, "Node count limit exceeded.", "UVSB002");
             nodes.Add(ReadNode(depth));
             SkipHorizontal();
             SkipComment();
@@ -114,7 +108,7 @@ internal sealed class KdlReader
                 }
                 else if (quoted)
                 {
-                    if (arguments.Count == 0 && name is "asset" or "region" or "group" or "sprite" or "shape" or "clip")
+                    if (arguments.Count == 0 && name is "asset" or "region" or "group" or "sprite" or "shape" or "clip" or "hud")
                         _objectId = text;
                     arguments.Add(new(KdlKind.String, text, entryPoint));
                 }

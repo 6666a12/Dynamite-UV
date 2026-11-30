@@ -19,6 +19,15 @@ public partial class GameplayHudPlate : Control
     private Vector2[] _far = [];
     private static readonly Color Ink = new("e6ecff");
     private static readonly Color Base = new("0a1020");
+    private Color? _storyboardAccent;
+    public Color EffectiveAccent => _storyboardAccent ?? Accent;
+
+    internal void SetStoryboardAccent(Color? tint)
+    {
+        var previous = EffectiveAccent;
+        _storyboardAccent = tint is { } color ? new Color(color, Accent.A) : null;
+        if (previous != EffectiveAccent) QueueRedraw();
+    }
 
     public override void _Ready()
     {
@@ -71,12 +80,13 @@ public partial class GameplayHudPlate : Control
     public override void _Draw()
     {
         var amount = (float)_light.Amount;
+        var accent = EffectiveAccent;
         if (amount > 0 && Motion() == UiMotionMode.Full)
         {
-            DrawColoredPolygon(_far, new Color(Accent, amount * 0.0525f));
-            DrawColoredPolygon(_near, new Color(Accent, amount * 0.0525f));
+            DrawColoredPolygon(_far, new Color(accent, amount * 0.0525f));
+            DrawColoredPolygon(_near, new Color(accent, amount * 0.0525f));
         }
-        DrawColoredPolygon(_shape, Base.Lerp(Accent, 0.25f + amount * 0.375f));
+        DrawColoredPolygon(_shape, Base.Lerp(accent, 0.25f + amount * 0.375f));
     }
     private Vector2[] Points(float pad)
     {

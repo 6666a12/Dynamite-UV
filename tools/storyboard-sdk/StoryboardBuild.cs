@@ -16,7 +16,24 @@ public static class StoryboardBuild
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private const string ScriptName = "scene.uvsb";
 
-    public static BuildResult Run(BuildRequest request, StoryboardGenerator generator, CancellationToken cancellationToken = default)
+    public static BuildResult Run(BuildRequest request, StoryboardGenerator generator, CancellationToken cancellationToken = default) =>
+        RunCore(request, generator, context =>
+        {
+            var scene = new SceneBuilder(context.Assets);
+            generator(context, scene);
+            return scene.Serialize;
+        }, cancellationToken);
+
+    // The C++ entrance hands us finished UVSB, not a scene builder callback.
+    internal static BuildResult RunSource(BuildRequest request, Func<BuildContext, string> author, CancellationToken cancellationToken) =>
+        RunCore(request, author, context =>
+        {
+            var text = author(context);
+            return () => new(text);
+        }, cancellationToken);
+
+    private static BuildResult RunCore(BuildRequest request, Delegate generator, Func<BuildContext, Func<BuildSource>> generate,
+        CancellationToken cancellationToken)
     {
         string? staging = null;
         string? snapshots = null;
@@ -58,40 +75,55 @@ public static class StoryboardBuild
             }
             cancellationToken.ThrowIfCancellationRequested();
             phase = BuildPhase.Generate;
-            var scene = new SceneBuilder(assets);
+            Func<BuildSource> finish;
             AuthorErrors.Current.Value = state;
             state.BeginAuthoring();
             try
             {
                 AuthorCallbacks.RequireSynchronous(generator, "Generator");
-                generator(new BuildContext(state, assets, chart, request.Seed), scene);
+                finish = generate(new BuildContext(state, assets, chart, request.Seed));
             }
             finally { state.EndAuthoring(); AuthorErrors.Current.Value = outer; }
             cancellationToken.ThrowIfCancellationRequested();
             if (state.FirstError is { } failure) return Failure(failure);
 
             phase = BuildPhase.Serialize;
-            var (text, usedAssets, calls) = scene.Serialize();
+            var (text, calls) = finish();
             phase = BuildPhase.SourceCheck;
             var scriptRelativePath = chart is null ? ScriptName : "storyboard/" + ScriptName;
             cancellationToken.ThrowIfCancellationRequested();
             var source = StoryboardValidation.CheckSourceText(text, scriptRelativePath);
             cancellationToken.ThrowIfCancellationRequested();
             if (source.Diagnostic is { } sourceError) return Failure(FromValidation(phase, sourceError, calls));
+            var document = source.Value!;
+            IReadOnlyList<(string Id, AssetFile File)> usedAssets;
+            try
+            {
+                usedAssets = assets.ResolveOutput(document);
+                assets.CheckOutputMedia(document);
+            }
+            catch (StoryboardAttachmentException error)
+            {
+                return Failure(FromValidation(phase, error.Diagnostic, calls));
+            }
+            catch (StoryboardError error)
+            {
+                return Failure(FromValidation(phase, error.Diagnostic(scriptRelativePath), calls));
+            }
 
             phase = BuildPhase.Serialize;
             var scriptRoot = chart is null ? staging : Path.Combine(staging, "storyboard");
             Directory.CreateDirectory(scriptRoot);
             var copies = new HashSet<string>(StringComparer.Ordinal);
             var manifest = new List<OutputAsset>();
-            foreach (var asset in usedAssets)
+            foreach (var (id, asset) in usedAssets)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                manifest.Add(new(asset.Id, asset.SourceRelativePath, asset.ExportRelativePath));
+                manifest.Add(new(id, asset.RelativePath, asset.ExportRelativePath));
                 if (!copies.Add(asset.ExportRelativePath)) continue;
                 var output = Path.Combine(scriptRoot, asset.ExportRelativePath);
                 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-                File.Copy(asset.Snapshot.SnapshotPath, output);
+                BuildFiles.CopyRegular(asset.SnapshotPath, output, asset.MaxBytes, cancellationToken);
             }
             using (var stream = new FileStream(Path.Combine(scriptRoot, ScriptName), FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var writer = new StreamWriter(stream, Utf8)) writer.Write(text);

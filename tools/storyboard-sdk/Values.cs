@@ -72,6 +72,7 @@ public readonly record struct BarDuration : IComparable<BarDuration>
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(denominator);
         return new(BarTime.FromExact(ExactBarTime.FromFraction(numerator, denominator)));
     }
+    internal static BarDuration FromExact(ExactBarTime value) => new(BarTime.FromExact(value));
     internal ExactBarTime Exact => _value.Exact;
     public int CompareTo(BarDuration other) => _value.CompareTo(other._value);
     public override string ToString() => _value.ToString();
