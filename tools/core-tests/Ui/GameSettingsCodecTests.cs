@@ -49,15 +49,25 @@ internal static class GameSettingsCodecTests
               DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"storyboardHudEnabled":"off"}""").StoryboardHudEnabled,
             "Storyboard HUD opt-out persists independently and missing/malformed values retain the default");
 
-        var dim = defaults with { StoryboardBrightnessPercent = 37, StoryboardEnabled = false };
-        var restoredDim = DynamiteUniverse.Game.GameSettingsCodec.Decode(DynamiteUniverse.Game.GameSettingsCodec.Encode(dim));
-        check(defaults.StoryboardBrightnessPercent == 100 && !restoredDim.StoryboardEnabled &&
-              restoredDim.StoryboardBrightnessPercent == 37 && restoredDim.NoteBrightnessPercent == defaults.NoteBrightnessPercent,
-            "Storyboard RGB brightness roundtrips independently of both the toggle and note brightness");
-        check(DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"storyboardBrightnessPercent":-50}""").StoryboardBrightnessPercent == 0 &&
-              DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"storyboardBrightnessPercent":105}""").StoryboardBrightnessPercent == 100 &&
-              DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"storyboardBrightnessPercent":"dark"}""").StoryboardBrightnessPercent == 100,
-            "Storyboard brightness clamps to 0–100; invalid types retain the default");
+        var dim = defaults with { BackgroundDimPercent = 37, StoryboardEnabled = false, MotionMode = "reduced" };
+        var encodedDim = DynamiteUniverse.Game.GameSettingsCodec.Encode(dim);
+        using var dimDocument = JsonDocument.Parse(encodedDim);
+        var restoredDim = DynamiteUniverse.Game.GameSettingsCodec.Decode(encodedDim);
+        check(defaults.BackgroundDimPercent == 50 && dimDocument.RootElement.TryGetProperty("backgroundDimPercent", out var dimValue) &&
+              dimValue.ValueKind == JsonValueKind.Number && dimValue.TryGetInt32(out var value) && value == 37 &&
+              !dimDocument.RootElement.TryGetProperty("storyboardBrightnessPercent", out _) &&
+              restoredDim.BackgroundDimPercent == 37 && restoredDim.NoteBrightnessPercent == defaults.NoteBrightnessPercent &&
+              !restoredDim.StoryboardEnabled && restoredDim.MotionMode == "reduced",
+            "background Dim roundtrips under its own key independently of Storyboard, UI motion, and note brightness");
+        check(DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"backgroundDimPercent":-50}""").BackgroundDimPercent == 0 &&
+              DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"backgroundDimPercent":105}""").BackgroundDimPercent == 100 &&
+              DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"backgroundDimPercent":"dark"}""").BackgroundDimPercent == 50 &&
+              DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"backgroundDimPercent":0}""").BackgroundDimPercent == 0,
+            "background Dim clamps to 0–100, preserves explicit zero, and defaults on invalid values");
+        check(DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"storyboardBrightnessPercent":0,"musicVolume":37}""") is
+                { BackgroundDimPercent: 50, MusicVolume: 37 } &&
+              DynamiteUniverse.Game.GameSettingsCodec.Decode("""{"storyboardBrightnessPercent":100,"backgroundDimPercent":37}""").BackgroundDimPercent == 37,
+            "old RGB brightness is ignored without discarding other settings or overriding an explicit Dim value");
         var tier = DynamiteUniverse.Game.GameSettingsCodec.Decode(
             DynamiteUniverse.Game.GameSettingsCodec.Encode(defaults with { StoryboardMemoryMiB = 128 }));
         check(defaults.StoryboardMemoryMiB == 0 && tier.StoryboardMemoryMiB == 128 &&

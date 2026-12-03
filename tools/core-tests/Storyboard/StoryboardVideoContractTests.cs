@@ -214,6 +214,11 @@ internal static class StoryboardVideoContractTests
         var videoTail = StoryboardAttachment.Prepare(root, "acts/scene.uvsb", warnings.Add).Compile(null, 2);
         check(videoTail.VideoClips is [{ Clip.Id: "cut" }] && warnings.Count == 0 && videoTail.PlaybackEndSeconds == 2.001,
             "valid video extends the authored playback endpoint beyond audio");
+        var preview = StoryboardValidation.OpenBoundPreview(root, "pulse");
+        check(preview.Preview is { RecordingDurationSeconds: 2, PlaybackEndSeconds: 2.001, VideoClips: [var outro] } &&
+              outro.FrameIndexAt(1001, 1000) == 0 && outro.FrameIndexAt(2000, 1000) == 3 &&
+              outro.FrameIndexAt(2001, 1000) == -1 && preview.Check.Charts.Single().PlaybackEndSeconds == videoTail.PlaybackEndSeconds,
+            "public preview retains the gameplay video outro, exact frame selector, and exclusive end without a decoder");
         File.WriteAllText(uvsb, source);
         File.WriteAllBytes(mp4, Fixture(addAudio: true));
         warnings.Clear();

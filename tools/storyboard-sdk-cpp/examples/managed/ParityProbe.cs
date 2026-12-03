@@ -11,6 +11,8 @@ internal static class ParityProbe
     private static readonly StoryboardImage Particle = new("particle", new(2, 0, 4, 4));
     private static readonly StoryboardImage BranchCrop = new("particle", new(0, 0, 2, 2));
     private static readonly StoryboardImage UnusedTemplateCrop = new("template-only", new(4, 0, 2, 2));
+    private static readonly StoryboardImage SheetZero = new("atlas", new(1, 0, 1, 1));
+    private static readonly StoryboardImage SheetFour = new("atlas", new(3, 2, 1, 1));
     private static readonly StoryboardHudStyle StockHud = new(1, null);
 
     internal static int Verify(string managed, string native, string chartId)
@@ -26,8 +28,9 @@ internal static class ParityProbe
 
             var imagesA = a.Sampler.BuildImageUsage(a.Duration).ToDictionary(x => x.Image, x => x.Intervals);
             var imagesB = b.Sampler.BuildImageUsage(b.Duration).ToDictionary(x => x.Image, x => x.Intervals);
-            Check(imagesA.Count == 4 && imagesA.ContainsKey(Left) && imagesA.ContainsKey(Right) &&
-                imagesA.ContainsKey(Particle) && imagesA.ContainsKey(BranchCrop) && imagesB.Count == 4 &&
+            Check(imagesA.Count == 6 && imagesA.ContainsKey(Left) && imagesA.ContainsKey(Right) &&
+                imagesA.ContainsKey(Particle) && imagesA.ContainsKey(BranchCrop) &&
+                imagesA.ContainsKey(SheetZero) && imagesA.ContainsKey(SheetFour) && imagesB.Count == 6 &&
                 imagesA.All(p => imagesB.TryGetValue(p.Key, out var times) && p.Value.SequenceEqual(times)),
                 "sprite, root particle and reachable template crops have matching half-open image usage");
             Check(!imagesB.ContainsKey(UnusedTemplateCrop) &&
@@ -45,6 +48,7 @@ internal static class ParityProbe
             // zero-width clipping, video cuts, note lifetimes, repeat frames, the BPM change and particle events.
             double[] boundaries = [0, .062, .063, .064, .1565, .2, .25, .35, .5, .5625, .6, .75, .8, .9,
                 1, 1.2, 1.4, 1.45, 1.8125, 2.0625, 2.1, 2.1875, 2.26, 2.3125, 2.4375, 2.5625, 2.6875,
+                .6875, 2.9, 2.95, 3, 3.25, 3 + 7d / 12, 4.5,
                 4.125, 4.125 + 1d / 12, 4.25, 4.5625, 4.625, 5.125,
                 5.5625, 8.3125, 8.5625, 8.75, 8.9375, 9.0625];
             var samples = Enumerable.Range(0, 601).Select(i => i / 50d)
@@ -89,7 +93,29 @@ internal static class ParityProbe
                 Check(frame.Image == image && frame.Instance == new StoryboardInstance("pulse-repeat", repeat),
                     $"phased rational frame and placement identity at {time}s");
             }
+            b.Sampler.Sample(.5625, drawsB);
+            Check(drawsB.Where(x => x.Id == "note-light").Select(x => x.Instance).SequenceEqual(new StoryboardInstance?[]
+            {
+                new("note-anchor:b-hold", 0), new("note-anchor:a-line", 0),
+            }), "coincident note anchors keep original IDs, independent draws and explicit order after input reversal");
+            b.Sampler.Sample(.6875, drawsB);
+            Check(drawsB.All(x => x.Id != "note-light"), "anchor placement neither repeats nor extends its fragment");
+            b.Sampler.Sample(2.9, drawsB);
+            Check(drawsB.Single(x => x.Id == "tick-light").Instance == new StoryboardInstance("typed:exact", 0),
+                "explicit media anchor retains its key inside a group");
+            foreach (var (time, image) in new[] { (3d, SheetFour), (Math.BitDecrement(3.25), SheetFour),
+                (3.25, SheetZero), (3.584, SheetFour), (4.49, SheetFour) })
+            {
+                b.Sampler.Sample(time, drawsB);
+                Check(drawsB.Single(x => x.Id == "sheet-sequence").Image == image,
+                    $"nonlinear/reused grid crop and phased fractional once-hold sampling at {time:R}s");
+            }
+            b.Sampler.Sample(8.3125, drawsB);
+            Check(drawsB.Single(x => x.Id == "note-light").Instance == new StoryboardInstance("beat-anchor:4+1/8", 0),
+                "canonical exact beat key and pre-BPM fragment");
             b.Sampler.Sample(8.5625, drawsB);
+            Check(drawsB.Single(x => x.Id == "beat-light").Instance == new StoryboardInstance("beat-anchor:4+1/4", 0),
+                "anchor at the exact BPM cut uses the caller-selected fragment");
             var path = drawsB.Single(x => x.Id == "gradient-path");
             var centre = Vector2.Transform(new Vector2(path.Width / 2, path.Height / 2), path.Transform);
             Check(centre == new Vector2(480, 420) && path.Gradient is not null,
@@ -170,6 +196,10 @@ internal static class ParityProbe
             document.Regions.GetValueOrDefault("branch-crop") == BranchCrop &&
             document.Regions.GetValueOrDefault("template-only-crop") == UnusedTemplateCrop,
             $"declared image paths and particle crops for {root}, including the unreachable template");
+        Check(document.Regions.Where(p => p.Key.StartsWith("sheet:", StringComparison.Ordinal)).Count() == 2 &&
+            document.Regions.GetValueOrDefault("sheet:0") == SheetZero &&
+            document.Regions.GetValueOrDefault("sheet:4") == SheetFour,
+            $"grid sheet emits only first-use region per selected cell for {root}");
         Check(document.VideoAssets.Values.Single() == new StoryboardVideoAsset("signal", "assets/art/signal.mp4"),
             $"video asset path for {root}");
         var cue = document.VideoClips.Single();

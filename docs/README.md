@@ -20,7 +20,8 @@
 | DynaMaker UV 文件、对轨、预览、工作流及限制 | [制谱器说明](<dyna-maker-uv.md>) · [运行入口](<../editor/README.md>) · [UI 回归覆盖](<verification.md#制谱器-ui-回归覆盖>) |
 | 本地演出播放、流式驻留与样片复跑 | [Storyboard 运行时](<storyboard-runtime.md>) · [UVSB 脚本规格](<storyboard-script-spec.md>) · [只读 CLI 预检](<../tools/storyboard-tool/README.md>) |
 | 用 C# 或 C++ 生成 UVSB | [C# SDK 合同](<storyboard-sdk-v1.md>) · [Switchyard 样例](<../tools/storyboard-sdk-demo/README.md>) · [C++ SDK 和双语言回归](<../tools/storyboard-sdk-cpp/README.md>) |
-| 独立演出编辑器和高级作者方法 | [后续方案及短方法评估](<storyboard-editor-plan.md>)；尚未实现 |
+| 独立演出编辑器和高级作者方法 | [现有功能接线审计／开工条件](<storyboard-wiring-audit.md>) · [编辑器方案及短方法进度](<storyboard-editor-plan.md>)；独立工作台尚未实现 |
+| 文字效果与作者接口怎么组织 | [文字效果清单与 SDK 组织方案](<storyboard-typography-plan.md>)；设计记录 |
 
 ## 网络、网站与分发
 

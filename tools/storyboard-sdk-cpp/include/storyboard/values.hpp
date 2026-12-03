@@ -193,7 +193,11 @@ inline std::string quoted(std::string_view text) {
     std::size_t chars = 2;
     bool ok = scan_utf8(text, [&](std::uint32_t cp, std::string_view bytes) {
         if (cp == '"' || cp == '\\') { out += '\\'; out += static_cast<char>(cp); chars += 2; }
-        else if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f) || cp == 0xfeff || cp == 0x2028 || cp == 0x2029 ||
+        else if (cp == '\b' || cp == '\f' || cp == '\n' || cp == '\r' || cp == '\t') {
+            out += '\\';
+            out += cp == '\b' ? 'b' : cp == '\f' ? 'f' : cp == '\n' ? 'n' : cp == '\r' ? 'r' : 't';
+            chars += 2;
+        } else if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f) || cp == 0xfeff || cp == 0x2028 || cp == 0x2029 ||
                  cp == 0x200e || cp == 0x200f || (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) {
             char code[8];
             auto end = std::to_chars(code, code + sizeof code, cp, 16).ptr;

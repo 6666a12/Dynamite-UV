@@ -23,8 +23,8 @@ public sealed class GameSettings : IGameplayVisualSettings
     /// <summary>是否允许演出改变原生 HUD 与判定线。不控制背景、视频或演出对象。</summary>
     public bool StoryboardHudEnabled { get; set; } = true;
 
-    /// <summary>仅调制演出和替换底色的 RGB；100 = 保持制作时的亮度。</summary>
-    public int StoryboardBrightnessPercent { get; set; } = 100;
+    /// <summary>游玩背景的压暗程度；0 不压暗，100 为纯黑，不影响前景。</summary>
+    public int BackgroundDimPercent { get; set; } = GameSettingsCodec.DefaultBackgroundDimPercent;
 
     // Zero means no saved override; there are only two runtime tiers.
     public int StoryboardMemoryMiB { get; set; }
@@ -128,7 +128,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         MotionMode = UiMotionMode.Full;
         StoryboardEnabled = true;
         StoryboardHudEnabled = true;
-        StoryboardBrightnessPercent = 100;
+        BackgroundDimPercent = GameSettingsCodec.DefaultBackgroundDimPercent;
         StoryboardMemoryMiB = 0;
         HitEffectLevel = HitEffectLevel.Full;
         NoteBrightnessPercent = 130;
@@ -213,6 +213,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         MusicVolume = Math.Clamp(MusicVolume, 0, 100);
         HitVolume = Math.Clamp(HitVolume, 0, 100);
         UiVolume = Math.Clamp(UiVolume, 0, 100);
+        BackgroundDimPercent = Math.Clamp(BackgroundDimPercent, 0, 100);
         if (!Enum.IsDefined(MotionMode))
             MotionMode = UiMotionMode.Full;
         if (!Enum.IsDefined(GameplayMode))
@@ -240,7 +241,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         };
         StoryboardEnabled = snapshot.StoryboardEnabled;
         StoryboardHudEnabled = snapshot.StoryboardHudEnabled;
-        StoryboardBrightnessPercent = snapshot.StoryboardBrightnessPercent;
+        BackgroundDimPercent = snapshot.BackgroundDimPercent;
         StoryboardMemoryMiB = snapshot.StoryboardMemoryMiB;
         HitEffectLevel = snapshot.HitEffectLevel switch
         {
@@ -293,7 +294,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         },
         StoryboardEnabled = StoryboardEnabled,
         StoryboardHudEnabled = StoryboardHudEnabled,
-        StoryboardBrightnessPercent = StoryboardBrightnessPercent,
+        BackgroundDimPercent = BackgroundDimPercent,
         StoryboardMemoryMiB = StoryboardMemoryMiB,
         HitEffectLevel = HitEffectLevel switch
         {

@@ -108,6 +108,10 @@ public sealed class Sequence
     public static Sequence OnceHold(params Frame[] frames) => Create(false, default, frames);
     public static Sequence OnceHold(SequenceMs phase, params Frame[] frames) => Create(false, phase, frames);
 
+    // Only for a fresh, privately owned grid frame table whose uniform duration was checked up front.
+    internal static Sequence FromValidatedGrid(bool loops, SequenceMs phase, Frame[] ownedFrames) =>
+        new(loops, phase, ownedFrames);
+
     private static Sequence Create(bool loops, SequenceMs phase, Frame[] frames)
     {
         if (frames is null || frames.Length == 0)

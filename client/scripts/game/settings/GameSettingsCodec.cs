@@ -13,7 +13,7 @@ public sealed record GameSettingsSnapshot
     public string MotionMode { get; init; } = "full";
     public bool StoryboardEnabled { get; init; } = true;
     public bool StoryboardHudEnabled { get; init; } = true;
-    public int StoryboardBrightnessPercent { get; init; } = 100;
+    public int BackgroundDimPercent { get; init; } = GameSettingsCodec.DefaultBackgroundDimPercent;
     public int StoryboardMemoryMiB { get; init; }
     public string HitEffectLevel { get; init; } = "full";
     public int NoteBrightnessPercent { get; init; } = 130;
@@ -42,6 +42,7 @@ public sealed record GameSettingsPaletteSlot(string Name, bool Empty, IReadOnlyL
 
 public static class GameSettingsCodec
 {
+    internal const int DefaultBackgroundDimPercent = 50;
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     public static GameSettingsSnapshot Decode(string json)
@@ -64,8 +65,9 @@ public static class GameSettingsCodec
             MotionMode = ParseString(data.MotionMode, "full", ("reduced", "reduced"), ("off", "off")),
             StoryboardEnabled = data.StoryboardEnabled.ValueKind != JsonValueKind.False,
             StoryboardHudEnabled = data.StoryboardHudEnabled.ValueKind != JsonValueKind.False,
-            StoryboardBrightnessPercent = data.StoryboardBrightnessPercent.ValueKind == JsonValueKind.Number &&
-                data.StoryboardBrightnessPercent.TryGetInt32(out var brightness) ? Math.Clamp(brightness, 0, 100) : 100,
+            // The retired Storyboard-only RGB brightness preference is intentionally ignored.
+            BackgroundDimPercent = data.BackgroundDimPercent.ValueKind == JsonValueKind.Number &&
+                data.BackgroundDimPercent.TryGetInt32(out var dim) ? Math.Clamp(dim, 0, 100) : DefaultBackgroundDimPercent,
             StoryboardMemoryMiB = data.StoryboardMemoryMiB.ValueKind == JsonValueKind.Number &&
                 data.StoryboardMemoryMiB.TryGetInt32(out var tier) && tier is 128 or 256 ? tier : 0,
             HitEffectLevel = hitEffect,
@@ -96,7 +98,7 @@ public static class GameSettingsCodec
             MotionMode = JsonSerializer.SerializeToElement(NormalizeMotion(snapshot.MotionMode)),
             StoryboardEnabled = JsonSerializer.SerializeToElement(snapshot.StoryboardEnabled),
             StoryboardHudEnabled = JsonSerializer.SerializeToElement(snapshot.StoryboardHudEnabled),
-            StoryboardBrightnessPercent = JsonSerializer.SerializeToElement(Math.Clamp(snapshot.StoryboardBrightnessPercent, 0, 100)),
+            BackgroundDimPercent = JsonSerializer.SerializeToElement(Math.Clamp(snapshot.BackgroundDimPercent, 0, 100)),
             StoryboardMemoryMiB = JsonSerializer.SerializeToElement(snapshot.StoryboardMemoryMiB is 128 or 256 ? snapshot.StoryboardMemoryMiB : 0),
             GameplayEffectsEnabled = snapshot.HitEffectLevel != "off",
             HitEffectLevel = JsonSerializer.SerializeToElement(NormalizeHitEffect(snapshot.HitEffectLevel)),
@@ -185,7 +187,7 @@ public static class GameSettingsCodec
         [JsonPropertyName("motionMode")] public JsonElement MotionMode { get; set; }
         [JsonPropertyName("storyboardEnabled")] public JsonElement StoryboardEnabled { get; set; }
         [JsonPropertyName("storyboardHudEnabled")] public JsonElement StoryboardHudEnabled { get; set; }
-        [JsonPropertyName("storyboardBrightnessPercent")] public JsonElement StoryboardBrightnessPercent { get; set; }
+        [JsonPropertyName("backgroundDimPercent")] public JsonElement BackgroundDimPercent { get; set; }
         [JsonPropertyName("storyboardMemoryMiB")] public JsonElement StoryboardMemoryMiB { get; set; }
         [JsonPropertyName("gameplayEffectsEnabled")] public bool? GameplayEffectsEnabled { get; set; }
         [JsonPropertyName("hitEffectLevel")] public JsonElement HitEffectLevel { get; set; }

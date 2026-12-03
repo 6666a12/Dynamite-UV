@@ -96,15 +96,15 @@ internal static class StoryboardSequenceTiming
             cycle = (long)((seconds - start.Seconds) * 1000 / duration);
             cycleMs = cycle * duration;
             // The quotient is only an estimate. Correct it against rounded absolute boundaries.
-            if (cycle > 0 && seconds < IntegerBoundary(start, cycleMs)) { cycle--; cycleMs -= duration; }
-            else if (seconds >= IntegerBoundary(start, cycleMs + duration)) { cycle++; cycleMs += duration; }
+            if (cycle > 0 && seconds < start.AfterMilliseconds(cycleMs)) { cycle--; cycleMs -= duration; }
+            else if (seconds >= start.AfterMilliseconds(cycleMs + duration)) { cycle++; cycleMs += duration; }
         }
         var lo = 0;
         var hi = frames.Length - 1;
         while (lo < hi)
         {
             var mid = lo + (hi - lo) / 2;
-            if (seconds >= IntegerBoundary(start, cycleMs + frames[mid].LegacyEndMilliseconds)) lo = mid + 1;
+            if (seconds >= start.AfterMilliseconds(cycleMs + frames[mid].LegacyEndMilliseconds)) lo = mid + 1;
             else hi = mid;
         }
         return new(lo, cycle);
@@ -112,32 +112,11 @@ internal static class StoryboardSequenceTiming
 
     internal static double FrameEnd(SamplerFrames sequence, in SamplerMoment start, BigInteger cycle, int index) =>
         sequence.LegacyIntegerTiming
-            ? IntegerBoundary(start, (long)cycle * sequence.Frames[^1].LegacyEndMilliseconds + sequence.Frames[index].LegacyEndMilliseconds)
+            ? start.AfterMilliseconds((long)cycle * sequence.Frames[^1].LegacyEndMilliseconds + sequence.Frames[index].LegacyEndMilliseconds)
             : (ExactAnchor(start) + sequence.DurationSeconds * cycle + sequence.Frames[index].EndSeconds - sequence.PhaseSeconds).ToDouble();
 
     private static ExactBarTime ExactAnchor(in SamplerMoment start) => start.Milliseconds >= 0
-        ? ExactBarTime.FromFraction(start.Milliseconds, 1000) : start.SequenceAnchor!.ExactSeconds;
-
-    private static double IntegerBoundary(in SamplerMoment start, long relativeMilliseconds)
-    {
-        if (relativeMilliseconds == 0) return start.Seconds;
-        if (start.Milliseconds >= 0) return (start.Milliseconds + relativeMilliseconds) / 1000d;
-        var anchor = start.SequenceAnchor!;
-        var offset = relativeMilliseconds / 1000d;
-        var sum = start.Seconds + offset;
-        var z = sum - start.Seconds;
-        var sumError = (start.Seconds - (sum - z)) + (offset - z);
-        var offsetError = Math.FusedMultiplyAdd(-offset, 1000d, relativeMilliseconds) / 1000d;
-        var correction = sumError + anchor.Residual + offsetError;
-        // TwoSum is exact here; the remaining roundoffs are small relative to the input
-        // corrections (plus subnormal rounding). If that uncertainty crosses a rounding
-        // midpoint, resolve from the exact anchor so tiny decisive bits are not lost.
-        var uncertainty = Math.ScaleB(Math.Abs(sumError) + Math.Abs(anchor.Residual) + Math.Abs(offsetError), -48) +
-            8 * double.Epsilon;
-        return sum + (correction - uncertainty) == sum + (correction + uncertainty)
-            ? sum + correction
-            : (anchor.ExactSeconds + ExactBarTime.FromFraction(relativeMilliseconds, 1000)).ToDouble();
-    }
+        ? ExactBarTime.FromFraction(start.Milliseconds, 1000) : start.Anchor!.ExactSeconds;
 
     internal readonly record struct FramePosition(int Index, BigInteger Cycle)
     {

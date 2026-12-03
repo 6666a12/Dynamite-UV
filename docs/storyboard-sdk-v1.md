@@ -1,6 +1,6 @@
 # UV Storyboard SDK 首版 API 规格
 
-本文描述托管 C# API。C++ 作者程序通过[独立工作进程入口](<../tools/storyboard-sdk-cpp/README.md>)复用同一组构建、预检及交付操作。
+本文以托管 C# API 为主，并列出部分 C++ 对应接口。C++ 作者程序通过[独立工作进程入口](<../tools/storyboard-sdk-cpp/README.md>)复用同一组构建、预检及交付操作。
 
 > C# 作者生成链已在 [Storyboard SDK](<../tools/storyboard-sdk/README.md>) 实现；可运行 [Switchyard](<../tools/storyboard-sdk-demo/README.md>)。已有的播放格式仍以 [UVSB 脚本规格](<storyboard-script-spec.md>) 为准；游戏、商店和录制行为未改。后续短方法另见[评估](<storyboard-editor-plan.md#作者短方法评估>)。
 
@@ -143,6 +143,20 @@ void Video(string id, VideoRef video, MediaMs at, MediaMs until, MediaMs sourceI
 
 普通场景（包括内联片段正文以及 `Place`）的对象 ID 跨全树唯一；每份复用定义另有局部对象 ID 空间，定义名在文件内唯一。ID 用现有 UVSB 长度和字符规则、按序数比较，大小写不同可区分。SDK 不自动加编号。顶层按拍和按秒对象同池排序，同级按 `(order, id)` 升序；子对象不能穿过父组与另一个组直接抢层。
 
+### 按稳定锚点放置片段
+
+根作用域及非片段正文内的组可调用 `PlaceAnchors(string idPrefix, IEnumerable<AnchoredPlacement<T>> placements)`，或 `PlaceAnchors(string idPrefix, FragmentRef<T> fragment, IEnumerable<PlacementAnchor<T>> anchors, int order = 0)` 给整批指定同一片段和顺序。`PlacementAnchor<T>(string Key, T Time)` 用于自定义键；`PlacementAnchor.Beat(BarTime at)` 用规范精确拍位（例如 `4+1/8`）为键，`PlacementAnchor.Note(PlannedNote note)` 用原 Note ID 为键、取 Note 头部时间。`AnchoredPlacement<T>(PlacementAnchor<T> Anchor, FragmentRef<T> Fragment, int Order = 0)` 可逐项挑选片段及绘制顺序。C++ 对应 `place_anchors`、`placement_anchor<T>`、`placement_anchor<bar_time>::beat/note`、`anchored_placement<T>`，批量参数接受 C++20 输入范围或初始化列表。
+
+```csharp
+scene.Bars.PlaceAnchors("pulses", chart.BeatGrid(from, until).Select(at =>
+    new AnchoredPlacement<BarTime>(PlacementAnchor.Beat(at), chart.BpmAt(at) < 140 ? slow : fast)));
+scene.Bars.PlaceAnchors("notes", flash, chart.NotesIn(from, until)
+    .Where(note => note.Type is not (V2NoteType.Mine or V2NoteType.BarLine))
+    .Select(PlacementAnchor.Note), order: 5);
+```
+
+筛选、BPM 分支和顺序由作者决定；SDK 不自动读取谱面或挑选 Note。每项相当于一次 `Place`，使用同一时钟的原始时间和 `prefix:key` ID（前缀和键均非空，合成 ID 遵守普通对象规则且不得冲突）。输入按给定顺序枚举一次，可以为空；重排或插入其他键不改现有 ID，实际绘制仍用 `(order, id)`。同刻不同键保留，重复键报错；不换算时钟、不裁动画、不合并成 `Repeat`。遇到单批第 4,097 项时两端立即报错，不再枚举后面的项；跨批、普通 `Place` 和所有 `Repeat` 仍合计受整份 UVSB 的 4,096 次播放上限约束。
+
 ### v1 二维粒子发射器
 
 C# 在 `scene.Media` 或 `scene.Bars` 根作用域调用 `Emitter(string id, ImageRef? asset = null, int order = 0, int? seed = null, BlendMode? blend = null, ParticleLook? look = null)`。用 `scene.ParticleTemplate(string id, ImageRef? asset = null, int? seed = null, BlendMode? blend = null, ParticleLook? look = null)` 定义子粒子类型；模板没有独立顺序和时钟。示例中火花在媒体 1.5 秒出生，受限时力场影响，死后带出两颗光环：
@@ -203,6 +217,19 @@ scene.Hud(StoryboardHudTarget.JudgmentLineLeft, MediaMs.At(0), MediaMs.At(4000))
 | `Sequence.Loop(params Frame[] frames)` / `OnceHold`；也可传 `SequenceMs phase` 作为首参数 | 返回不可变序列，复制输入数组、保留顺序、至少一帧；相位和总时长不超过 86,400,000 ms。图像须来自本次构建且裁后尺寸一致。`Loop` 播完循环，`OnceHold` 停在末帧；从精灵每次自身出现点起算，用媒体经过时间加上指定相位查帧。省略相位行为不变。 |
 | `GradientStop(double At, Rgba Color)` | 不可变色标，`At` 是 `0..1` 的位置（不是时间）。 |
 | `static Gradient Linear(Point2 from, Point2 to, params GradientStop[] stops)` | 返回不可变静态填充，复制色标数组、保留顺序。两端坐标为形状内部的归一化坐标；要求至少两根色标、首尾 `0` 与 `1`，不得自动排序或补色标。端点距离、色标间距及线性 RGB 插值沿用[现有规格](<storyboard-script-spec.md#L114-L126>)。 |
+
+### 规则图集转序列
+
+`SceneBuilder.GridSequence(string idPrefix, AssetRef image, GridSheet grid, ReadOnlySpan<int> indices, SequenceMs frameDuration, SequencePlayback playback, SequenceMs phase = default)` 返回普通 `Sequence`。`GridSheet(int X, int Y, int CellWidth, int CellHeight, int Columns, int Rows, int GapX = 0, int GapY = 0)` 以源 PNG 左上角为原点；起点表示左／上外边距，间距只在相邻格之间，整块网格必须落在图内。网格尺寸和格宽高必须为正，起点和间距不得为负。
+
+```csharp
+var blink = scene.GridSequence("blink-cells", atlas, new GridSheet(1, 0, 1, 1, 3, 2, 1, 1),
+    [4, 0, 4], SequenceMs.Fraction(1000, 3), SequencePlayback.OnceHold);
+```
+
+C++ 对应 `sb.grid_sequence`、`grid_sheet` 和 `sequence_playback::loop/once_hold`（C# `SequencePlayback.Loop/OnceHold`）。格号从零起，逐行自左向右，不要求按顺序取用。每个选中格通过普通 `Region`、`Frame` 生成，裁口 ID 为 `prefix:index`；同一次调用重复的格号复用裁口、仍占一个完整帧，未选格不生成。可把返回的 `Sequence` 交给多个 `AnimatedSprite`。空序列、索引越界、无效源图、裁口 ID 冲突、零帧长和总时长超限报错；不缩放、不推断帧、不跳过坏格。每帧采用同一精确媒体时长（无论精灵时钟），可指定精确相位，规则与普通 `Sequence.Loop`／`OnceHold` 相同。
+
+C# 和 C++ 的网格助手每次最多接收 **262,144 个索引项**（重复也算一项），其中最多 **250,000 个不同格号**。前者约束助手构造的帧表，不改变显式 `Frame` 序列或已有 UVSB 的读取；后者是已选裁口单独就不能突破的编译纹理使用量。两项都在生成裁口前检查。整份场景仍要做共享预算检查；这两个数既不是源 PNG 张数，也不是播放时预取区间的个数。
 
 ## 5. 构建器属性、轨道和路径
 
@@ -277,7 +304,7 @@ scene.Hud(StoryboardHudTarget.JudgmentLineLeft, MediaMs.At(0), MediaMs.At(4000))
 
 ```csharp
 public enum BuildStatus { Succeeded, Failed, Cancelled }
-public enum BuildPhase { Input, Generate, Serialize, SourceCheck, PackCheck, Publish }
+public enum BuildPhase { Input, Generate, Serialize, SourceCheck, PackCheck, Publish, Cleanup }
 public enum OutputScope { AttachmentPreflight, BoundChartPreflight }
 
 public sealed record SourceCall(string File, int Line);
@@ -306,7 +333,7 @@ public sealed record BuildResult(
 
 `StoryboardDiagnostic` 与 `StoryboardWorkingSet` 直接复用[现有契约](<../shared/Storyboard/StoryboardDocument.cs#L28-L48>)和[工作集结构](<../shared/Storyboard/StoryboardTexturePlan.cs#L3-L5>)。`AuthorCall` 是作者项目相对源码文件与一基行号；查不到给 `null`，不伪造作者列号。冲突能定位两次调用时写 `RelatedAuthorCall`。共享校验的原代码、文件名、行列、差分 ID、JSON 指针、对象／片段／重复位置留在 `Detail`；若未定位到行列，宿主诊断用 `0` 表示未知。API 合同错误抛 `StoryboardAuthoringException : Exception`，公开 `BuildDiagnostic Diagnostic { get; }`；同一次失败只记录一次，捕获构建器错误也不能让有错的草稿进入写出。普通生成器异常返回失败。仅宿主令牌确实被取消，才把 `OperationCanceledException` 归为 `Cancelled`；作者自行抛取消异常而宿主未取消，视为生成失败。不把调试用物理绝对路径写入谱包。
 
-SDK 自己产生的错误代码按下表归类，均为 `Error`；共享校验器的诊断保留原有 `UVSB` 代码和严重性。`Cancelled` 用状态表示，不制造一个 UVSB 格式错误。
+SDK 自己产生的诊断代码按下表归类：`UVSDK001`–`005` 为 `Error`，`UVSDK006` 为清理警告；共享校验器的诊断保留原有 `UVSB` 代码和严重性。`Cancelled` 用状态表示，不制造一个 UVSB 格式错误。
 
 | 代码 | `BuildPhase` | 含义 |
 | --- | --- | --- |
@@ -392,4 +419,4 @@ static void AddTitle(SceneBuilder scene, ImageRef image)
 | **独立 GUI：单项覆写／分离** | 覆写挂在「生成完成、规范化写出前」的作者数据上，不反写源码。普通对象用稳定 ID；`Place` 中的对象用原始 `(放置 ID, 从零起的重复索引, 局部对象 ID)`。编辑某轮时，可把该放置分为前段、单轮、后段，保留各轮原起点和兄弟绘制顺序；拆出的 UVSB ID 不回写作者身份。身份缺失或对象类型变化则标为孤立。不对内联 `Clip(...).Repeat(...)` 提供逐轮覆写：现有播放身份不区分它的重复轮次。 | 重生成、删目标、改类型和分离可重开复验；逐轮改动不重排兄弟绘制或改变未编辑轮次，不为此引入运行时覆盖字段。 |
 | **库级效果与离线分析** | 网格、圆环、粒子可以用普通函数返回位置／生成普通轨道；音频分析作为作者侧输入产生有时刻的频带值，由效果函数决定映射到高度、位置还是颜色。最终只提交普通 `Track` 或区间助手可表达的键。 | 音频分析与渲染分离；稠密键简化只能显式选择，按同一时刻的属性误差检查，保护阶跃、事件和片段边界。玩家端不运行分析。首版不公开频谱方法或采样格式。 |
 
-首版验收使用原创 Motion Study、Fragment Study 和一套计划 Note 生成场景。比较手写／生成版本在 BPM 切点、重复边界、序列换帧及正倒跳转的取样，检查确定性输出、错误诊断、取消和不覆盖；只改演出不改变 Gameplay Digest。以上是待执行的实现验收，不是当前已有测试结果。
+首版验收使用原创 Motion Study、Fragment Study 和一套计划 Note 生成场景。比较手写／生成版本在 BPM 切点、重复边界、序列换帧及正倒跳转的取样，检查确定性输出、错误诊断、取消和不覆盖；只改演出不改变 Gameplay Digest。已执行的自动回归和未覆盖边界分别见[接线审计](<storyboard-wiring-audit.md>)与[验证记录](<verification.md>)；这不代表独立 GUI、正式录制或公开发布已经验收。

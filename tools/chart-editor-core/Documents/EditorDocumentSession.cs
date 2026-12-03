@@ -181,8 +181,12 @@ public sealed partial class EditorDocumentSession
             if (reload) return review.Disk.OpenDocument();
             var image = EditorPackageMerge.Resolve(review.Before.Image, mine!, review.Disk.Image, overwrite);
             var merged = review.Disk.OpenDocument(image);
+            // Two windows can publish the exact same reviewed rename/deletion. Its bytes are
+            // already on disk: no patch to replay, and no authority to change any other binding.
+            var needsBindingPatch = bindings is not null && !(review.Disk.StoryboardIndex is { } diskIndex &&
+                diskIndex.AsSpan().SequenceEqual(bindings.Edited));
             // An index added/edited externally after an unbound local rename must not silently bind or orphan a chart.
-            if (bindings is null)
+            if (!needsBindingPatch)
             {
                 var affected = image.Charts.Keys.ToHashSet(StringComparer.Ordinal);
                 affected.SymmetricExceptWith(review.Disk.Image.Charts.Keys);
@@ -218,7 +222,7 @@ public sealed partial class EditorDocumentSession
                     review.Disk.MediaHashes.TryGetValue(path, out var currentHash) && !string.Equals(expectedHash,currentHash,StringComparison.OrdinalIgnoreCase))
                     throw EditorPackageMerge.Conflict(path + " (new local chart: " + entry.Id + ")");
             }
-            if (bindings is not null) merged.RestoreStoryboardIndex(bindings.Original, bindings.Edited);
+            if (needsBindingPatch) merged.RestoreStoryboardIndex(bindings!.Original, bindings.Edited);
             merged.MarkRebasedDirty();
             return merged;
         });

@@ -126,6 +126,8 @@ internal static class Program
             }
             var script = chart.ScriptPath is { } path ? $" ({path})" : "";
             output.WriteLine($"  Chart '{chart.ChartId}': {chart.Status}{script}");
+            if (chart.RecordingDurationSeconds is { } recording && chart.PlaybackEndSeconds is { } end)
+                output.WriteLine(FormattableString.Invariant($"    Recording: {recording:G} s; authored Storyboard end: {end:G} s."));
             if (chart.WorkingSet is { } workingSet)
             {
                 output.WriteLine(FormattableString.Invariant(

@@ -126,8 +126,17 @@ def main() -> None:
         facade = root / ('author values.exe' if os.name == 'nt' else 'author values')
         subprocess.run([compiler, '-std=c++20', '-O2', '-Wall', '-Wextra', '-Wpedantic', '-Werror',
                         '-I', str(HERE.parent / 'include'), str(HERE / 'author_semantics.cpp'), '-o', str(facade)], check=True)
-        for mode, diagnostic in [('exact', None), ('large', None), ('nonfinite', 'finite'),
-                                 ('caught-callback', 'intentional callback exception')]:
+        for mode, diagnostic in [('exact', None), ('large', None), ('escaped-ease', None), ('escaped-ease-over', 'token is too long'),
+                                 ('unused-region-trim', 'Storyboard ID'), ('unused-region-format', 'Storyboard ID'),
+                                 ('unused-region-tag', 'Storyboard ID'),
+                                 ('nonfinite', 'finite'),
+                                 ('caught-callback', 'intentional callback exception'),
+                                 ('duplicate-anchor', 'Duplicate placement anchor key'),
+                                 ('anchor-budget', 'Total clip repetition limit exceeded'),
+                                 ('anchor-end', 'Clip series end exceeds the timeline limit'),
+                                 ('grid-index', 'Grid cell index 1 is out of range'),
+                                 ('grid-bounds', 'Grid sheet does not fit'),
+                                 ('grid-duration', 'Sequence duration limit exceeded')]:
             (author / 'fault.txt').write_text(mode, encoding='ascii')
             target = root / ('facade-' + mode)
             run = subprocess.run(['dotnet', str(host), str(facade), str(author), str(target)],

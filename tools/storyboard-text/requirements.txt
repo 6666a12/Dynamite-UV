@@ -1,0 +1,4 @@
+uharfbuzz==0.57.0
+freetype-py==2.5.1
+Pillow==12.3.0
+regex==2025.11.3

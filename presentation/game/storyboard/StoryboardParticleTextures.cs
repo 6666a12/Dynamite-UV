@@ -13,7 +13,9 @@ internal static class StoryboardParticleTextures
     private static readonly Vector2[] Shard = [new(-.43f, -.14f), new(.34f, -.19f), new(.49f, -.025f), new(-.15f, .26f), new(-.43f, .07f)];
     private static readonly Texture2D?[] Textures = new Texture2D?[5]; // At most 80 KiB of RGBA8, independent of the streamed assets.
 
-    internal static Texture2D Resolve(StoryboardParticleShape shape) => Textures[(int)shape] ??= Create(shape);
+    // Sampling publishes the immutable masks; a draw callback must never create a texture.
+    internal static void Prepare(StoryboardParticleShape shape) => Textures[(int)shape] ??= Create(shape);
+    internal static Texture2D? Prepared(StoryboardParticleShape shape) => Textures[(int)shape];
 
     private static Texture2D Create(StoryboardParticleShape shape)
     {

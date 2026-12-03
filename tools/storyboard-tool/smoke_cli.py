@@ -65,6 +65,8 @@ def main() -> None:
         statuses = [c['status'] for c in result['charts']]
         require(result['isValid'] and statuses == ['valid', 'notBound'] and
                 result['charts'][0]['workingSet']['peakSlots'] == 0 and
+                result['charts'][0]['recordingDurationSeconds'] == 1 and result['charts'][0]['playbackEndSeconds'] == 0 and
+                result['charts'][1]['playbackEndSeconds'] is None and
                 result['diagnostics'][0]['severity'] == 'warning', 'successful pack report with orphan warning')
         bad = json.loads(run(1, 'check-pack', root, '--chart', 'CUE', '--json').stdout)
         require(not bad['isValid'] and bad['diagnostics'][0]['jsonPointer'] == '/charts', 'exact chart filter')

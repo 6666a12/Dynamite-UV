@@ -178,14 +178,34 @@ inline std::shared_ptr<session> require(const std::weak_ptr<session>& owner) {
 inline void same_owner(const std::weak_ptr<session>& owner, const std::shared_ptr<session>& expected) {
     if (owner.lock() != expected) reject("A storyboard handle belongs to a different build.");
 }
+inline bool forbidden_name_scalar(std::uint32_t cp) noexcept {
+    // Unicode Cc, Cf, Zl and Zp; the shared decoder applies these categories to scalars.
+    return cp <= 31 || (cp >= 127 && cp <= 159) || cp == 0xad || (cp >= 0x600 && cp <= 0x605) ||
+        cp == 0x61c || cp == 0x6dd || cp == 0x70f || cp == 0x890 || cp == 0x891 || cp == 0x8e2 ||
+        cp == 0x180e || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0x2028 && cp <= 0x202e) ||
+        (cp >= 0x2060 && cp <= 0x2064) || (cp >= 0x2066 && cp <= 0x206f) || cp == 0xfeff ||
+        (cp >= 0xfff9 && cp <= 0xfffb) || cp == 0x110bd || cp == 0x110cd ||
+        (cp >= 0x13430 && cp <= 0x1343f) || (cp >= 0x1bca0 && cp <= 0x1bca3) ||
+        (cp >= 0x1d173 && cp <= 0x1d17a) || cp == 0xe0001 || (cp >= 0xe0020 && cp <= 0xe007f);
+}
 inline void check_id(std::string_view id) {
     if (id.empty() || id.size() > 512) reject("Storyboard ID must be nonempty and at most 128 UTF-16 code units.");
+    // Match shared UVSB ID checks even for unused crops (which are not emitted).
+    // Length counts UTF-16 units; forbidden Cc, Cf, Zl and Zp are Unicode scalars.
+    const auto outer_space = [](std::uint32_t c) {
+        return c == ' ' || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) ||
+               c == 0x202f || c == 0x205f || c == 0x3000;
+    };
     std::size_t length = 0;
+    std::uint32_t first = 0, last = 0;
     bool ok = scan_utf8(id, [&](std::uint32_t cp, std::string_view) {
+        if (!length) first = cp;
+        last = cp;
         length += cp > 0xffff ? 2 : 1;
-        if (cp <= 31 || (cp >= 127 && cp <= 159)) reject("Storyboard ID contains a control character.");
+        if (forbidden_name_scalar(cp))
+            reject("Storyboard ID contains a control, formatting or separator character.");
     });
-    if (!ok || length > 128 || id.front() == ' ' || id.back() == ' ')
+    if (!ok || length > 128 || outer_space(first) || outer_space(last))
         reject("Storyboard ID must be valid UTF-8, with no surrounding whitespace, and at most 128 UTF-16 code units.");
 }
 } // namespace detail

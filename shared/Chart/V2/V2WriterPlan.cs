@@ -129,16 +129,17 @@ internal sealed class WriterPlan
         }
         if (request.StoryboardIndexReplacement is { } replacement)
         {
-            if (request.ExpectedSourceGeneration is null || !tree.Files.ContainsKey(Index))
+            // The opener accepts an existing spelling alias on case-insensitive filesystems.
+            // Journal the captured spelling, never manufacture a second file or rename the directory.
+            var path = tree.Files.ContainsKey(Index) ? Index : tree.Files.Keys.FirstOrDefault(name => WriterFiles.Same(name, Index));
+            if (request.ExpectedSourceGeneration is null || path is null)
                 throw new V2PackageGenerationConflictException("Rebinding requires an existing Storyboard index and its source generation.");
-            if (replacement.Length > 64 * 1024) throw new IOException("Storyboard index exceeds its size limit.");
-            _ = ReadPinned(Index, 64 * 1024);
-            _ = StoryboardAttachmentIndex.Read(source);
-            if (WriterFiles.Hash(replacement) != tree.Files[Index])
-            {
-                WriteBytes(Index, replacement);
-                _ = StoryboardAttachmentIndex.Read(scratch.Root);
-            }
+            if (replacement.Length > StoryboardAttachmentIndex.MaxIndexBytes) throw new IOException("Storyboard index exceeds its size limit.");
+            _ = StoryboardAttachmentIndex.Decode(ReadPinned(path, StoryboardAttachmentIndex.MaxIndexBytes));
+            // Validate and stage the same detached bytes. In particular do not re-open an unpinned index.
+            var bytes = replacement.ToArray();
+            _ = StoryboardAttachmentIndex.Decode(bytes);
+            if (WriterFiles.Hash(bytes) != tree.Files[path]) WriteBytes(path, bytes);
         }
         Changes.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
     }

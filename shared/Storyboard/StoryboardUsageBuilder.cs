@@ -53,15 +53,15 @@ internal sealed class StoryboardUsageBuilder
             foreach (var use in emitter.ImageUses)
             {
                 if (emitter.ContinuousCount != 0)
-                    AddIntersection(use, emitter.From, emitter.BirthAt(emitter.ContinuousCount - 1));
-                foreach (var burst in emitter.Bursts) AddIntersection(use, burst.At, burst.At);
+                    AddIntersection(use, emitter.Origin, emitter.BirthAt(emitter.ContinuousCount - 1));
+                foreach (var burst in emitter.Bursts) AddIntersection(use, burst.Origin, burst.Origin);
             }
             return;
 
-            void AddIntersection(ParticleImageUse use, double first, double last)
+            void AddIntersection(ParticleImageUse use, ParticleOrigin first, ParticleOrigin last)
             {
-                var start = Math.Max(from, first + use.First);
-                var end = Math.Min(until, last + use.Last);
+                var start = Math.Max(from, first.After(use.FirstMs));
+                var end = Math.Min(until, last.After(use.LastMs));
                 if (start < end) Add(use.Image, start, end);
             }
         }

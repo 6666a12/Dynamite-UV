@@ -8,6 +8,7 @@ internal static class StoryboardParticleGraphTests
     public static void Run(Action<bool, string> check)
     {
         Chains(check);
+        MillisecondEdges(check);
         FieldsAndLook(check);
         Rejections(check);
     }
@@ -76,6 +77,47 @@ internal static class StoryboardParticleGraphTests
         var usage = sampler.BuildImageUsage(3);
         check(usage is [var only] && only.Image.Crop == new StoryboardCrop(1, 1, 2, 2) && only.Intervals.SequenceEqual([new(1.125, 1.625)]),
             "UVSB particle chain: only the reachable child crop is prepared in its delayed lifetime window");
+    }
+
+    private static void MillisecondEdges(Action<bool, string> check)
+    {
+        // All expected edges are sums of authored integer milliseconds, not sums of rounded seconds.
+        foreach (var (from, delay, schedule) in new[] { (0, 8, "burst at=0 count=1"), (1, 7, "burst at=1 count=1"), (1, 7, "rate per-second=5") })
+        {
+            var script = $$"""
+                storyboard 0
+                asset "image" file="child.png"
+                emitter "p" clock="media-ms" {
+                    active from={{from}} until={{from + 1}}; {{schedule}}
+                    lifetime min-ms=1 max-ms=1; size min=1 max=1
+                    on-death use="child" count=1 delay-ms={{delay}}
+                }
+                particle-template "child" asset="image" { lifetime min-ms=18 max-ms=18; size min=1 max=1 }
+                """;
+            var sampler = Compile(script, new Dictionary<string, StoryboardTextureSize> { ["image"] = new(1, 1) });
+            var items = new List<StoryboardDrawItem>();
+            bool Draws(double at) { sampler.Sample(at, items); return items.Any(i => i.Image.HasValue); }
+            check(!Draws(Math.BitDecrement(.009)) && Draws(.009) && Draws(Math.BitDecrement(.027)) && !Draws(.027) && Draws(.009),
+                "UVSB particles: child texture honors exact 9–27ms interval on forward and reverse seeks: " + schedule);
+            check(sampler.BuildImageUsage(1) is [var image] && image.Intervals.SequenceEqual([new(.009, .027)]) && sampler.PlaybackEndSeconds(.005) == .027,
+                "UVSB particles: residency and outro share authored 9–27ms edges: " + schedule);
+        }
+        // At 240 BPM this Bar fraction is exactly 1/1000 second, unlike a binary64 audio offset.
+        var bar = StoryboardTests.Parse("""
+            storyboard 0
+            asset "image" file="child.png"
+            emitter "p" clock="bar" {
+                active from="0+1/1000" until="0+1/500"; burst at="0+1/1000" count=1
+                lifetime min-ms=1 max-ms=1; size min=1 max=1; on-death use="child" count=1 delay-ms=7
+            }
+            particle-template "child" asset="image" { lifetime min-ms=18 max-ms=18; size min=1 max=1 }
+            """);
+        var bound = StoryboardTests.Compile(bar, new Dictionary<string, StoryboardTextureSize> { ["image"] = new(1, 1) },
+            new([new(DynamiteUniverse.Shared.Chart.V2.ExactBarTime.Zero, 240)], 0));
+        var atStart = new List<StoryboardDrawItem>();
+        bound.Sample(.009, atStart);
+        check(atStart is [{ Image: not null }] && bound.BuildImageUsage(1).Single().Intervals.SequenceEqual([new(.009, .027)]) &&
+            bound.PlaybackEndSeconds(.005) == .027, "UVSB particles: add integral lifetime offsets to the exact Bar birth before rounding");
     }
 
     private static void FieldsAndLook(Action<bool, string> check)

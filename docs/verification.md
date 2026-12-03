@@ -98,6 +98,44 @@ Auto 预览对象回归：`<Godot-Mono> --headless --path editor -- --verify-aut
 
 ## 最近验证记录
 
+<a id="storyboard-wiring-verification"></a>
+
+### 2026-12-03 · 独立 Storyboard 编辑器开工前全链路复验
+
+覆盖判定和缺口见[功能接线矩阵](<storyboard-wiring-audit.md>)。本节仅记录当前工作树的执行结果，不代替设备或发行验收。
+
+- [最终全仓非图形日志](<../.tmp/sb-wiring-verified.log#L2130>)（空间充足、仓库外的临时盘）：`python -B tools/verify.py --no-restore` 退出 0。只读 CLI 冒烟通过；重建[Prism／Motion／Fragment](<../.tmp/sb-wiring-packs-5ef7d3a5/>)共 10 个差分，逐一 `Valid`。源稿声明 `.jpg` 素材修前错误通过，修后在第 2 行声明处报 `UVSB031`；绑定预览测试含大小写不同的差分、零对象替换底、坏 PNG 头、拍时钟及过音频结尾的视频。
+- [真实作者样片](<../.tmp/sb-wiring-editor-preview.log>)从空目录生成 Type、Sweep、Lumen、Chromatic，再通过公开的 `OpenBoundPreview` 入口采样；Python 32/32。Clang／托管[正式绑定产物](<../.tmp/sdk-audit-parity-20261203-1524/>)的 725 个播放样点及 8 个非脚本文件一致；文字正文对等与原生 worker 传输／取消／拒绝用例通过。共享粒子专项在修复前分两次得到 13 个失败断言，修复后 `--storyboard-only` 全部通过，覆盖图与有效 ID／错误定位边界。
+- 完整复跑有两个环境前提：录制快照测试所在卷至少保留 64 MiB 安全余量，发行工具暂存必须在仓库外。一次[系统临时盘只剩 60 MiB](<../.tmp/sb-wiring-final-verify.log#L1571>)，一次[暂存错放在仓库内](<../.tmp/sb-wiring-final-d-verify.log#L2038-L2045>)，两次均被原有门禁拦下；未放宽阈值或跳过测试。
+- [DynaMaker 四项定向日志](<../.tmp/storyboard-bindings-6c6601737d3143d7987127548df1e601/>)：`--author-intent`、`--writer-recovery`、`--author-recovery`、`--video-export-snapshot` 均退出 0。实际 Windows 保存和强杀恢复；不是录制演出视频，也不是 UI 手势验收。
+- [Windows 真实帧证据](<../.tmp/sampler-chain-gates-1203final/>)：82 个活动项，对照强制直绘（0 个实例批次）和 2 个实例批次。测试包含独立的已知颜色／裁切检查和两条路径的区域比较；同一时刻、倒跳、暂停期间回收闲置纹理均保住冻结画面，结束后恢复判定线。保存为 Reduced、Off 或禁用演出均不挂载；GL Compatibility 回到原生背景且仍用保存的 Dim。+300 ms 校准时判定读数 `.55/.80`，序列按媒体 `.25/.50` 分别为红／绿，关闭 HUD 覆盖不隐藏演出。已挂载的晚段 PNG 随后不可读时，[延迟失败回归](<../.tmp/sampler-chain-gates-1203final/missing/console.log>)验证撤回替换底、恢复 HUD。复跑入口：[绘制与门禁](<../tools/storyboard-demo/check_draw_chain.py>)。
+- **本机视频、驻留：** Godot 4.7.1 Mono／Vulkan Forward Mobile，RTX 4060 Laptop。[H.264 720p30](<../.tmp/sampler-chain-video-1203final/>)、[H.265 1080p60 与 AV1 720p30](<../.tmp/sampler-chain-video-other-1203/>)均验证底色→视频→透明 PNG 合成和倒跳。两秒实时窗分别提交 60／109／60 帧，视频不可用 tick 为 0；这不等于逐帧零跳过或全曲性能达标。[两档驻留与原生 HUD](<../.tmp/sampler-chain-residency-1203/>)复跑通过。未测其他系统／GPU、移动设备、长时间热稳或公开包；未运行远端 CI、未创建 Git 提交。
+
+### 2026-12-03 · `5827e04` 作者工具审查修复复验
+
+- **本机非图形：** [全仓验证](<../.tmp/5827-verify-final.utf8.log>) `python -B tools/verify.py --no-restore` 退出 0。独立的[样片生成与采样](<../.tmp/5827-authoring-final.utf8.log>)从空目录重建 Type、Sweep、Lumen、Chromatic，全部通过；Python 文字测试 32/32。五幕 Chromatic 演出到 31 秒，最后一个音符在 31 秒前，音频 32 秒。PNG 超过 16 MiB 会在烘焙时拒绝并回滚，不等到放进场景才报错。
+- **作者 SDK：** [文字对等回归](<../tools/storyboard-sdk-cpp/tests/check_text_parity.py>)在两个烘焙目录使用相同 PNG，真实运行 C# 和 C++ 产物、比较 ID／组生命周期／采样并搬移作者根目录；CMake 原生文字样例构建通过。Clang 传输／语义回归通过；常规双语言样例 725 个播放采样一致，8 个非脚本文件逐字节相同。新[独立 CI 作业](<../.github/workflows/product-verification.yml>)已配置，本机运行不代表远端 CI 已通过。
+- **实际渲染：** [像素脚本](<../tools/storyboard-demo/check_dim_pixels.py>)在 Windows、Godot Mono 4.7.1、Vulkan Forward Mobile／RTX 4060 Laptop 上，从隔离用户目录加载正式游玩场景。稳态 Dim 0／50／100 的加色块 RGB 为 `(160,144,128)`／`(80,72,64)`／`(0,0,0)`，同一判定线均为 `(29,30,32)`；入场半途的替换底和加色块在 100% 下也为纯黑。[帧图及日志](<../.tmp/review-5827-dim-final/>)保留于本机。无窗口 HUD、Storyboard HUD、背景层级三项通过。窗口进程正常退出，仍有既有的 2 个 ObjectDB 实例未释放提示；未测移动端、未出发行包、不是用户实机验收。
+
+### 2026-12-03 · 字芯材质与可变字体轴
+
+- [全仓非图形验证](<../.tmp/chromatic-full-verify.log>) `python -B tools/verify.py --no-restore` 退出 0；可选文字套件 25 项通过，覆盖多色标／方向像素、内描边内外覆盖、PNG 适配与边界、内置纹理的确定性、字体轴同步和失败清理。显式将 `wght=400` 用于静态字体时，托管 CLI 报行、片段、字体、轴，并且不发布目标目录。
+- [Chromatic Type Lab 复跑](<../tools/storyboard-text/README.md#chromatic-type-lab-复跑>)：实际 Orbitron variable 以 400／650／900 出三种字重；思源黑体中文另测 `650.25`，字墨有变化且固定 advance 未变，恢复默认得到相同 PNG。新五幕谱包通过 `check-pack` 及共享采样，C# 绑定包与 C++ 附件的 42 张 PNG 逐字节一致，旧七幕的 51 张 PNG 亦逐字节不变。[对照图](<../tmp_shots/chromatic-type-lab/Chromatic-Type-Lab.png>)由交付纹理离线拼成，不是游戏截图或录屏；本轮未启动 Godot、未做真机验收。
+
+### 2026-12-03 · 富文本作者工具与七幕实录（Windows）
+
+- [全仓非图形验证](<../.tmp/typography-integrated-verify.log>) `python -B tools/verify.py --no-restore` 退出 0；其后包含 PNG 尺寸核对的最终托管适配重新生成谱包，七幕专项采样再通过。
+- [作者端栅格回归](<../tools/storyboard-text/test_bake.py>) 11 项通过，覆盖真实字体混排、字距、连字边界、前后及独立层、渐变坐标、像素复验和输出上限；命令行也用显式指定的不同字体跑通。C++20 适配经 GCC／Clang 严格警告构建，真实 C++ 附件与 C# 绑定包的 51 张 PNG 逐字节一致（不是两份整场脚本等价）。[演出集成采样](<../tools/core-tests/Storyboard/StoryboardTypographyTests.cs>)核对七幕的独立透明度、绘制顺序、倒跳和半开区间，包不含原字体或中间清单。
+- **实际窗口录制**：[Lumen Type Foundry](<../tmp_shots/lumen-type-foundry/Lumen-Type-Foundry.mp4>)用原创曲谱与合成音频、Godot Mono／Vulkan Forward Mobile、Auto、背景 Dim 50%，1920×1080／60 FPS，38.9 秒（2,334 帧），立体声；通过完整解码。预检活动峰值 13 槽／1,750,528 B；[录制账本](<../tmp_shots/lumen-type-foundry/capture.log>)记到 51 次贴图上传、0 资源缺帧，退出有 2 个 ObjectDB 未释放警告。固定帧录制不是实时 FPS、物理显存、移动端或用户验收。未使用参考曲或素材，未导出产品包。
+
+### 2026-12-01 · Storyboard 作者工具与背景压暗（Windows）
+
+- [全仓非图形验证](<../.tmp/storyboard-authoring-verify.log>) `python -B tools/verify.py --no-restore` 退出 0；客户端、Godot 制谱舞台与 Shell 构建 0 错误。发布辅助回归使用夹具，未导出发行包。
+- [SDK 核心用例](<../tools/core-tests/Storyboard/StoryboardSdkTests.cs>)及 C++ 作者／传输回归通过。Clang 和 GCC 的[双语言对照](<../tools/storyboard-sdk-cpp/examples/run_parity.py>)分别比较 725 个共享采样时刻及 8 个相同的非脚本文件，覆盖精确锚点、同刻独立身份、重复格、乱序序列；拒绝非法格号、越界与超限。不要求 C# 与 C++ 的 UVSB 字节相同。
+- [Type Study 与 Sweep Study](<../tools/core-tests/Storyboard/StoryboardAuthorSampleTests.cs>)通过 `--storyboard-author-samples`；同一录音位置倒跳重现文字裁口与灯光，文字出现区间和逐词切换边界正确，连续填色两侧裁口互补。Type Study 的五张 PNG 已本地解码核对，`check-pack` 无诊断，预检峰值 2 个纹理槽、192,000 字节；不把估算当作实测显存或整首歌词预算。
+- [Godot 无窗口 HUD 场景](<../client/scenes/verification/gameplay_hud.tscn>)报告 `GAMEPLAY_BACKGROUND_DIM_NATIVE`、`STORYBOARD_HUD_NATIVE`、`GAMEPLAY_HUD_NATIVE` 通过，核对 0／50／100%、背景和视频下层以及音符／判定线／HUD 上层，含回退。这一项不覆盖 GPU 像素。
+- **用户要求录制后的窗口补验**：Windows Godot 4.7.1 Mono／Vulkan Forward Mobile（RTX 4060 Laptop），隔离用户配置，用正式游玩场景、Auto 与固定录制帧率采集原创 Type Study 和 Switchyard。[演示剪辑](<../tmp_shots/storyboard-authoring-20261201/UV-Storyboard-Authoring-Demo.mp4>)为 1920×1080／60 FPS、29.47 秒、H.264／立体声 AAC，通过完整解码。Dim 同帧对照中，背景像素 RGB 从 `(16,33,54)` 降为 `(8,16,26)` 与 `(0,0,0)`，判定线、音符、特效和 HUD 可见。四次均完整写出录像；片段结束退出时记录了 2 个 ObjectDB 实例未释放的警告。未测实时性能、Android、发行包或用户实机验收。
+
 ### 2026-11-30 · 工具目录整理（Windows）
 
 - [全仓非图形验证](<../.tmp/tools-cleanup-verify.log>) `python -B tools/verify.py --no-restore` 退出 0；包含旧谱统计 5 项和 Storyboard profile 5 项，APK/Windows 发布辅助回归只用合成夹具，不出候选包。发布测试减少的 2 项仅对应退役的旧谱打包和分段下载脚本。

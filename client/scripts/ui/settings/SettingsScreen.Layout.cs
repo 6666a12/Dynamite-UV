@@ -79,18 +79,22 @@ public partial class SettingsScreen
     {
         var s=GameSession.Settings;
         // Only the Internal display tab needs denser rows for its extra settings.
+        var showStoryboardSettings = ChartPack.IsEditorOrInternal;
         Control DisplayRow(int index, string name, string? description = null) =>
-            Row(root, index, name, description, height: ChartPack.IsEditorOrInternal ? 104 : RowHeight);
+            Row(root, index, name, description, height: showStoryboardSettings ? 104 : RowHeight);
         AddSegments(DisplayRow(0,"界面动效"),MotionNames,()=> (int)s.MotionMode,
             n=>s.MotionMode=n switch {1=>UiMotionMode.Reduced,2=>UiMotionMode.Off,_=>UiMotionMode.Full},"Motion");
-        if (ChartPack.IsEditorOrInternal)
+        if (showStoryboardSettings)
         {
             AddToggle(DisplayRow(1,"Storyboard","本地演出需要完整界面动效；关闭演出不影响命中反馈。"),
                 ()=>s.StoryboardEnabled,()=>s.StoryboardEnabled=!s.StoryboardEnabled,"Storyboard");
             AddToggle(DisplayRow(2,"允许演出改变游玩界面","关闭后保留默认 HUD 和判定线，背景、视频及其他演出照常。"),
                 ()=>s.StoryboardHudEnabled,()=>s.StoryboardHudEnabled=!s.StoryboardHudEnabled,"StoryboardHud");
-            AddSlider(DisplayRow(3,"演出亮度","只调暗演出及其替换底色；降低亮度不会停用演出。"),Teal,0,100,
-                ()=>s.StoryboardBrightnessPercent,v=>s.StoryboardBrightnessPercent=v,id:"StoryboardBrightness");
+        }
+        AddSlider(DisplayRow(showStoryboardSettings ? 3 : 1,"背景压暗","0% 不压暗，100% 背景全黑；音符、判定线和 HUD 不受影响。"),Teal,0,100,
+            ()=>s.BackgroundDimPercent,v=>s.BackgroundDimPercent=v,id:"BackgroundDim");
+        if (showStoryboardSettings)
+        {
             AddSegments(DisplayRow(4,"演出内存预算","两档均最多驻留 128 张物理纹理；下一局生效。"),
                 ["128 MiB", "256 MiB"], ()=>s.EffectiveStoryboardMemoryMiB == 128 ? 0 : 1,
                 n=>s.StoryboardMemoryMiB = n == 0 ? 128 : 256,"StoryboardMemory");

@@ -53,27 +53,26 @@ internal sealed class ParticleGraph
             var spec = source.Emitter!;
             var links = new ParticleBranch[spec.DeathRoutes.Length];
             var life = spec.LifeMaxMs / 1000d;
-            var horizon = life;
+            long horizonMs = spec.LifeMaxMs;
             int count = 1;
             var ops = (long)Math.Ceiling(life * ForceStepsPerSecond) * spec.Fields.Sum(f => 2 + f.Ax.Cost + f.Ay.Cost) * 2;
             for (var i = 0; i < links.Length; i++)
             {
                 var route = spec.DeathRoutes[i];
                 if (!resolved.TryGetValue(route.TemplateId, out var child)) throw Unknown(source, route);
-                var delay = route.DelayMs / 1000d;
-                horizon = Math.Max(horizon, life + delay + child.Horizon);
+                horizonMs = Math.Max(horizonMs, (long)spec.LifeMaxMs + route.DelayMs + child.HorizonMs);
                 var nextCount = count + (long)route.Count * child.SubtreeCount;
                 if (nextCount > StoryboardLimits.MaxParticleCandidates)
                     throw new StoryboardError("UVSB002", route.Point, source.Id,
                         $"Particle death branch '{route.TemplateId}' expands beyond the {StoryboardLimits.MaxParticleCandidates} particle work limit per ancestor.");
                 count = (int)nextCount;
                 ops += route.Count * child.SubtreeFieldOperations;
-                links[i] = new(child, route.Count, delay, route.InheritVelocity);
+                links[i] = new(child, route.Count, route.DelayMs, route.InheritVelocity);
             }
             if (ops > MaxFieldOperationsPerSample)
                 throw new StoryboardError("UVSB002", source.Point, source.Id,
                     "Particle fields and descendants exceed the integration work budget per ancestor.");
-            return new(source.Id, source.ImageId, spec, links, horizon, count, ops);
+            return new(source.Id, source.ImageId, spec, links, horizonMs, count, ops);
         }
     }
 
@@ -82,12 +81,12 @@ internal sealed class ParticleGraph
 }
 
 internal sealed class ParticleType(string id, string? imageId, EmitterSpec spec, ParticleBranch[] branches,
-    double horizon, int subtreeCount, long subtreeFieldOperations)
+    long horizonMs, int subtreeCount, long subtreeFieldOperations)
 {
     internal string? ImageId { get; } = imageId;
     internal EmitterSpec Spec { get; } = spec;
     internal ParticleBranch[] Branches { get; } = branches;
-    internal double Horizon { get; } = horizon;
+    internal long HorizonMs { get; } = horizonMs;
     internal int SubtreeCount { get; } = subtreeCount;
     internal long SubtreeFieldOperations { get; } = subtreeFieldOperations;
     internal Vector2 Acceleration { get; } = spec.Gravity + spec.Wind;
@@ -102,4 +101,4 @@ internal sealed class ParticleType(string id, string? imageId, EmitterSpec spec,
     }
 }
 
-internal readonly record struct ParticleBranch(ParticleType Child, int Count, double Delay, double InheritVelocity);
+internal readonly record struct ParticleBranch(ParticleType Child, int Count, int DelayMs, double InheritVelocity);

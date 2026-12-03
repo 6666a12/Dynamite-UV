@@ -8,6 +8,11 @@ namespace DynamiteUniverse.Game;
 /// <summary>Visual-only stage used by gameplay and the chart editor. It has no judgement or input state.</summary>
 public partial class GameplayStageRenderer : Node2D
 {
+    // Leave a dedicated layer between the full background composite and the judgment lines (-3).
+    public const int BackgroundDimZIndex = -4;
+    private const int StoryboardZIndex = BackgroundDimZIndex - 1;
+    private const int BackdropZIndex = StoryboardZIndex - 1;
+
     private readonly Dictionary<int, NoteView> _views = new();
     private readonly List<(Note From, Note To, Polygon2D Body, SustainOutline? Frame)> _links = new();
     private int _curvedLinkCount;
@@ -122,7 +127,7 @@ public partial class GameplayStageRenderer : Node2D
 
     private Node2D CreateBackdropLayer()
     {
-        var layer = new Node2D { Name = "CommunityStageBackdrop", ZIndex = -5 };
+        var layer = new Node2D { Name = "CommunityStageBackdrop", ZIndex = BackdropZIndex };
         AddChild(layer);
         return layer;
     }
@@ -133,7 +138,7 @@ public partial class GameplayStageRenderer : Node2D
         var gray = Math.Clamp(brightness, 0f, 1f);
         var slot = new Node2D
         {
-            Name = "StoryboardLayer", ZIndex = -4, Position = new(0, -stageOffsetY),
+            Name = "StoryboardLayer", ZIndex = StoryboardZIndex, Position = new(0, -stageOffsetY),
             // Modulate the RGB of children, without exposing the hidden or retained background through alpha.
             Modulate = new Color(gray, gray, gray, 1f),
         };

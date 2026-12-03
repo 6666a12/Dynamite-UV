@@ -27,6 +27,13 @@ internal static class EditorExportSnapshotTests
 
             var source = Path.Combine(root, "saved source");
             session.Save(source);
+            var board = Directory.CreateDirectory(Path.Combine(source, "storyboard")).FullName;
+            File.WriteAllText(Path.Combine(board, "index.json"), "{\"version\":0,\"charts\":{\"mega\":\"show.uvsb\"}}");
+            File.WriteAllText(Path.Combine(board, "show.uvsb"), "storyboard 0\n");
+            File.WriteAllBytes(Path.Combine(board, "private-author-media.mp4"), [1, 2, 3]);
+            document = session.Open(source); document.SelectChart("mega");
+            Check(document.InspectChartCopy("mega", "copy").Effect == EditorBindingEffect.LeaveCopyUnbound,
+                "recording exclusion is exercised on an actually bound source difficulty");
             var originalFiles = TreeHashes(source);
             var pendingWave = Path.Combine(root, "new unsaved.wav");
             PersistenceFixture.WriteWave(pendingWave, 410);

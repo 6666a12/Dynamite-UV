@@ -22,7 +22,7 @@ internal static class WriterRecoveryTests
             foreach (var point in new[] { "before-compare", "prepared", "backed-up@audio.wav", "installed@audio.wav",
                 "backed-up@art.png", "installed@art.png", "backed-up@chart_hard.json", "installed@chart_hard.json",
                 "backed-up@charts/new.json", "installed@charts/new.json", "backed-up@meta.json", "installed@meta.json",
-                "before-commit", "committed", "cleanup" }) CrashBoundary(suite, point);
+                "backed-up@storyboard/index.json", "installed@storyboard/index.json", "before-commit", "committed", "cleanup" }) CrashBoundary(suite, point);
             ForgedAndDamagedJournals(suite);
         });
         CommittedCleanupWarnings();
@@ -97,8 +97,12 @@ internal static class WriterRecoveryTests
     private static V2PackageWriteRequest Changed(string dir)
     {
         var r = Original(dir);
+        var bound = File.Exists(Path.Combine(r.SourceDirectory, WriterPlan.Index));
+        var id = bound ? "renamed" : "hard";
         return r with { Pack = r.Pack with { Title = "complete next generation", Cover = null,
-            Charts = r.Pack.Charts.Select(e => e.Id == "hard" ? e with { File = "charts/new.json" } : e).ToArray() },
+            Charts = r.Pack.Charts.Select(e => e.Id == "hard" ? e with { Id = id, File = "charts/new.json" } : e).ToArray() },
+            Charts = r.Charts.Values.Select(c => c.ChartId == "hard" ? c with { ChartId = id } : c).ToDictionary(c => c.ChartId),
+            StoryboardIndexReplacement = bound ? "{\"version\":0,\"charts\":{\"renamed\":\"show.uvsb\"}}"u8.ToArray() : null,
             ExternalResources = [new(Path.Combine(dir, "external.wav"), "audio.wav")], RemovableMedia = new HashSet<string> { "art.png" } };
     }
 
@@ -210,7 +214,11 @@ internal static class WriterRecoveryTests
 
     private static void CrashBoundary(string suite, string point)
     {
-        var dir = Fixture(suite); var changed = Changed(dir); var root = changed.SourceDirectory;
+        var dir = Fixture(suite); var root = Path.Combine(dir, "pack");
+        var board = Directory.CreateDirectory(Path.Combine(root, "storyboard")).FullName;
+        File.WriteAllText(Path.Combine(board, "index.json"), "{\"version\":0,\"charts\":{\"hard\":\"show.uvsb\"}}");
+        File.WriteAllText(Path.Combine(board, "show.uvsb"), "storyboard 0\n");
+        var changed = Changed(dir);
         var newCopy = V2PackageWriter.Write(changed with { DestinationDirectory = Path.Combine(dir, "reference-new") });
         Check(newCopy.DestructionEpoch is null && V2PackageWriter.GetDestructionEpoch(root) is null, "Save As does not invalidate source drafts");
         KillAt(dir, point, point == "backed-up@audio.wav" ? () =>

@@ -15,7 +15,7 @@ internal sealed class StoryboardDecoder
     private readonly Dictionary<string, FragmentDeclaration> _fragments = new(StringComparer.Ordinal);
     private readonly StoryboardCustomEasings _customEasings = new();
     // Index a trie by (parent ID, segment) rather than keeping a string for every full prefix.
-    private readonly Dictionary<PathSegment, (string Spelling, int Id)> _pathSpellings = new(new PathSegmentComparer());
+    private readonly Dictionary<PathSegment, (string Spelling, int Id, bool IsFile)> _pathSpellings = new(new PathSegmentComparer());
     private int _assetCount;
     private int _repeatCount;
 
@@ -274,7 +274,7 @@ internal sealed class StoryboardDecoder
         var text = Text(input, path);
         if (text.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
             throw input.Error(path.Point, "Use a 'video-asset' declaration for MP4 files.", "UVSB031");
-        ValidatePath(input, path.Point, text);
+        ValidatePath(input, path.Point, text, ".png");
         input.Leaf();
         return new(id, text, node.Point);
     }
@@ -287,9 +287,7 @@ internal sealed class StoryboardDecoder
             throw input.Error(node.Point, "Video asset count limit exceeded.", "UVSB002");
         var file = input.Require("file");
         var path = Text(input, file);
-        try { StoryboardLocalFiles.ValidatePath(path, ".mp4"); }
-        catch (InvalidDataException error) { throw input.Error(file.Point, error.Message, "UVSB031"); }
-        ValidatePath(input, file.Point, path);
+        ValidatePath(input, file.Point, path, ".mp4");
         input.Leaf();
         if (!assets.TryAdd(id, new(new(id, path), node.Point)))
             throw input.Error(input.Argument(0).Point, $"Duplicate video asset ID '{id}'.", "UVSB070");
@@ -333,28 +331,29 @@ internal sealed class StoryboardDecoder
             throw input.Error(input.Argument(0).Point, $"Duplicate image ID '{id}'.", "UVSB030");
     }
 
-    private void ValidatePath(NodeInput input, SourcePoint point, string path)
+    private void ValidatePath(NodeInput input, SourcePoint point, string path, string extension)
     {
-        if (path.Length == 0 || path.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format) ||
-            path.IndexOfAny(['\\', ':', '*', '?', '"', '<', '>', '|']) >= 0)
-            throw input.Error(point, "Asset file must be a portable, relative path with '/' separators.", "UVSB031");
+        string[] parts;
+        try { parts = StoryboardLocalFiles.ValidatePath(path, extension); }
+        catch (InvalidDataException error) { throw input.Error(point, error.Message, "UVSB031"); }
         var parent = 0;
-        foreach (var part in path.Split('/'))
+        for (var i = 0; i < parts.Length; ++i)
         {
-            if (part.Length == 0 || part.Length > 255 || part is "." or ".." ||
-                part[0] == ' ' || part[^1] is '.' or ' ' || IsReservedDevice(part))
-                throw input.Error(point, "Asset path has an empty, reserved or escaping segment.", "UVSB031");
+            var part = parts[i];
+            var isFile = i == parts.Length - 1;
             var segment = new PathSegment(parent, part);
             if (_pathSpellings.TryGetValue(segment, out var existing))
             {
                 if (!StringComparer.Ordinal.Equals(existing.Spelling, part))
                     throw input.Error(point, $"Asset path segment '{part}' has a case collision with '{existing.Spelling}'.", "UVSB031");
+                if (existing.IsFile != isFile)
+                    throw input.Error(point, $"Asset path segment '{part}' is declared as both file and directory.", "UVSB031");
                 parent = existing.Id;
             }
             else
             {
                 parent = _pathSpellings.Count + 1;
-                _pathSpellings.Add(segment, (part, parent));
+                _pathSpellings.Add(segment, (part, parent, isFile));
             }
         }
     }
@@ -368,16 +367,6 @@ internal sealed class StoryboardDecoder
 
         public int GetHashCode(PathSegment segment) =>
             HashCode.Combine(segment.Parent, StringComparer.OrdinalIgnoreCase.GetHashCode(segment.Name));
-    }
-
-    private static bool IsReservedDevice(string part)
-    {
-        var dot = part.IndexOf('.');
-        var name = (dot < 0 ? part : part[..dot]).TrimEnd(' ').ToUpperInvariant();
-        return name is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
-            name.Length == 4 && (name.StartsWith("COM", StringComparison.Ordinal) ||
-                name.StartsWith("LPT", StringComparison.Ordinal)) &&
-            name[3] is >= '0' and <= '9' or '\u00b9' or '\u00b2' or '\u00b3';
     }
 
     private SceneNode ReadScene(KdlNode node, Clock? inheritedClock, ExactBarTime? clipDuration, string? parentId,
@@ -1158,8 +1147,18 @@ internal sealed class StoryboardDecoder
         return id;
     }
 
-    internal static bool IsValidId(string id) => id is { Length: >= 1 and <= 128 } && id == id.Trim() &&
-        !id.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
+    internal static bool IsValidId(string id)
+    {
+        if (id is not { Length: >= 1 and <= 128 } || id != id.Trim()) return false;
+        for (var index = 0; index < id.Length;)
+        {
+            if (!System.Text.Rune.TryGetRuneAt(id, index, out var rune) || System.Text.Rune.GetUnicodeCategory(rune) is
+                UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+                return false;
+            index += rune.Utf16SequenceLength;
+        }
+        return true;
+    }
 
     private static string Text(NodeInput input, KdlValue value) => value.Kind == KdlKind.String ? value.Text
         : throw input.Error(value.Point, "Expected a double-quoted string.");

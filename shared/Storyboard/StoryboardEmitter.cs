@@ -4,31 +4,33 @@ using DynamiteUniverse.Shared.Chart.V2;
 namespace DynamiteUniverse.Shared.Storyboard;
 
 /// <summary>Continuous births are addressed by ordinal; descendants are sought from bounded ancestral windows.</summary>
-internal sealed class SamplerEmitter(ParticleType root, double from, long continuousCount, CompiledBurst[] bursts,
+internal sealed class SamplerEmitter(ParticleType root, ParticleOrigin origin, long continuousCount, CompiledBurst[] bursts,
     Dictionary<string, StoryboardImage> images, ParticleImageUse[] imageUses)
 {
-    internal double From { get; } = from;
+    internal ParticleOrigin Origin { get; } = origin;
     internal long ContinuousCount { get; } = continuousCount;
     internal CompiledBurst[] Bursts { get; } = bursts;
-    internal double MaxLife => root.Horizon;
     internal ParticleImageUse[] ImageUses { get; } = imageUses;
-    private readonly double _firstBirth = continuousCount != 0 ? from : bursts[0].At;
-    private readonly double _lastDeath = Math.Max(continuousCount != 0 ? from + (continuousCount - 1) / root.Spec.Rate : double.NegativeInfinity,
-        bursts.Length != 0 ? bursts[^1].At : double.NegativeInfinity) + root.Horizon;
+    private readonly double _firstBirth = continuousCount != 0 ? origin.Seconds : bursts[0].Origin.Seconds;
+    private readonly double _lastDeath = Math.Max(continuousCount != 0 ? origin.RateBirth(continuousCount - 1, root.Spec.Rate).After(root.HorizonMs) : double.NegativeInfinity,
+        bursts.Length != 0 ? bursts[^1].Origin.After(root.HorizonMs) : double.NegativeInfinity);
     internal double PlaybackEndSeconds => _lastDeath;
     private readonly List<Pending>? _stack = root.Branches.Length != 0 ? [] : null;
-    internal double BirthAt(long ordinal) => From + ordinal / root.Spec.Rate;
+    internal ParticleOrigin BirthAt(long ordinal) => Origin.RateBirth(ordinal, root.Spec.Rate);
 
-    internal static SamplerEmitter Compile(SceneNode node, ParticleType type, Func<ExactBarTime, SourcePoint, double> secondsAt,
+    internal static SamplerEmitter Compile(SceneNode node, ParticleType type, Func<ExactBarTime, SourcePoint, SamplerMoment> momentAt,
         List<ParticleBudgetEdge> edges, Func<string, StoryboardImage>? bindImage = null)
     {
         var spec = node.Emitter!;
         var active = node.Active!.Value;
-        var from = secondsAt(active.From, node.Point);
-        var until = secondsAt(active.Until, node.Point);
+        ParticleOrigin At(ExactBarTime time, SourcePoint point) => new(momentAt(time, point));
+        var origin = At(active.From, node.Point);
+        var from = origin.Seconds;
+        var until = momentAt(active.Until, node.Point).Seconds;
         if (!(from < until) || !double.IsFinite(from) || !double.IsFinite(until))
             throw new StoryboardError("UVSB052", node.Point, node.Id, "Emitter active edges cannot be distinguished in media seconds.");
-        var magnitude = Math.Max(Math.Abs(from), Math.Abs(until)) + type.Horizon;
+        var horizonSeconds = type.HorizonMs / 1000d;
+        var magnitude = Math.Max(Math.Abs(from), Math.Abs(until)) + horizonSeconds;
         if (Math.BitIncrement(magnitude) - magnitude >= 1d / 131_072)
             throw new StoryboardError("UVSB052", node.Point, node.Id, "Emitter timing is too far from the media origin to resolve particle births.");
 
@@ -37,33 +39,33 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
         if (spec.Rate > 0)
         {
             var raw = (until - from) * spec.Rate;
-            count = LowerBound((long)Math.Ceiling(raw) + 2, i => from + i / spec.Rate >= until);
+            count = LowerBound((long)Math.Ceiling(raw) + 2, i => origin.RateBirth(i, spec.Rate).Seconds >= until);
             if (count > 0)
             {
                 // Slack accounts for rounding of independently evaluated birth/death edges.
-                var bound = (long)Math.Min(count, Math.Ceiling(type.Horizon * spec.Rate) + 1);
-                AddBudget(from, from + (count - 1) / spec.Rate + type.Horizon, bound);
+                var bound = (long)Math.Min(count, Math.Ceiling(horizonSeconds * spec.Rate) + 1);
+                AddBudget(from, origin.RateBirth(count - 1, spec.Rate).After(type.HorizonMs), bound);
             }
         }
         for (var i = 0; i < bursts.Length; i++)
         {
             var burst = spec.Bursts[i];
-            var at = secondsAt(burst.At, burst.Point);
-            if (at < from || at >= until || (i > 0 && at <= bursts[i - 1].At))
+            var at = At(burst.At, burst.Point);
+            if (at.Seconds < from || at.Seconds >= until || (i > 0 && at.Seconds <= bursts[i - 1].Origin.Seconds))
                 throw new StoryboardError("UVSB052", burst.Point, node.Id, "Emitter burst edges cannot be distinguished in media seconds.");
             bursts[i] = new(at, burst.Count);
-            AddBudget(at, at + type.Horizon, burst.Count);
+            AddBudget(at.Seconds, at.After(type.HorizonMs), burst.Count);
         }
         var images = new Dictionary<string, StoryboardImage>(StringComparer.Ordinal);
-        var usage = new Dictionary<StoryboardImage, (double First, double Last)>();
+        var usage = new Dictionary<StoryboardImage, (long First, long Last)>();
         if (bindImage is not null)
         {
-            var pending = new Stack<(ParticleType Type, double Earliest, double Latest)>();
+            var pending = new Stack<(ParticleType Type, long Earliest, long Latest)>();
             pending.Push((type, 0, 0));
             while (pending.TryPop(out var path))
             {
                 var item = path.Type;
-                var end = path.Latest + item.Spec.LifeMaxMs / 1000d;
+                var end = path.Latest + item.Spec.LifeMaxMs;
                 if (item.ImageId is { } image)
                 {
                     if (!images.TryGetValue(image, out var resolved)) images.Add(image, resolved = bindImage(image));
@@ -71,10 +73,10 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
                         ? (Math.Min(old.First, path.Earliest), Math.Max(old.Last, end)) : (path.Earliest, end);
                 }
                 foreach (var branch in item.Branches)
-                    pending.Push((branch.Child, path.Earliest + item.Spec.LifeMinMs / 1000d + branch.Delay, end + branch.Delay));
+                    pending.Push((branch.Child, path.Earliest + item.Spec.LifeMinMs + branch.DelayMs, end + branch.DelayMs));
             }
         }
-        return new(type, from, count, bursts, images,
+        return new(type, origin, count, bursts, images,
             usage.Select(pair => new ParticleImageUse(pair.Key, pair.Value.First, pair.Value.Last)).ToArray());
 
         void AddBudget(double start, double end, long work)
@@ -100,17 +102,17 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
         for (var i = first; i < end; i++) SampleBirth(node.Id, BirthAt(i), seconds, (ulong)i, destination);
 
         var firstBurst = (int)FirstAfter(Bursts.Length, seconds, continuous: false, deathEdge: true);
-        for (var b = firstBurst; b < Bursts.Length && Bursts[b].At <= seconds; b++)
+        for (var b = firstBurst; b < Bursts.Length && Bursts[b].Origin.Seconds <= seconds; b++)
         {
             var burst = Bursts[b];
             for (var i = 0; i < burst.Count; i++)
-                SampleBirth(node.Id, burst.At, seconds, (1UL << 63) | ((ulong)(uint)b << 32) | (uint)i, destination);
+                SampleBirth(node.Id, burst.Origin, seconds, (1UL << 63) | ((ulong)(uint)b << 32) | (uint)i, destination);
         }
     }
 
-    private void SampleBirth(string id, double birth, double seconds, ulong ordinal, List<StoryboardDrawItem> destination)
+    private void SampleBirth(string id, ParticleOrigin birth, double seconds, ulong ordinal, List<StoryboardDrawItem> destination)
     {
-        var item = new Pending(root, birth, root.Seed ^ ordinal, default);
+        var item = new Pending(root, birth, 0, root.Seed ^ ordinal, default);
         if (_stack is null) SampleParticle(item, id, seconds, destination);
         else
         {
@@ -126,10 +128,13 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
 
     private void SampleParticle(Pending particle, string id, double seconds, List<StoryboardDrawItem> destination)
     {
-        var (type, birth, key, ancestor) = particle;
+        var (type, origin, bornMs, key, ancestor) = particle;
+        var birth = origin.After(bornMs);
         var spec = type.Spec;
-        var lifeSeconds = Mix(spec.LifeMinMs, spec.LifeMaxMs, Unit(key, 0)) / 1000;
-        var death = birth + lifeSeconds;
+        var lifeMs = Mix(spec.LifeMinMs, spec.LifeMaxMs, Unit(key, 0));
+        var lifeSeconds = lifeMs / 1000;
+        var deathMs = bornMs + lifeMs;
+        var death = origin.After(deathMs);
         if (seconds < death)
         {
             var age = seconds - birth;
@@ -167,13 +172,13 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
         for (var edge = type.Branches.Length - 1; edge >= 0; edge--)
         {
             var branch = type.Branches[edge];
-            var at = death + branch.Delay;
-            if (seconds < at || seconds >= at + branch.Child.Horizon) continue;
+            var childMs = deathMs + branch.DelayMs;
+            if (seconds < origin.After(childMs) || seconds >= origin.After(childMs + branch.Child.HorizonMs)) continue;
             end ??= StoryboardParticleMotion.At(type, Initial(spec, key, ancestor), birth, lifeSeconds);
             var state = end.Value with { Vx = end.Value.Vx * branch.InheritVelocity, Vy = end.Value.Vy * branch.InheritVelocity };
             var prefix = Hash(key ^ ((ulong)(uint)(edge + 1) << 32) ^ branch.Child.Seed);
             for (var i = branch.Count - 1; i >= 0; i--)
-                _stack!.Add(new(branch.Child, at, Hash(prefix ^ (uint)i), state));
+                _stack!.Add(new(branch.Child, origin, childMs, Hash(prefix ^ (uint)i), state));
         }
     }
 
@@ -225,12 +230,12 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
     {
         var lo = 0L;
         var hi = count;
-        var offset = deathEdge ? MaxLife : 0;
+        var offset = deathEdge ? root.HorizonMs : 0;
         while (lo < hi)
         {
             var mid = lo + (hi - lo) / 2;
-            var birth = continuous ? BirthAt(mid) : Bursts[(int)mid].At;
-            if (birth + offset > seconds) hi = mid;
+            var birth = continuous ? BirthAt(mid) : Bursts[(int)mid].Origin;
+            if (birth.After(offset) > seconds) hi = mid;
             else lo = mid + 1;
         }
         return lo;
@@ -261,9 +266,28 @@ internal sealed class SamplerEmitter(ParticleType root, double from, long contin
             return x ^ (x >> 31);
         }
     }
-    private readonly record struct Pending(ParticleType Type, double Birth, ulong Key, ParticleState Ancestor);
+    private readonly record struct Pending(ParticleType Type, ParticleOrigin Origin, double BornMs, ulong Key, ParticleState Ancestor);
 }
 
-internal readonly record struct ParticleImageUse(StoryboardImage Image, double First, double Last);
-internal readonly record struct CompiledBurst(double At, int Count);
+// One coordinate origin per root birth. Accumulate authored lifetimes and delays in milliseconds,
+// not as repeatedly rounded absolute seconds. Sampling, residency and the outro use the same edges.
+internal readonly record struct ParticleOrigin(SamplerMoment Anchor, double RateOffsetMs = 0)
+{
+    internal double Seconds => After(0);
+
+    internal double After(double descendantMs)
+    {
+        var ms = RateOffsetMs + descendantMs;
+        if (Anchor.Milliseconds >= 0) return (Anchor.Milliseconds + ms) / 1000d;
+        // For fixed grid offsets, use the exact Bar anchor (with the same midpoint fallback as
+        // sequence frames). Very large trial ordinals in a sparse-rate search need only compare late.
+        if (ms < 1L << 53 && ms == Math.Truncate(ms)) return Anchor.AfterMilliseconds((long)ms);
+        return Anchor.Seconds + ms / 1000d;
+    }
+
+    internal ParticleOrigin RateBirth(long ordinal, double rate) => ordinal == 0 ? this : new(Anchor, ordinal * 1000d / rate);
+}
+
+internal readonly record struct ParticleImageUse(StoryboardImage Image, long FirstMs, long LastMs);
+internal readonly record struct CompiledBurst(ParticleOrigin Origin, int Count);
 internal readonly record struct ParticleBudgetEdge(double At, long Delta, long Integration, SceneNode Source);

@@ -43,10 +43,21 @@ internal static class StoryboardLocalFiles
         if (relative.Length is 0 or > 1024 || extension is not null && !relative.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ||
             segments.Any(segment => segment.Length is 0 or > 255 || segment is "." or ".." ||
                 segment[0] == ' ' || segment[^1] is '.' or ' ' || IsDeviceName(segment) ||
-                segment.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format ||
-                    c is '\\' or ':' or '<' or '>' or '"' or '|' or '?' or '*')))
+                segment.IndexOfAny(['\\', ':', '<', '>', '"', '|', '?', '*']) >= 0 || InvalidCharacters(segment)))
             throw new InvalidDataException($"Unsafe {(extension is null ? "pack" : $"Storyboard {extension}")} path '{relative}'");
         return segments;
+    }
+
+    private static bool InvalidCharacters(ReadOnlySpan<char> text)
+    {
+        while (!text.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(text, out var rune, out var length) != System.Buffers.OperationStatus.Done ||
+                Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or
+                    UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) return true;
+            text = text[length..];
+        }
+        return false;
     }
 
     private static bool IsDeviceName(string segment)

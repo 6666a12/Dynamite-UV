@@ -16,7 +16,7 @@ public partial class StoryboardCanvas : Node2D
     private readonly Func<StoryboardImage, Texture2D?> _resolveTexture;
     internal Texture2D? ResolveTexture(StoryboardImage image) => _resolveTexture(image);
     internal Texture2D? ResolveRectTexture(in StoryboardDrawItem item) => item.Kind == StoryboardDrawKind.SoftParticle
-        ? StoryboardParticleTextures.Resolve(ParticleShape(item))
+        ? StoryboardParticleTextures.Prepared(ParticleShape(item))
         : item.Image is { } image ? ResolveTexture(image) : null;
     private static StoryboardParticleShape ParticleShape(in StoryboardDrawItem item) => item.ParticleShape ?? StoryboardParticleShape.SoftDot;
     public StoryboardGradientPage? Gradients { get; set; }
@@ -86,6 +86,7 @@ public partial class StoryboardCanvas : Node2D
             var filter = Filter(style);
             if (StoryboardParticleGlowDrawing.TryGet(style, out var glow))
             {
+                if (style.Kind == StoryboardDrawKind.SoftParticle) StoryboardParticleTextures.Prepare(ParticleShape(style));
                 var glowEnd = start + 1;
                 while (glowEnd < _items.Count && SameGlowRun(style, _items[glowEnd])) glowEnd++;
                 SubmitRun(run++, start, glowEnd, style.Blend, filter, batchable: false, glow);
@@ -100,6 +101,7 @@ public partial class StoryboardCanvas : Node2D
             {
                 var item = _items[end];
                 if (item.Blend != style.Blend || Filter(item) != filter || StoryboardParticleGlowDrawing.TryGet(item, out _)) break;
+                if (item.Kind == StoryboardDrawKind.SoftParticle) StoryboardParticleTextures.Prepare(ParticleShape(item));
                 if (canBatch && IsBatchableParticle(item))
                 {
                     var particleStart = end++;

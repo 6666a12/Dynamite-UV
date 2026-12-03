@@ -27,6 +27,7 @@ internal static class StoryboardSdkTests
             ValuesAndContext(root, check);
             Binding(root, check);
             AssetsAndSequence(root, check);
+            AuthoringHelpers(root, check);
             Videos(root, check);
             Hud(root, check);
             StudyParity(root, check);
@@ -256,6 +257,137 @@ internal static class StoryboardSdkTests
                 scene.Bars.Place("loop", fragment, B(4, 1, 8)).Repeat(2, duration);
                 scene.Bars.Fragment("unplaced", duration, body => body.Sprite("signal", spare).Active(B(0), B(0, 1, 4)));
             });
+        }
+    }
+
+    private static void AuthoringHelpers(string root, Action<bool, string> check)
+    {
+        var project = MakeDirectory(root, "author-helpers-project");
+        File.WriteAllBytes(Path.Combine(project, "sheet.png"), PngHeader(8, 4));
+        BuildResult Run(string name, StoryboardGenerator generate) =>
+            StoryboardBuild.Run(new(project, Path.Combine(root, "author-helper-" + name)), generate);
+
+        var loop = Run("loop", (ctx, scene) =>
+        {
+            var image = ctx.Assets.Register("image", "sheet.png");
+            var sheet = scene.GridSequence("cells", image, new(1, 0, 1, 1, 3, 2, 1, 1), [4, 0, 4],
+                SequenceMs.Fraction(1, 3), SequencePlayback.Loop);
+            scene.Bars.AnimatedSprite("spark", sheet).Active(B(0), B(1));
+        });
+        if (loop.Output is { } output)
+        {
+            var uvsb = File.ReadAllText(Path.Combine(output.RootDirectory, output.ScriptRelativePath));
+            check(uvsb.Contains("sequence mode=\"loop\"", StringComparison.Ordinal) &&
+                  uvsb.Contains("region \"cells:4\" asset=\"image\" x=3 y=2 width=1 height=1", StringComparison.Ordinal) &&
+                  uvsb.Split('\n', StringSplitOptions.TrimEntries).Where(line => line.StartsWith("frame ", StringComparison.Ordinal))
+                      .SequenceEqual(["frame \"cells:4\" duration-ms=\"1/3\"", "frame \"cells:0\" duration-ms=\"1/3\"", "frame \"cells:4\" duration-ms=\"1/3\""]) &&
+                  !uvsb.Contains("cells:5", StringComparison.Ordinal),
+                "UV SDK helpers: nonlinear fractional loop reuses a region and omits unselected cells");
+        }
+        else check(false, $"UV SDK helpers: grid loop did not build: {string.Join("; ", loop.Diagnostics)}");
+
+        void FailsGrid(string name, GridSheet grid, int[] indices, SequenceMs duration, string text, string file = "sheet.png")
+        {
+            var result = Run(name, (ctx, scene) =>
+            {
+                var image = ctx.Assets.Register("image", file);
+                try { _ = scene.GridSequence("cells", image, grid, indices, duration, SequencePlayback.Loop); }
+                catch (StoryboardAuthoringException) { }
+            });
+            check(IsFailure(result, BuildPhase.Generate, "UVSDK002") &&
+                result.Diagnostics[0].Detail.Message.Contains(text, StringComparison.Ordinal),
+                $"UV SDK helpers: grid failure cannot publish ({name})");
+        }
+        var one = new GridSheet(0, 0, 1, 1, 1, 1);
+        FailsGrid("index", one, [0, 1], SequenceMs.Of(1), "index 1 is out of range");
+        FailsGrid("negative-index", one, [-1], SequenceMs.Of(1), "index -1 is out of range");
+        FailsGrid("bounds", one with { Rows = int.MaxValue, GapY = int.MaxValue }, [0], SequenceMs.Of(1), "does not fit");
+        FailsGrid("empty", one, [], SequenceMs.Of(1), "at least one cell");
+        FailsGrid("duration", one, [0, 0, 0], SequenceMs.Fraction(86_400_001, 3), "duration limit exceeded");
+
+        var largeGrid = one with { Columns = 512, Rows = 512 };
+        File.WriteAllBytes(Path.Combine(project, "large-sheet.png"), PngHeader(512, 512));
+        var tinyMs = SequenceMs.Fraction(1, 1000);
+        FailsGrid("frame-budget", one, new int[262_145], tinyMs, "262144 frame entries");
+        FailsGrid("crop-budget", largeGrid, Enumerable.Range(0, 250_001).ToArray(), tinyMs, "250000 distinct cells", "large-sheet.png");
+        var repeated = Run("repeated-grid-boundary", (ctx, scene) =>
+        {
+            var image = ctx.Assets.Register("image", "large-sheet.png");
+            var seq = scene.GridSequence("cells", image, largeGrid, new int[262_144], tinyMs, SequencePlayback.OnceHold);
+            check(seq.Frames.Count == 262_144 && ReferenceEquals(seq.Frames[0], seq.Frames[^1]),
+                "UV SDK helpers: repeated indices count as frames but refer to only one crop");
+        });
+        check(repeated.Status == BuildStatus.Succeeded, "UV SDK helpers: inclusive frame boundary with one distinct cell");
+
+        using var stop = new CancellationTokenSource();
+        var stoppedInFrameCheck = false;
+        var cancelled = StoryboardBuild.Run(new(project, Path.Combine(root, "grid-cancel")), (ctx, scene) =>
+        {
+            var image = ctx.Assets.Register("image", "sheet.png");
+            var seq = scene.GridSequence("cells", image, one, new int[4096], tinyMs, SequencePlayback.Loop);
+            stop.Cancel();
+            // Call the frame walk directly; a check only at callback exit or in Region is not enough.
+            try { scene.CheckSequence(seq, "repeat", null); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { stoppedInFrameCheck = true; throw; }
+        }, stop.Token);
+        check(stoppedInFrameCheck && cancelled is { Status: BuildStatus.Cancelled, Output: null },
+            "UV SDK helpers: cancellation interrupts a repeated-cell sequence walk without publishing");
+
+        var quarter = BarDuration.Fraction(1, 4);
+        var duplicate = Run("duplicate", (_, scene) =>
+        {
+            var mark = scene.Bars.Fragment("mark", quarter, body => body.Rect("box", 2, 2).Active(B(0), B(0, 1, 4)));
+            try { scene.Bars.PlaceAnchors("same", mark, [PlacementAnchor.Beat(B(1, 1, 4)), PlacementAnchor.Beat(B(1, 2, 8))]); }
+            catch (StoryboardAuthoringException) { }
+        });
+        check(IsFailure(duplicate, BuildPhase.Generate, "UVSDK002") && duplicate.Diagnostics[0].Detail.ObjectId == "same:1+1/4",
+            "UV SDK helpers: duplicate reduced beat key reports the ordinary placement ID and fails the build");
+
+        var failingIterator = Run("iterator", (_, scene) =>
+        {
+            var mark = scene.Media.Fragment("mark", MsDuration.Of(10), body => body.Rect("box", 2, 2).Active(M(0), M(10)));
+            try { scene.Media.PlaceAnchors("batch", mark, FailingAnchors()); }
+            catch (InvalidOperationException) { }
+        });
+        check(IsFailure(failingIterator, BuildPhase.Generate, "UVSDK003") &&
+              failingIterator.Diagnostics[0].Detail.Message.Contains("iterator failed", StringComparison.Ordinal),
+            "UV SDK helpers: a caught lazy anchor producer exception cannot publish a partial batch");
+
+        var tooMany = Run("anchor-budget", (_, scene) =>
+        {
+            var mark = scene.Media.Fragment("mark", MsDuration.Of(10), body => body.Rect("box", 2, 2).Active(M(0), M(10)));
+            try { scene.Media.PlaceAnchors("batch", mark, Anchors(4097, throwOnExhaustion: true)); }
+            catch (StoryboardAuthoringException) { }
+        });
+        check(IsFailure(tooMany, BuildPhase.Generate, "UVSDK002") &&
+              tooMany.Diagnostics[0].Detail.Message.Contains("Total clip repetition limit exceeded", StringComparison.Ordinal),
+            "UV SDK helpers: one oversized lazy batch stops at item 4097, even if the author catches the error");
+        var atLimit = Run("anchor-boundary", (_, scene) =>
+        {
+            var mark = scene.Media.Fragment("mark", MsDuration.Of(10), body => body.Rect("box", 2, 2).Active(M(0), M(10)));
+            scene.Media.PlaceAnchors("batch", mark, Anchors(4096));
+        });
+        check(atLimit.Status == BuildStatus.Succeeded, "UV SDK helpers: exactly 4096 anchor placements remain valid");
+        var combined = Run("anchor-combined-budget", (_, scene) =>
+        {
+            var mark = scene.Media.Fragment("mark", MsDuration.Of(10), body => body.Rect("box", 2, 2).Active(M(0), M(10)));
+            scene.Media.Place("ordinary", mark, M(0)).Repeat(4096, MsDuration.Of(10));
+            scene.Media.PlaceAnchors("batch", mark, Anchors(1));
+        });
+        check(IsFailure(combined, BuildPhase.SourceCheck, "UVSB002") &&
+              combined.Diagnostics[0].Detail.Message.Contains("Total clip repetition limit exceeded", StringComparison.Ordinal),
+            "UV SDK helpers: ordinary repeats and a valid batch still share the aggregate decoder budget");
+
+        static IEnumerable<PlacementAnchor<MediaMs>> Anchors(int count, bool throwOnExhaustion = false)
+        {
+            for (var i = 0; i < count; i++) yield return new(i.ToString(CultureInfo.InvariantCulture), M(i * 10));
+            if (throwOnExhaustion) throw new InvalidOperationException("advanced past anchor 4097");
+        }
+
+        static IEnumerable<PlacementAnchor<MediaMs>> FailingAnchors()
+        {
+            yield return new("first", M(100));
+            throw new InvalidOperationException("iterator failed");
         }
     }
 

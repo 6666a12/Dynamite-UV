@@ -452,6 +452,13 @@ internal static class StoryboardTests
                 $"UVSB reject: {label}");
         }
 
+        foreach (var kind in new[] { "fragment", "emitter", "particle-template", "video", "video-asset" })
+            check(StoryboardDocument.Parse($"storyboard 0\n{kind} \"owner\" x=1 x=2", "diagnostic.uvsb").Diagnostic is
+                { Code: "UVSB003", Line: 2, ObjectId: "owner" }, $"UVSB KDL: lexical duplicate keeps {kind} owner");
+        check(StoryboardDocument.Parse("storyboard 0; group \"a\\u{E0001}b\" clock=\"media-ms\"", "id.uvsb").Diagnostic is { Code: "UVSB020" } &&
+              StoryboardDocument.Parse("storyboard 0; group \"a\\u{20000}b\" clock=\"media-ms\"", "id.uvsb").Value is not null,
+            "UVSB identifiers: reject supplementary Unicode formatting characters, allow supplementary letters");
+
         var region = Parse("storyboard 0; asset \"Sheet\" file=\"a.png\"; region \"r\" asset=\"Sheet\" x=2 y=0 width=1 height=1");
         check(StoryboardSampler.Compile(region, NoTextures).Diagnostic is { Code: "UVSB050", ObjectId: "Sheet" }, "UVSB bind reject: missing metadata");
         check(StoryboardSampler.Compile(region, new Dictionary<string, StoryboardTextureSize>(StringComparer.OrdinalIgnoreCase)

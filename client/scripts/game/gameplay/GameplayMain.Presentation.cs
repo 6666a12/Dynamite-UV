@@ -1,5 +1,6 @@
 using Godot;
 using DynamiteUniverse.Ui;
+using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Score;
 using DynamiteUniverse.Shared.Judge;
 namespace DynamiteUniverse.Game;
@@ -62,6 +63,12 @@ public partial class GameplayMain
 		};
 		_stageRoot.AddChild(sharedStage);
 		sharedStage.BuildCommunityStageChrome(StageOffsetY, gameplayHud: true, backdropMode: backdropMode);
+		var dim = GameSession.Settings.BackgroundDimPercent;
+		if (_verification is not null && int.TryParse(System.Environment.GetEnvironmentVariable("DUV_BACKGROUND_DIM"), out var verificationDim))
+			dim = verificationDim;
+		// Sibling, not a child: entry animates StageVisuals.Modulate.A. Applying that
+		// alpha to the dim as well would reveal the background even at 100% Dim.
+		AddChild(CreateBackgroundDim(dim));
 		// Gameplay-owned judgement state still controls spawn/recycle, but its
 		// NoteView and sustain children now live in the shared stage layer.
 		_noteRoot = sharedStage.NoteLayer;
@@ -69,6 +76,17 @@ public partial class GameplayMain
 		BuildHud();
 		BuildPauseMenu();
 		BuildResultLayer();
+	}
+	// Draw once over the composite so authored alpha and additive blending are left intact.
+	internal static ColorRect CreateBackgroundDim(int percent)
+	{
+		var opacity = Math.Clamp(percent, 0, 100) / 100f;
+		return new ColorRect
+		{
+			Name = "BackgroundDim", Size = new(GameplayStageGeometry.DesignWidth, GameplayStageGeometry.DesignHeight),
+			ZIndex = GameplayStageRenderer.BackgroundDimZIndex, Color = new Color(0f, 0f, 0f, opacity),
+			Visible = opacity > 0f, MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
 	}
 	private void BuildPauseMenu() =>
 		_pause = new GameplayPauseOverlay(this, PresentationMotionProfile, () => _finished,

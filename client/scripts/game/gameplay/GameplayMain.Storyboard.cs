@@ -20,7 +20,6 @@ public partial class GameplayMain
         string? Setting(string name) => _verification is not null ? Environment.GetEnvironmentVariable(name) : null;
         var skip = Setting("DUV_STORYBOARD_OFF") == "1";
         var batch = Setting("DUV_STORYBOARD_NO_BATCH") != "1";
-        int? brightnessOverride = int.TryParse(Setting("DUV_STORYBOARD_BRIGHTNESS"), out var brightness) ? brightness : null;
         var tier = Setting("DUV_STORYBOARD_MEMORY_MIB") switch
         {
             "128" => 128, "256" => 256, _ => GameSession.Settings.EffectiveStoryboardMemoryMiB
@@ -29,7 +28,7 @@ public partial class GameplayMain
         if (Setting("DUV_STORYBOARD_ATLAS") == "1")
             Godot.GD.PushWarning("The old eager Storyboard atlas benchmark is unavailable in the streaming runtime");
         _storyboard = GameplayStoryboardSession.Mount(_storyboardPack, _loaded, _sharedStage,
-            StageOffsetY, _playback.AudioDurationSeconds, GameSession.Settings, skip, batch, brightnessOverride,
+            StageOffsetY, _playback.AudioDurationSeconds, GameSession.Settings, skip, batch,
             tier, lookahead, Setting("DUV_STORYBOARD_VIDEO_FILE"), gameplayHud: _hud);
         if (Setting("DUV_STORYBOARD_BENCH") == "1")
             _storyboardBenchmark = new StoryboardBenchmark(_run.ChartId, _storyboard is not null, skip, GetViewport());

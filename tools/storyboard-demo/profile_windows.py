@@ -152,7 +152,7 @@ def main() -> int:
     a.output.mkdir(parents=True)
     env = {key: val for key, val in os.environ.items() if not key.startswith(('DUV_VERIFY_', 'DUV_STORYBOARD_'))}
     env.update(DUV_VERIFY_MODE='v2', DUV_VERIFY_CHART_ID=a.chart, DUV_VERIFY_AUTO='1',
-               DUV_STORYBOARD_BENCH='1', DUV_STORYBOARD_GPU_PROFILE='1', DUV_STORYBOARD_BRIGHTNESS='100',
+               DUV_STORYBOARD_BENCH='1', DUV_STORYBOARD_GPU_PROFILE='1', DUV_BACKGROUND_DIM='0',
                DUV_STORYBOARD_BENCH_FROM=str(a.start), DUV_STORYBOARD_BENCH_UNTIL=str(a.until),
                DUV_VERIFY_FALL_SPEED_LEVEL=str(a.fall_speed_level), DYNAMITE_UNIVERSE_START_SEC=str(a.seek))
     cmd = [str(a.godot), '--path', 'client', '--resolution', a.resolution, '--screen', str(a.screen),

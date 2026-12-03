@@ -16,6 +16,12 @@ static_assert(!can_emit<group_builder<media_ms, ms_duration>> && !can_emit<body_
 static_assert(can_define_template<scene> && !can_define_template<root_scope<media_ms, ms_duration>>);
 static_assert(!has_active<particle_template_builder> && !has_rate<particle_template_builder> && !has_burst<particle_template_builder>);
 
+template<class Scope> concept takes_bar_anchors = requires(Scope& scope, const std::vector<anchored_placement<bar_time>>& batch) {
+    scope.place_anchors("check", batch);
+};
+static_assert(takes_bar_anchors<root_scope<bar_time, bar_duration>> && takes_bar_anchors<group_builder<bar_time, bar_duration>>);
+static_assert(!takes_bar_anchors<root_scope<media_ms, ms_duration>> && !takes_bar_anchors<body_scope<bar_time, bar_duration>>);
+
 void check(bool condition, const char* subject) {
     if (!condition) throw std::runtime_error(std::string{"Parity fixture: unexpected "} + subject + ".");
 }
@@ -115,6 +121,31 @@ int main() {
                 .position(770, 400).scale(8, 8).sampling(sampling_mode::nearest);
         });
         sb.bars().place("pulse-repeat", frames, b(2)).repeat(3, quarter);
+
+        const auto note_mark = sb.bars().fragment("note-mark", bar_duration{1, 16}, [&](auto& body) {
+            body.rect("note-light", 11, 11).active(b(0), b(0, 1, 16));
+        });
+        const auto offbeat = sb.bars().fragment("offbeat-mark", bar_duration{1, 16}, [&](auto& body) {
+            body.ellipse("beat-light", 10, 10).active(b(0), b(0, 1, 16));
+        });
+        using bar_anchor = placement_anchor<bar_time>;
+        // Deliberately traverse both ranges in reverse compared with the managed author.
+        sb.bars().place_anchors("note-anchor", notes | std::views::reverse |
+            std::views::filter([](const auto& n) { return n.type != note_type::mine; }) |
+            std::views::transform([&](const auto& n) {
+                return anchored_placement<bar_time>{bar_anchor::note(n), note_mark, n.id == "a-line" ? 8 : -8};
+            }));
+        sb.bars().place_anchors("beat-anchor", grid | std::views::reverse | std::views::transform([&](auto t) {
+            return anchored_placement<bar_time>{bar_anchor::beat(t), chart->bpm_at(t) == 120 ? note_mark : offbeat};
+        }));
+        const auto tick = sb.media().fragment("media-tick", ms_duration{50}, [&](auto& body) {
+            body.rect("tick-light", 7, 7).active(m(0), m(50));
+        });
+        sb.media().group("tick-group").place_anchors("typed", tick, {{"exact", m(2900)}}, 7);
+
+        const auto sheet = sb.grid_sequence("sheet", image, {1, 0, 1, 1, 3, 2, 1, 1}, {4, 0, 4},
+            sequence_ms{1000, 3}, sequence_playback::once_hold, sequence_ms{250, 3});
+        sb.media().animated_sprite("sheet-sequence", sheet, 3).active(m(3000), m(4500));
         sb.bars().rect(notes[1].id, 10, 20).active(notes[1].time, notes[1].end_time);
         sb.bars().ellipse(notes[3].id, 18, 18).active(notes[3].time, notes[3].time + bar_duration{1, 8});
 

@@ -53,6 +53,21 @@ internal static class StoryboardValidationTests
         check(source.Value is null && source.Diagnostic is { Severity: StoryboardDiagnosticSeverity.Error, ObjectId: "cue" },
             "UVSB source check: still rejects undeclared image references");
 
+        // These are source-level failures: none needs the files or a chart to determine validity.
+        foreach (var declaration in new[] {
+            "asset \"art\" file=\"cover.jpg\"", "asset \"art\" file=\"cover\\u{e0001}.png\"",
+            "asset \"dir\" file=\"a.png\"; video-asset \"nested\" file=\"a.png/v.mp4\"",
+            "video-asset \"nested\" file=\"a.png/v.mp4\"; asset \"dir\" file=\"a.png\"" })
+        {
+            var text = "storyboard 0\n" + declaration;
+            File.WriteAllText(path, text);
+            check(StoryboardValidation.CheckSourceText(text, "draft").Diagnostic is { Code: "UVSB031", Line: 2 } &&
+                  StoryboardValidation.CheckSource(path).Diagnostic is { Code: "UVSB031", Line: 2 },
+                "UVSB draft and saved source agree on extension, Unicode and file/directory roles: " + declaration);
+        }
+        check(StoryboardValidation.CheckSourceText("storyboard 0\nasset \"one\" file=\"图/谱.PNG\"; asset \"alias\" file=\"图/谱.PNG\"").Value is not null,
+            "UVSB legitimate portable names and exact aliases still pass without a PNG read");
+
         // Replacement decoding would silently accept the bad byte inside a comment.
         WriteInvalidUtf8(path, "storyboard 0\n//", "\n");
         source = StoryboardValidation.CheckSource(path);
@@ -128,6 +143,33 @@ internal static class StoryboardValidationTests
         check(slow is { WorkingSet: { PeakSlots: 1, PeakSlotsAtSeconds: 2.25, PeakBytes: cropBytes, PeakBytesAtSeconds: 2.25 } } &&
               fast is { WorkingSet: { PeakSlots: 1, PeakSlotsAtSeconds: 0.5, PeakBytes: cropBytes, PeakBytesAtSeconds: 0.5 } },
             "UVSB pack check: shared script working sets use each chart's own BPM and audio offset");
+
+        var a = StoryboardValidation.OpenBoundPreview(pack, "pulse");
+        var b = StoryboardValidation.OpenBoundPreview(pack, "Pulse");
+        var draws = new List<StoryboardDrawItem>();
+        bool HasCue(StoryboardBoundPreview preview, double second)
+        {
+            preview.Sampler.Sample(second, draws);
+            return draws is [{ Id: "cue", Image.Crop.Width: 2, Image.Crop.Height: 3 }];
+        }
+        check(a.Preview is { RecordingDurationSeconds: 6, PlaybackEndSeconds: 4.25, AudioRelativePath: "tone.wav" } pa &&
+              b.Preview is { PlaybackEndSeconds: 1.5 } pb && pa.ScriptDirectory == Path.Combine(pack, "storyboard", "acts") &&
+              pa.Document.Assets["card"] == "textures/card.png" && a.Check.Charts.Single() == slow && b.Check.Charts.Single() == fast &&
+              !HasCue(pa, .5) && HasCue(pb, .5) && HasCue(pa, 2.25) && !HasCue(pa, 4.25) && HasCue(pa, 2.25),
+            "saved binding preview reuses exact chart timing, crop and nested source; reverse seek matches and end is exclusive");
+        WriteIndex(pack, """{"version":0,"charts":{"Pulse":"acts/cue.uvsb"}}""");
+        var unbound = StoryboardValidation.OpenBoundPreview(pack, "pulse");
+        check(unbound is { Preview: null, Check.IsValid: true } && unbound.Check.Charts.Single().Status == StoryboardChartCheckStatus.NotBound &&
+              StoryboardValidation.OpenBoundPreview(pack, "PULSE") is { Preview: null, Check.IsValid: false },
+            "read-only preview never substitutes a sibling binding or treats an unknown ID as unbound");
+        File.Delete(Path.Combine(pack, "storyboard", "acts", "textures", "card.png"));
+        var broken = StoryboardValidation.OpenBoundPreview(pack, "Pulse");
+        check(broken.Preview is null && HasError(broken.Check, "UVSB101", "Pulse"),
+            "preview returns the real asset location on failure, not a stale sampler");
+        WriteText(pack, CueSource, "storyboard 0\nbackdrop mode=\"replace\" color=\"#13579B\"");
+        check(StoryboardValidation.OpenBoundPreview(pack, "Pulse").Preview is
+              { PlaybackEndSeconds: 0, DisplayEndSeconds: 6, Document.Backdrop.Mode: StoryboardBackdropMode.Replace },
+            "a backdrop-only saved attachment stays on screen for the recording without extending authored time");
     }
 
     private static void MissingPackAndUnbound(string directory, Action<bool, string> check)

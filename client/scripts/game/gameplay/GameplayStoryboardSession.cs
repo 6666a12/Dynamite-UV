@@ -11,10 +11,11 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
     StoryboardVideoPilot? pilot, Action<bool> showPerformance, string identity, GameplayStoryboardHud? hud)
 {
     public double PlaybackEndSeconds => performance.PlaybackEndSeconds;
-    private double DisplayEndSeconds => PlaybackEndSeconds > 0 ? PlaybackEndSeconds : audioLength;
+    private double DisplayEndSeconds => StoryboardPlaybackTiming.DisplayEnd(PlaybackEndSeconds, audioLength);
     private bool _insidePlayback, _disposed, _gradientUnavailable;
     private readonly long _mountedAt = System.Diagnostics.Stopwatch.GetTimestamp();
     private long _seekAt;
+    private double? _displayedAt; // Last published canvas sample, not a second transport clock.
     private double _firstReadyMs = -1, _seekMaxMs;
     private int _seeksReady;
     private StoryboardGradientPage? _gradientPage;
@@ -31,7 +32,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
 
     public static GameplayStoryboardSession? Mount(ChartPack? pack, LoadedChart chart, GameplayStageRenderer stage,
         float stageOffsetY, double audioLength, GameSettings settings, bool verificationSkip, bool batchSprites,
-        int? verificationBrightness, int tierMiB, double? verificationLookahead, string? verificationVideo = null,
+        int tierMiB, double? verificationLookahead, string? verificationVideo = null,
         GameplayHud? gameplayHud = null)
     {
         // Suppression and Public gating precede even checking for an attachment.
@@ -53,7 +54,6 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
             var backdrop = loaded.Document.Backdrop;
             Color? replacement = backdrop.Mode == StoryboardBackdropMode.Replace
                 ? new Color(backdrop.Color.R / 255f, backdrop.Color.G / 255f, backdrop.Color.B / 255f, 1f) : null;
-            var brightness = Math.Clamp(verificationBrightness ?? settings.StoryboardBrightnessPercent, 0, 100) * 0.01f;
             var identity = $"{chart.PackId}/{chart.ChartId}";
             var video = StoryboardVideoPlayback.Create(loaded, tierMiB, identity);
             // Old environment-selected Theora runs remain available only for historical comparisons.
@@ -65,7 +65,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
                 node.AddChild((Node?)video?.View ?? pilot!);
                 node.AddChild(canvas);
             }
-            var showPerformance = stage.AttachStoryboard(node, stageOffsetY, replacement, brightness);
+            var showPerformance = stage.AttachStoryboard(node, stageOffsetY, replacement);
             GD.Print(string.Create(CultureInfo.InvariantCulture,
                 $"STORYBOARD_LOAD chart={chart.ChartId} bytes={loaded.SourceBytes} read_ms={loaded.ReadMs:F3} parse_ms={loaded.ParseMs:F3} preflight_ms={loaded.AssetPreflightMs:F3} compile_ms={loaded.CompileMs:F3} backdrop={backdrop.Mode} declarations={loaded.Document.Assets.Count} tier_mib={tierMiB}"));
             ReportSet(loaded.TexturePlan);
@@ -152,6 +152,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
         if (_disposed) return;
         textures.InvalidateRequests();
         _seekAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        _displayedAt = null;
         canvas.InvalidateTextureCommands();
         video?.TransportJump();
         pilot?.TransportJump();
@@ -159,8 +160,13 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
 
     public void MemoryPressure()
     {
+        if (_disposed) return;
         video?.MemoryPressure();
         textures.MemoryPressure();
+        // Idle RID retirement clears every retained draw command. In a paused game there is
+        // no next gameplay tick to republish pinned draws. Use the existing time and images;
+        // do not advance the transport, replan residency or restart a video for this redraw.
+        if (_displayedAt is { } time && canvas.Visible) canvas.Sample(time);
     }
 
     public void Sample(double mediaSeconds)
@@ -192,6 +198,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
         {
             canvas.Show();
             canvas.Sample(mediaSeconds);
+            _displayedAt = mediaSeconds;
             if (_firstReadyMs < 0 && canvas.ActiveDrawItems > 0)
                 _firstReadyMs = System.Diagnostics.Stopwatch.GetElapsedTime(_mountedAt).TotalMilliseconds;
             if (_seekAt != 0)

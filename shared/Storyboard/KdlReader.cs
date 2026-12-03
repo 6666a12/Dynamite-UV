@@ -108,7 +108,8 @@ internal sealed class KdlReader
                 }
                 else if (quoted)
                 {
-                    if (arguments.Count == 0 && name is "asset" or "region" or "group" or "sprite" or "shape" or "clip" or "hud")
+                    if (arguments.Count == 0 && name is "asset" or "region" or "group" or "sprite" or "shape" or "clip" or "hud"
+                        or "fragment" or "emitter" or "particle-template" or "video" or "video-asset")
                         _objectId = text;
                     arguments.Add(new(KdlKind.String, text, entryPoint));
                 }

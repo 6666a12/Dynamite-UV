@@ -13,6 +13,7 @@
     "tools/store-browse-tests",
     "tools/storyboard-tool",
     "tools/storyboard-sdk",
+    "tools/storyboard-text",
     "tools/storyboard-sdk-demo",
     "tools/storyboard-sdk-cpp/host",
     "tools/storyboard-sdk-cpp/examples"
@@ -22,6 +23,7 @@
     "tools/chart-editor-core",
     "tools/storyboard-tool",
     "tools/storyboard-sdk",
+    "tools/storyboard-text",
     "tools/storyboard-sdk-demo",
     "tools/storyboard-sdk-cpp/host",
     "tools/storyboard-sdk-cpp/examples"
@@ -168,7 +170,8 @@
     "tools/core-tests/CoreTests.csproj": {
       "references": [
         "../../shared/DynamiteUniverse.Shared.csproj",
-        "../storyboard-sdk/StoryboardSdk.csproj"
+        "../storyboard-sdk/StoryboardSdk.csproj",
+        "../storyboard-text/StoryboardText.csproj"
       ],
       "source_links": [
         "../../presentation/game/hud/BleedHudState.cs",
@@ -223,8 +226,13 @@
       "source_links": [],
       "packages": []
     },
-    "tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj": {
+    "tools/storyboard-text/StoryboardText.csproj": {
       "references": ["../storyboard-sdk/StoryboardSdk.csproj"],
+      "source_links": [],
+      "packages": []
+    },
+    "tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj": {
+      "references": ["../storyboard-sdk/StoryboardSdk.csproj", "../storyboard-text/StoryboardText.csproj"],
       "source_links": [],
       "packages": []
     },

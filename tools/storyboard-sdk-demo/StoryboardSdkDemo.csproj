@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../storyboard-sdk/StoryboardSdk.csproj" />
+    <ProjectReference Include="../storyboard-text/StoryboardText.csproj" />
   </ItemGroup>
 </Project>

@@ -6,7 +6,25 @@ public enum StoryboardChartCheckStatus { NotBound, Valid, Invalid }
 
 /// <param name="ScriptPath">Binding path relative to the pack's storyboard directory; null when not bound or the index is invalid.</param>
 public sealed record StoryboardChartCheck(string ChartId, string? ScriptPath, StoryboardChartCheckStatus Status,
-    StoryboardWorkingSet? WorkingSet);
+    StoryboardWorkingSet? WorkingSet)
+{
+    // Kept separate: a valid silent video or particle outro can outlast the recording.
+    public double? RecordingDurationSeconds { get; init; }
+    public double? PlaybackEndSeconds { get; init; }
+}
+
+/// <summary>Strict preflight of one saved binding. No decoder, process, GPU or author code is started.
+/// Sample the returned sampler from one thread. Paths in Document.Assets are relative to ScriptDirectory.</summary>
+public sealed record StoryboardBoundPreview(string ChartId, string ScriptDirectory, string AudioRelativePath,
+    double RecordingDurationSeconds, double PlaybackEndSeconds, V2BpmTimeline BpmTimeline, StoryboardDocument Document,
+    StoryboardSampler Sampler, IReadOnlyList<StoryboardPreparedVideoClip> VideoClips)
+{
+    /// <summary>End of the mounted backdrop/window in gameplay, including a backdrop without timed drawables.</summary>
+    public double DisplayEndSeconds => StoryboardPlaybackTiming.DisplayEnd(PlaybackEndSeconds, RecordingDurationSeconds);
+}
+
+/// <summary>NotBound (a declared chart with no attachment; chart contents were not checked) is distinct from Invalid. Neither returns a sampler.</summary>
+public sealed record StoryboardPreviewResult(StoryboardPackCheckResult Check, StoryboardBoundPreview? Preview);
 
 public sealed class StoryboardPackCheckResult
 {
@@ -67,8 +85,22 @@ public static class StoryboardValidation
     }
 
     /// <summary>Checks selected bindings in a strict local v2 pack. A null ID checks all declared charts independently.</summary>
-    public static StoryboardPackCheckResult CheckPack(string packDirectory, string? chartId = null)
+    public static StoryboardPackCheckResult CheckPack(string packDirectory, string? chartId = null) =>
+        CheckPackCore(packDirectory, chartId, retainPreview: false, out _);
+
+    /// <summary>Opens a single exact chart binding using the same per-chart metadata, preflight and compilation as
+    /// CheckPack, but keeps the compiled sampler for a preview. Does not modify the pack or run its contents.</summary>
+    public static StoryboardPreviewResult OpenBoundPreview(string packDirectory, string chartId)
     {
+        ArgumentNullException.ThrowIfNull(chartId);
+        var report = CheckPackCore(packDirectory, chartId, retainPreview: true, out var preview);
+        return new(report, preview);
+    }
+
+    private static StoryboardPackCheckResult CheckPackCore(string packDirectory, string? chartId,
+        bool retainPreview, out StoryboardBoundPreview? preview)
+    {
+        preview = null;
         var results = new List<StoryboardChartCheck>();
         var diagnostics = new List<StoryboardDiagnostic>();
         V2Pack pack;
@@ -143,10 +175,15 @@ public static class StoryboardValidation
                 try
                 {
                     var timing = V2PackageValidator.ValidateEntry(pack, entry, hooks);
-                    var loaded = prepared.Compile(timing.BpmTimeline, durations[timing.ResolvedAudio].Seconds);
+                    var recordingSeconds = durations[timing.ResolvedAudio].Seconds;
+                    var loaded = prepared.Compile(timing.BpmTimeline, recordingSeconds);
                     var workingSet = loaded.TexturePlan.Measure(loaded.Sampler.Gradients.Count);
                     AddBudgetWarnings(loaded, workingSet, entry.Id, diagnostics);
-                    chartChecks.Add(entry.Id, new(entry.Id, script, StoryboardChartCheckStatus.Valid, workingSet));
+                    chartChecks.Add(entry.Id, new(entry.Id, script, StoryboardChartCheckStatus.Valid, workingSet)
+                        { RecordingDurationSeconds = recordingSeconds, PlaybackEndSeconds = loaded.PlaybackEndSeconds });
+                    if (retainPreview)
+                        preview = new(entry.Id, loaded.ScriptDirectory, timing.ResolvedAudio, recordingSeconds,
+                            loaded.PlaybackEndSeconds, timing.BpmTimeline, loaded.Document, loaded.Sampler, loaded.VideoClips);
                 }
                 catch (StoryboardAttachmentException error) { AddInvalid(entry, script, error.Diagnostic); }
                 catch (V2DiagnosticException error) { AddInvalid(entry, script, PackError(error.SourceName, error.Reason, pointer: error.JsonPointer)); }

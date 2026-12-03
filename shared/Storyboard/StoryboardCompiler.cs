@@ -85,7 +85,7 @@ internal sealed class StoryboardCompiler
         List<ParticleBudgetEdge>? edges = null;
         foreach (var root in document.Roots)
             if (root is { Kind: NodeKind.Emitter, Clock: Clock.Media })
-                SamplerEmitter.Compile(root, document.Particles.Root(root), static (time, _) => (long)time.Bar / 1000d, edges ??= []);
+                SamplerEmitter.Compile(root, document.Particles.Root(root), static (time, _) => new((long)time.Bar / 1000d, (long)time.Bar, null), edges ??= []);
         if (edges is not null) CheckParticleBudget(edges);
     }
 
@@ -222,7 +222,7 @@ internal sealed class StoryboardCompiler
     private SamplerNode BuildEmitter(SceneNode source, ParticleType type)
     {
         var emitter = SamplerEmitter.Compile(source, type, (time, point) =>
-            ResolveTime(source.Clock, time, point, source.Id).Seconds, _particleEdges, imageId => _images[imageId].Image);
+            ResolveTime(source.Clock, time, point, source.Id, retainAnchor: true), _particleEdges, imageId => _images[imageId].Image);
         return new(source)
         {
             Emitter = emitter,
@@ -455,7 +455,7 @@ internal sealed class StoryboardCompiler
     }
 
     private SamplerMoment ResolveTime(Clock clock, ExactBarTime time, SourcePoint point, string id,
-        bool forSequence = false, bool sequenceAnchor = false)
+        bool forSequence = false, bool retainAnchor = false)
     {
         if (clock == Clock.Media)
         {
@@ -466,7 +466,7 @@ internal sealed class StoryboardCompiler
         var seconds = exactSeconds.ToDouble();
         if (!double.IsFinite(seconds) || forSequence && Math.Abs(seconds) > (1L << 40))
             throw Error(point, id, "Resolved media time is outside the supported runtime range.", "UVSB052");
-        var anchor = sequenceAnchor ? new SamplerSequenceAnchor(exactSeconds,
+        var anchor = retainAnchor ? new SamplerExactAnchor(exactSeconds,
             (exactSeconds - ExactBarTime.FromDouble(seconds)).ToDouble()) : null;
         return new(seconds, -1, anchor);
     }
@@ -517,8 +517,30 @@ internal sealed class StoryboardCompiler
 
 internal readonly record struct SamplerRoot(SamplerNode Node, SamplerTimeTable Moments);
 internal readonly record struct SamplerWindow(double From, double Until, SamplerTimeTable Moments);
-internal readonly record struct SamplerMoment(double Seconds, long Milliseconds, SamplerSequenceAnchor? SequenceAnchor);
-internal sealed record SamplerSequenceAnchor(ExactBarTime ExactSeconds, double Residual);
+internal readonly record struct SamplerMoment(double Seconds, long Milliseconds, SamplerExactAnchor? Anchor)
+{
+    internal double AfterMilliseconds(long relativeMilliseconds)
+    {
+        if (relativeMilliseconds == 0) return Seconds;
+        if (Milliseconds >= 0) return (Milliseconds + relativeMilliseconds) / 1000d;
+        var anchor = Anchor!;
+        var offset = relativeMilliseconds / 1000d;
+        var sum = Seconds + offset;
+        var z = sum - Seconds;
+        var sumError = (Seconds - (sum - z)) + (offset - z);
+        var offsetError = Math.FusedMultiplyAdd(-offset, 1000d, relativeMilliseconds) / 1000d;
+        var correction = sumError + anchor.Residual + offsetError;
+        // TwoSum is exact here; the remaining roundoffs are small relative to the input
+        // corrections (plus subnormal rounding). If that uncertainty crosses a rounding
+        // midpoint, resolve from the exact anchor so tiny decisive bits are not lost.
+        var uncertainty = Math.ScaleB(Math.Abs(sumError) + Math.Abs(anchor.Residual) + Math.Abs(offsetError), -48) +
+            8 * double.Epsilon;
+        return sum + (correction - uncertainty) == sum + (correction + uncertainty)
+            ? sum + correction
+            : (anchor.ExactSeconds + ExactBarTime.FromFraction(relativeMilliseconds, 1000)).ToDouble();
+    }
+}
+internal sealed record SamplerExactAnchor(ExactBarTime ExactSeconds, double Residual);
 internal readonly record struct SamplerSegment(int Start, int End);
 internal readonly record struct SamplerProgressPoint(double Seconds, double Progress);
 internal sealed class SamplerTimeTable(SamplerMoment[] moments, Dictionary<SamplerSegment, SamplerProgressPoint[]>? interpolation)

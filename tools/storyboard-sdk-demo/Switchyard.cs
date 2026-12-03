@@ -18,9 +18,8 @@ internal static class Switchyard
         var plate = ctx.Assets.Register("signals", "art/signals.png");
         var info = ctx.Assets.Info(plate);
         var pixels = info.Width / 2;
-        var solid = scene.Region("solid", plate, 0, 0, pixels, info.Height);
-        var ring = scene.Region("ring", plate, pixels, 0, pixels, info.Height);
-        var flash = Sequence.OnceHold(Frame.Of(solid, MsDuration.Of(95)), Frame.Of(ring, MsDuration.Of(95)));
+        var flash = scene.GridSequence("signal-cell", plate, new(0, 0, pixels, info.Height, 2, 1),
+            [0, 1], SequenceMs.Of(95), SequencePlayback.OnceHold);
         var gradient = Gradient.Linear(new Point2(0, 0.5), new Point2(1, 0.5),
             new GradientStop(0, new Rgba(255, 255, 255, 0)),
             new GradientStop(0.5, new Rgba(255, 255, 255, 255)),
@@ -38,11 +37,8 @@ internal static class Switchyard
         var sweepEnd = start + sweepLength;
         var blue = BuildBeat(bars, "slow-beat", sweepLength, sweepEnd, new Rgb(57, 158, 213));
         var amber = BuildBeat(bars, "fast-beat", sweepLength, sweepEnd, new Rgb(255, 162, 81));
-        foreach (var beat in chart.BeatGrid(BarTime.At(0, 1, 4), end))
-        {
-            ctx.ThrowIfCancelled();
-            bars.Place("beat:" + beat, chart.BpmAt(beat) > 120 ? amber : blue, beat, order: -10);
-        }
+        bars.PlaceAnchors("beat", chart.BeatGrid(BarTime.At(0, 1, 4), end).Select(beat =>
+            new AnchoredPlacement<BarTime>(PlacementAnchor.Beat(beat), chart.BpmAt(beat) > 120 ? amber : blue, Order: -10)));
 
         foreach (var note in chart.NotesIn(start, end))
         {

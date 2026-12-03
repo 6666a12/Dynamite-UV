@@ -74,14 +74,16 @@ public partial class GameplayHudVerification : Node
             var bottom = root.GetNode<Node2D>("StageHud");
             Require(bottom.GetChildren().OfType<CutPanel>().Single().BorderWidth == 0, "title card border removed");
             Require(bottom.GetChildren().OfType<ColorRect>().Any(p => p.Size == new Vector2(6,104)), "difficulty stripe retained");
+            var stageRoot = new Node2D();
+            root.AddChild(stageRoot);
             var stage = new GameplayStageRenderer();
-            root.AddChild(stage);
+            stageRoot.AddChild(stage);
             stage.BuildCommunityStageChrome(40, gameplayHud: true);
             var chrome = stage.GetNode<Node2D>("CommunityStageChrome");
             Require(chrome.GetChildCount() == 3, "game chrome only holds three lines, no old decoration");
             var backdropLayer = stage.GetNode<Node2D>("CommunityStageBackdrop");
             var backdrop = backdropLayer.GetChildren().OfType<GameplayBackdrop>().Single();
-            Require(backdropLayer.ZIndex == -5 && backdrop.TopPadding == 40 && !backdrop.IsProcessing(),
+            Require(backdrop.TopPadding == 40 && !backdrop.IsProcessing(),
                 "static backdrop keeps the padded viewport and stays behind the stage lines");
             var field = backdrop.GetChildren().OfType<ColorRect>().Single();
             Require(backdrop.GetChildCount() == 1 && field.Position == new Vector2(0, -40)
@@ -103,29 +105,7 @@ public partial class GameplayHudVerification : Node
             var sideLines = chrome.GetChildren().OfType<ColorRect>().Where(p => p.Size.X == 4).OrderBy(p => p.Position.X).ToArray();
             Require(sideLines[1].Color == new Color(0.82f, 0.85f, 0.91f) && sideLines[0].Color == new Color(.35f, .35f, .4f), "mirror maps left activity to right line only");
             CheckStoryboardHud(hud, stage, top, bottom, chrome, plates, pause, bar, shader, state);
-            stage.Position = new Vector2(0, 40);
-            var performance = new Node2D();
-            var fallback = stage.AttachStoryboard(performance, 40, new Color("#10131a"), brightness: .45f);
-            var slot = stage.GetNode<Node2D>("StoryboardLayer");
-            var bounds = slot.GetNode<Control>("StoryboardBounds");
-            Require(slot.Modulate == new Color(.45f, .45f, .45f, 1f) && chrome.Modulate == Colors.White &&
-                !backdropLayer.Visible && backdropLayer.ZIndex < slot.ZIndex && slot.ZIndex < chrome.ZIndex &&
-                chrome.ZIndex < stage.NoteLayer.ZIndex && performance.GlobalPosition == Vector2.Zero &&
-                bounds.ClipContents && bounds.Size == new Vector2(1920, 1080) &&
-                bounds.MouseFilter == Control.MouseFilterEnum.Ignore &&
-                bounds.GetNode<ColorRect>("OpaqueStoryboardBackdrop").Color.A == 1f,
-                "replacement preserves gameplay layers and uses opaque bounded logical-stage backdrop");
-            fallback(false);
-            Require(backdropLayer.Visible && !slot.Visible, "performance end restores original backdrop and hides replacement");
-            fallback(true);
-            Require(!backdropLayer.Visible && slot.Visible, "seeking into the performance reapplies the replacement");
-            var keepStage = new GameplayStageRenderer { Position = new Vector2(0, 40) };
-            root.AddChild(keepStage);
-            keepStage.BuildCommunityStageChrome(40, gameplayHud: true);
-            keepStage.AttachStoryboard(new Node2D(), 40, replacement: null);
-            Require(keepStage.GetNode<Node2D>("CommunityStageBackdrop").Visible &&
-                !keepStage.HasNode("StoryboardLayer/StoryboardBounds/OpaqueStoryboardBackdrop"),
-                "keep does not hide or replace the stock backdrop");
+            CheckBackgroundDim(root, stageRoot, stage, chrome, backdropLayer, progress);
             stage.BuildCommunityStageChrome();
             Require(chrome.GetChildCount() == 7 && backdropLayer.GetChildCount() == 1 &&
                 chrome.GetChildren().OfType<ColorRect>().First().Color == new Color(.35f, .35f, .4f), "editor default chrome unchanged");
@@ -139,6 +119,81 @@ public partial class GameplayHudVerification : Node
             GetTree().Quit(1);
         }
     }
+    private static void CheckBackgroundDim(Node2D root, Node2D stageRoot, GameplayStageRenderer stage,
+        Node2D chrome, Node2D backdropLayer, GameplayProgressBar progress)
+    {
+        stage.Position = new Vector2(0, 40);
+        var settings = new GameSettings { BackgroundDimPercent = 100 };
+        settings.ResetToDefaults();
+        var dim = GameplayMain.CreateBackgroundDim(settings.BackgroundDimPercent);
+        root.AddChild(dim);
+        Require(dim.Color == new Color(0f, 0f, 0f, .5f) && dim.IsVisibleInTree() &&
+            dim.GlobalPosition == Vector2.Zero && dim.Size == new Vector2(1920, 1080) &&
+            dim.MouseFilter == Control.MouseFilterEnum.Ignore,
+            "default Dim overlays half-transparent black across the logical viewport without intercepting input");
+        Require(backdropLayer.Visible && EffectiveZ(backdropLayer) < EffectiveZ(dim),
+            "stock backdrop is dimmed even when no Storyboard is attached");
+
+        var lineNodes = chrome.GetChildren().OfType<ColorRect>().ToArray();
+        var lineColors = lineNodes.Select(line => line.Color).ToArray();
+        var fx = new Node2D { Name = "HitFxProbe", ZIndex = 2 };
+        stage.NoteLayer.AddChild(fx);
+        foreach (var percent in new[] { 0, 100 })
+        {
+            var endpoint = GameplayMain.CreateBackgroundDim(percent);
+            root.AddChild(endpoint);
+            Require(endpoint.Visible == (percent > 0) && endpoint.Color == new Color(0f, 0f, 0f, percent / 100f),
+                "zero disables the draw; 100 overlays opaque black");
+            Require(lineNodes.All(line => EffectiveZ(line) > EffectiveZ(endpoint)) &&
+                EffectiveZ(stage.NoteLayer) > EffectiveZ(endpoint) && EffectiveZ(fx) > EffectiveZ(endpoint) &&
+                EffectiveZ(progress) > EffectiveZ(endpoint) &&
+                lineNodes.Select(line => line.Color).SequenceEqual(lineColors) &&
+                stage.NoteLayer.Modulate == Colors.White && fx.Modulate == Colors.White && root.Modulate == Colors.White,
+                "the effective Z of the lines, notes, gameplay effects and HUD is above Dim; foreground colors are untouched");
+            endpoint.Free();
+        }
+
+        var performance = new Node2D();
+        var video = new TextureRect();
+        var sprite = new Sprite2D { Modulate = new Color(1f, .75f, .5f, .25f) };
+        performance.AddChild(video);
+        performance.AddChild(sprite);
+        var replacementColor = new Color("#10131a");
+        var fallback = stage.AttachStoryboard(performance, 40, replacementColor);
+        var slot = stage.GetNode<Node2D>("StoryboardLayer");
+        var bounds = slot.GetNode<Control>("StoryboardBounds");
+        var replacement = bounds.GetNode<ColorRect>("OpaqueStoryboardBackdrop");
+        Require(!backdropLayer.Visible && EffectiveZ(backdropLayer) < EffectiveZ(slot) &&
+            EffectiveZ(replacement) < EffectiveZ(dim) && EffectiveZ(video) < EffectiveZ(dim) &&
+            EffectiveZ(sprite) < EffectiveZ(dim) && slot.Modulate == Colors.White && replacement.Color == replacementColor &&
+            sprite.Modulate == new Color(1f, .75f, .5f, .25f) && performance.GlobalPosition == Vector2.Zero &&
+            bounds.ClipContents && bounds.Size == new Vector2(1920, 1080) && bounds.MouseFilter == Control.MouseFilterEnum.Ignore,
+            "replacement, video and Storyboard drawings are all below Dim without local color or alpha modulation");
+        performance.Hide();
+        Require(replacement.IsVisibleInTree() && dim.IsVisibleInTree(), "Dim persists on the static replacement when media is unavailable");
+        performance.Show();
+        fallback(false);
+        Require(backdropLayer.Visible && !slot.Visible && dim.IsVisibleInTree() && dim.Color.A == .5f,
+            "falling back to the stock backdrop retains the same Dim");
+        fallback(true);
+        Require(!backdropLayer.Visible && slot.Visible && dim.IsVisibleInTree(), "seeking back restores the replacement without changing Dim");
+
+        var keepStage = new GameplayStageRenderer { Position = new Vector2(0, 40) };
+        stageRoot.AddChild(keepStage);
+        keepStage.BuildCommunityStageChrome(40, gameplayHud: true);
+        var keptPerformance = new Node2D();
+        keepStage.AttachStoryboard(keptPerformance, 40, replacement: null);
+        var keptBackdrop = keepStage.GetNode<Node2D>("CommunityStageBackdrop");
+        Require(keptBackdrop.Visible && EffectiveZ(keptBackdrop) < EffectiveZ(keptPerformance) &&
+            EffectiveZ(keptPerformance) < EffectiveZ(dim) &&
+            !keepStage.HasNode("StoryboardLayer/StoryboardBounds/OpaqueStoryboardBackdrop"),
+            "keep draws the original backdrop and Storyboard together below Dim");
+        GD.Print("GAMEPLAY_BACKGROUND_DIM_NATIVE PASS");
+    }
+
+    private static int EffectiveZ(CanvasItem item) => item.ZIndex +
+        (item.ZAsRelative && item.GetParent() is CanvasItem parent ? EffectiveZ(parent) : 0);
+
     private static void CheckStoryboardHud(GameplayHud hud, GameplayStageRenderer stage, Node2D top, Node2D bottom,
         Node2D chrome, GameplayHudPlate[] plates, GameplayHudPlate pause, GameplayBleedBar bar, ShaderMaterial shader,
         GameplayHudSnapshot state)
@@ -182,7 +237,7 @@ public partial class GameplayHudVerification : Node
         Require(source.Value is not null, $"HUD file parses: {source.Diagnostic}");
         var compiled = StoryboardSampler.Compile(source.Value!, new Dictionary<string, StoryboardTextureSize>());
         Require(compiled.Value is not null, $"HUD file compiles: {compiled.Diagnostic}");
-        var settings = new GameSettings { StoryboardBrightnessPercent = 0 };
+        var settings = new GameSettings { BackgroundDimPercent = 0 };
         var adapter = new GameplayStoryboardHud(compiled.Value!, hud, stage, settings);
         var stats = plates.Where(p => p != pause).ToArray();
         var accents = stats.Select(p => p.Accent).ToArray();
@@ -229,7 +284,7 @@ public partial class GameplayHudVerification : Node
         Require(stats.All(p => p.Modulate.A == 0), "backward seek recomputes a hidden stat bar without replay");
         settings.StoryboardHudEnabled = false;
         adapter.Sample(1.5);
-        Require(Stock() && settings.StoryboardEnabled && settings.StoryboardBrightnessPercent == 0,
+        Require(Stock() && settings.StoryboardEnabled && settings.BackgroundDimPercent == 0,
             "player opt-out restores game-owned styles without changing other storyboard controls");
         settings.StoryboardHudEnabled = true;
         adapter.Sample(1.5);

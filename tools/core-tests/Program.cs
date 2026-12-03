@@ -21,15 +21,17 @@ public static class Program
         string? devTestdataDirectory;
         try
         {
-            devTestdataDirectory = args is ["--storyboard-only" or "--storyboard-benchmark"]
-                ? null : ParseArguments(args);
+            devTestdataDirectory = args is ["--storyboard-only" or "--storyboard-benchmark"] or
+                ["--storyboard-author-samples", _, _] or ["--storyboard-typography" or "--storyboard-typography-materials", _] ? null : ParseArguments(args);
         }
         catch (ArgumentException ex)
         {
             Console.Error.WriteLine($"Argument error: {ex.Message}");
             Console.Error.WriteLine(
                 "Usage: dotnet run --project tools/core-tests/CoreTests.csproj -- " +
-                "[--dev-testdata <packs-dir> | --storyboard-only | --storyboard-benchmark]");
+                "[--dev-testdata <packs-dir> | --storyboard-only | --storyboard-benchmark | " +
+                "--storyboard-author-samples <type-pack> <sweep-pack> | --storyboard-typography <gallery-pack> | " +
+                "--storyboard-typography-materials <materials-pack>]");
             return 2;
         }
 
@@ -37,6 +39,22 @@ public static class Program
         {
             if (args is ["--storyboard-benchmark"])
                 return StoryboardBenchmark.Run();
+            if (args is ["--storyboard-author-samples", var typePack, var sweepPack])
+            {
+                StoryboardAuthorSampleTests.Run(typePack, sweepPack, Check);
+                return Report();
+            }
+            if (args is ["--storyboard-typography", var gallery])
+            {
+                StoryboardTypographyTests.Gallery(gallery, Check);
+                return Report();
+            }
+            if (args is ["--storyboard-typography-materials", var materials])
+            {
+                StoryboardTypographyTests.Materials(materials, Check);
+                return Report();
+            }
+            StoryboardTypographyTests.Model(Check);
             StoryboardTests.Run(Check);
             StoryboardAnimationTests.Run(Check);
             StoryboardTrackSegmentTests.Run(Check);

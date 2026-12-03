@@ -30,6 +30,9 @@ internal static class EditorAuthorIntentTests
         WithPack(null, CopyRetainsSource);
         WithPack(Bound, BindingRoundTrip);
         WithPack(Bound, BindingDuringSave);
+        WithPack(Bound, BindingReviewAcrossWindows);
+        WithPack(null, NewExternalBindingBlocksCopy);
+        if (OperatingSystem.IsWindows()) WithPack(Bound, ExistingIndexSpelling);
         WithPack(Bound, UnknownAndConflictingIndexes);
         WithPack("{\"version\":0,\"charts\":{\"hard\":\"a.uvsb\",\"hard\":\"b.uvsb\"}}", InvalidIndex);
     }
@@ -270,6 +273,69 @@ internal static class EditorAuthorIntentTests
         doc.Undo(); f.Session.Save(f.Package);
         Check(StoryboardValidation.CheckPack(f.Package, "renamed").Charts.Single().Status == StoryboardChartCheckStatus.Valid,
             "ordinary deletion can be undone after saving, including the original binding");
+    }
+
+    private static void BindingReviewAcrossWindows(Fixture f)
+    {
+        var second = new EditorDocumentSession(); var theirs = second.Open(f.Package);
+        foreach (var doc in new[] { f.Doc, theirs }) doc.Execute(new RenameChartCommand("hard", "renamed", "charts/renamed.json"));
+        f.Doc.SelectChart("second"); AddTap(f.Doc, "local-change"); second.Save(f.Package);
+        var bytes = File.ReadAllBytes(f.IndexPath);
+        var review = Review(f);
+        var merged = f.Session.ResolveDiskReviewAsync(review, EditorConflictResolution.Merge).GetAwaiter().GetResult();
+        Check(merged.CaptureStoryboardEdit() is null && merged.Charts.Single(c => c.Id == "second").Notes.Any(n => n.Id == "local-change"),
+            "identical bound renames already published by another window merge without replaying the stale index patch");
+        f.Session.Save(f.Package);
+        Check(bytes.SequenceEqual(File.ReadAllBytes(f.IndexPath)) && StoryboardValidation.CheckPack(f.Package, "renamed").Charts.Single().Status == StoryboardChartCheckStatus.Valid,
+            "merged save retains the disk index verbatim and resolves the renamed chart");
+
+        merged.Execute(new DeleteChartCommand("renamed"));
+        var different = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("show.uvsb", "other.uvsb", StringComparison.Ordinal));
+        File.WriteAllBytes(f.IndexPath, different); var conflict = Review(f);
+        ExpectException<InvalidOperationException>(() => f.Session.ResolveDiskReviewAsync(conflict, EditorConflictResolution.Merge).GetAwaiter().GetResult(),
+            "divergent source binding blocks merge rather than silently losing the other author's edit");
+        Check(ReferenceEquals(f.Doc, merged) && merged.IsDirty && merged.CanUndo && different.SequenceEqual(File.ReadAllBytes(f.IndexPath)),
+            "binding conflict changes neither the session nor disk");
+    }
+
+    private static EditorDiskReview Review(Fixture f)
+    {
+        try { f.Session.Save(f.Package); }
+        catch (EditorDiskChangedException changed) { return changed.Review; }
+        throw new InvalidOperationException("Expected a disk review before publication.");
+    }
+
+    private static void NewExternalBindingBlocksCopy(Fixture f)
+    {
+        f.Doc.Execute(new CopyChartCommand("hard", "new-copy", "charts/new-copy.json"));
+        Directory.CreateDirectory(Path.GetDirectoryName(f.IndexPath)!);
+        var orphan = "{\"version\":0,\"charts\":{\"new-copy\":\"orphan.uvsb\"}}"u8.ToArray();
+        File.WriteAllBytes(f.IndexPath, orphan);
+        var review = Review(f);
+        ExpectException<IOException>(() => f.Session.ResolveDiskReviewAsync(review, EditorConflictResolution.Merge).GetAwaiter().GetResult(),
+            "an index first appearing after the local copy cannot make the new chart inherit a script");
+        Check(f.Doc.IsDirty && f.Doc.CanUndo && File.ReadAllBytes(f.IndexPath).SequenceEqual(orphan) &&
+            !File.Exists(Path.Combine(f.Package, "charts/new-copy.json")), "orphan guard does not partially publish the copy");
+    }
+
+    private static void ExistingIndexSpelling(Fixture f)
+    {
+        var board = Path.GetDirectoryName(f.IndexPath)!;
+        // Two moves force the case change even on ordinary Windows volumes.
+        var temp = Path.Combine(board, "old-name.tmp");
+        var alias = Path.Combine(board, "INDEX.JSON");
+        File.Move(f.IndexPath, temp); File.Move(temp, alias);
+        if (!File.Exists(f.IndexPath)) return; // case-sensitive Windows directory
+        var original = File.ReadAllBytes(alias);
+        var doc = f.Session.Open(f.Package); doc.Execute(new RenameChartCommand("hard", "renamed", "charts/renamed.json"));
+        var copy = Path.Combine(Path.GetDirectoryName(f.Package)!, "bound-copy");
+        f.Session.Save(copy);
+        Check(File.ReadAllBytes(alias).SequenceEqual(original) && Directory.GetFiles(Path.Combine(copy, "storyboard")).Any(p => Path.GetFileName(p) == "INDEX.JSON") &&
+            StoryboardValidation.CheckPack(copy, "renamed").Charts.Single().Status == StoryboardChartCheckStatus.Valid,
+            "Save As updates the recognized binding without changing its spelling or the source package");
+        doc.Execute(new DeleteChartCommand("renamed")); f.Session.Save(copy);
+        Check(!StoryboardAttachmentIndex.Decode(File.ReadAllBytes(Path.Combine(copy, "storyboard", "INDEX.JSON"))).ContainsKey("renamed"),
+            "in-place journal likewise addresses the real index after Save As");
     }
 
     private static void BindingDuringSave(Fixture f)

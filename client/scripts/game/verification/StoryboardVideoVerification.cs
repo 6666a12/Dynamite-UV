@@ -34,9 +34,9 @@ public sealed partial class StoryboardVideoVerification : Node2D
             AddChild(stage);
             stage.BuildCommunityStageChrome(40, gameplayHud: true);
             var settings = new GameSettings();
-            Require(GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, true, true, null, 128, 1) is null,
+            Require(GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, true, true, 128, 1) is null,
                 "verification Off suppresses the entire attachment");
-            _performance = GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, false, true, null, 128, 1);
+            _performance = GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, false, true, 128, 1);
             var run = _performance ?? throw new InvalidOperationException("fixture did not mount");
             await Until(() => run.Prime(.98), "initial PNG preheat");
             Sample(.98);
@@ -58,6 +58,7 @@ public sealed partial class StoryboardVideoVerification : Node2D
             for (var i = 1; i <= 105; i++) await At(1 + i / 60.0 + 1e-7, (int)Math.Floor((.5 + i / 60.0) * fps + 1e-9));
             var expected = (int)(2.25 * fps);
             var first = Pixels();
+            if (first.Length > 0) await CheckComposite(stage, run);
             await At(3.125, (int)(2.625 * fps));
             run.TransportJump();
             Require(!run.VideoPresenting, "old-generation surface is hidden immediately on seek");
@@ -89,7 +90,7 @@ public sealed partial class StoryboardVideoVerification : Node2D
             Require(StoryboardResidencyLedger.TryReserveVideoUpload(Budget, hold), "test reserve for pressure");
             try
             {
-                _performance = GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, false, true, null, 128, 1);
+                _performance = GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, false, true, 128, 1);
                 var pressure = _performance ?? throw new InvalidOperationException("pressure fixture did not mount");
                 await Until(() => { Sample(1.125); return pressure.ActiveItems == 1; }, "PNG loads under video budget pressure");
                 for (var i = 0; i < 4; i++)
@@ -107,7 +108,7 @@ public sealed partial class StoryboardVideoVerification : Node2D
             try
             {
                 System.Environment.SetEnvironmentVariable("DUV_STORYBOARD_FFMPEG", null);
-                _performance = GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, false, true, null, 128, 1);
+                _performance = GameplayStoryboardSession.Mount(pack, chart, stage, 40, 20, settings, false, true, 128, 1);
                 var fallback = _performance ?? throw new InvalidOperationException("valid PNG should mount without FFmpeg");
                 await Until(() => { Sample(1.125); return fallback.ActiveItems == 1; }, "PNG without FFmpeg");
                 Require(!fallback.VideoPresenting && fallback.VideoTexture is null && fallback.VideoFrameUpdates == 0,
@@ -125,6 +126,30 @@ public sealed partial class StoryboardVideoVerification : Node2D
             GD.PushError($"STORYBOARD_VIDEO_VERIFY failure: {error}");
             GetTree().Quit(1);
         }
+    }
+
+    private async Task CheckComposite(GameplayStageRenderer stage, GameplayStoryboardSession run)
+    {
+        // This scene drives Tick explicitly: the decoded target is fixed through all captures.
+        var canvas = stage.GetNode<StoryboardCanvas>("StoryboardLayer/StoryboardBounds/StoryboardPerformance/StoryboardCanvas");
+        using var source = run.VideoTexture!.GetImage();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var composed = GetViewport().GetTexture().GetImage();
+        canvas.Hide();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var underlying = GetViewport().GetTexture().GetImage();
+        canvas.Show();
+        // Original testsrc2 is 16:9. Compare interior video bands away from overlay and edges,
+        // not just the existence/contents of the source ImageTexture. Use the physical framebuffer.
+        static Color Probe(Image image, double u, double v) => image.GetPixel((int)(image.GetWidth() * u), (int)(image.GetHeight() * v));
+        static float Delta(Color a, Color b) => Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
+        foreach (var u in new[] { .24, .41, .74 })
+            Require(Delta(Probe(underlying, u, .62), Probe(source, u, .62)) < .045f &&
+                Delta(Probe(composed, u, .62), Probe(underlying, u, .62)) < .01f,
+                "actual background shows the selected video frame away from the transparent PNG");
+        Require(Delta(Probe(composed, .5, 480d / 1080), Probe(underlying, .5, 480d / 1080)) > .15f,
+            "foreground PNG alters pixels over the video, not behind the video surface");
+        GD.Print("STORYBOARD_VIDEO_COMPOSITE PASS");
     }
 
     private static void CheckCatchUp()

@@ -42,3 +42,25 @@ jobs:
             10.0.x
       - name: Run non-graphical product checks
         run: python -B tools/verify.py
+
+  storyboard-authoring:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            9.0.x
+            10.0.x
+      - name: Install offline authoring test dependencies
+        run: python -m pip install -r tools/storyboard-text/requirements-test.txt brotli==1.2.0
+      - name: Bake fresh packs and check playback semantics
+        run: python -B tools/storyboard-sdk-demo/check_authoring.py
+      - name: Compare native and managed text placement
+        run: python -B tools/storyboard-sdk-cpp/tests/check_text_parity.py --compiler clang++

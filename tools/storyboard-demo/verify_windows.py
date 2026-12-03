@@ -81,7 +81,7 @@ def main() -> int:
         label = f'{chart}-{state}-{round_}'
         path = output / f'{label}.log'
         child_env = dict(env, DUV_VERIFY_CHART_ID=chart, DUV_STORYBOARD_OFF='1' if off else '0',
-                         DUV_STORYBOARD_NO_BATCH='1' if no_batch else '0', DUV_STORYBOARD_BRIGHTNESS='100')
+                         DUV_STORYBOARD_NO_BATCH='1' if no_batch else '0', DUV_BACKGROUND_DIM='0')
         if options.mode == 'bench':
             child_env['DUV_STORYBOARD_BENCH'] = '1'
             command = [*base, '--max-fps', '0', scene]

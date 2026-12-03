@@ -212,6 +212,13 @@ internal sealed record PreparedStoryboard(StoryboardDocument Document, Dictionar
     }
 }
 
+internal static class StoryboardPlaybackTiming
+{
+    // A backdrop-only attachment has no timed drawables but remains mounted for the recording.
+    internal static double DisplayEnd(double authoredEnd, double recordingDuration) =>
+        authoredEnd > 0 ? authoredEnd : recordingDuration;
+}
+
 internal sealed record LoadedStoryboard(StoryboardDocument Document, StoryboardSampler Sampler,
     StoryboardTexturePlan TexturePlan, long SourceBytes, double ReadMs, double ParseMs, double AssetPreflightMs, double CompileMs,
     string ScriptDirectory, double PlaybackEndSeconds)

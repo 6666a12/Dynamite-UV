@@ -1,12 +1,19 @@
 using DynamiteUniverse.Storyboard.Sdk;
 using StoryboardSdkDemo;
 
+if (args is [var galleryOutput, "--typography" or "--typography-plan", var python, .. var galleryArgs])
+    return await TypographyGallery.RunAsync(galleryOutput, python, galleryArgs, assetsOnly: args[1] == "--typography-plan");
+if (args is [var materialsOutput, "--typography-materials" or "--typography-materials-plan", var materialsPython, var variableFont, var texture])
+    return await TypographyGallery.RunAsync(materialsOutput, materialsPython, [], assetsOnly: args[1] == "--typography-materials-plan",
+        materials: new(variableFont, texture));
 var help = args is ["--help" or "-h"];
-if (help || args.Length is < 1 or > 2 || args.Length == 2 && args[1] != "--hud")
+if (help || args.Length is < 1 or > 2 || args.Length == 2 && args[1] is not ("--hud" or "--sweep"))
 {
-    Console.WriteLine("Usage: StoryboardSdkDemo <new-output-directory> [--hud]");
+    Console.WriteLine("Usage: StoryboardSdkDemo <new-output-directory> [--hud | --sweep]");
+    Console.WriteLine("       StoryboardSdkDemo <new-output-directory> [--typography | --typography-plan] <python> [regular.otf bold.otf display.ttf]");
+    Console.WriteLine("       StoryboardSdkDemo <new-output-directory> [--typography-materials | --typography-materials-plan] <python> <variable-wght.ttf> <texture.png>");
     Console.WriteLine("The destination's parent must exist. The demo creates its own chart, PCM audio and artwork.");
-    Console.WriteLine("Use --hud to add opacity and tint cues for the six stock gameplay targets.");
+    Console.WriteLine("Use --hud for stock HUD cues, or --sweep for a three-lamp stagger and pulse.");
     return help ? 0 : 2;
 }
 
@@ -25,7 +32,8 @@ try
     var result = StoryboardBuild.Run(request, (context, scene) =>
     {
         Switchyard.Build(context, scene);
-        if (args.Length == 2) SwitchyardHud.Add(scene);
+        if (args.Length == 2 && args[1] == "--hud") SwitchyardHud.Add(scene);
+        if (args.Length == 2 && args[1] == "--sweep") SweepStudy.Add(scene);
     }, cancellation.Token);
     foreach (var diagnostic in result.Diagnostics)
         Console.Error.WriteLine($"{diagnostic.Phase}: {diagnostic.Detail}");

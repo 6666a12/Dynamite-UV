@@ -80,7 +80,8 @@ def main() -> None:
         base = [str(godot), "--path", "client", "--resolution", "1280x720", "--disable-vsync"]
         text = run([*base, "--headless" if opt.headless else "--max-fps", *([] if opt.headless else ["120"]), TEST],
                    current, output / f"{chart}-fixed.log")
-        if "STORYBOARD_VIDEO_VERIFY pass" not in text or (("gpu_readback=True" in text) == opt.headless):
+        if ("STORYBOARD_VIDEO_VERIFY pass" not in text or (("gpu_readback=True" in text) == opt.headless)
+                or (("STORYBOARD_VIDEO_COMPOSITE PASS" in text) == opt.headless)):
             raise RuntimeError("missing expected video frame and pixel evidence")
         if opt.headless:
             continue

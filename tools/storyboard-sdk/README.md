@@ -37,6 +37,16 @@ return result.Status == BuildStatus.Succeeded ? 0 : 1;
 
 生成器与 `Clip`、`Fragment`、`Track`、`Path` 等正文回调都是同步接口，不接受 `async void`。正文异常即使被外层生成器捕获，构建也不会交付部分草稿。若无法删除私有暂存目录，宿主会收到 `Cleanup` 阶段的 `UVSDK006` 警告及遗留路径，原有成功、失败或取消状态不变。
 
+## 锚点与图集
+
+```csharp
+scene.Bars.PlaceAnchors("pulse", flash, chart.BeatGrid(from, until).Select(PlacementAnchor.Beat));
+var indicator = scene.GridSequence("indicator", atlas, new GridSheet(12, 8, 32, 32, 4, 2, 2, 2),
+    [5, 0, 5], SequenceMs.Fraction(1000, 3), SequencePlayback.Loop);
+```
+
+`PlaceAnchors` 也可取 `PlacementAnchor.Note` 或自定义的 `PlacementAnchor<T>`，并用 `AnchoredPlacement<T>` 为每个锚点选择片段和绘制顺序。每个 `prefix:key` 是独立放置，不会自动重复。`GridSequence` 按给定格号播放；重复格号复用裁口，空输入和越界报错。详见[稳定锚点](<../../docs/storyboard-sdk-v1.md#按稳定锚点放置片段>)和[规则图集](<../../docs/storyboard-sdk-v1.md#规则图集转序列>)。
+
 ## 原生游玩界面覆盖
 
 `scene.Hud(target, from, until)` 可为统计栏、BLEED 血条、三条判定线和难度标签写透明度或颜色关键帧。支持歌曲毫秒和精确小节时间，窗口结束恢复游戏原样。见[接口与示例](<../../docs/storyboard-sdk-v1.md#原生游玩界面>)。

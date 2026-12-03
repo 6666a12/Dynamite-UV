@@ -1,6 +1,11 @@
 #pragma once
 
 #include "emitter.hpp"
+#include <concepts>
+#include <ranges>
+#include <set>
+#include <unordered_set>
+#include <utility>
 
 namespace storyboard {
 class backdrop {
@@ -72,11 +77,38 @@ class sequence {
         }
         frames_ = frames;
     }
+    // grid_sequence already validated the exact uniform duration and owns this frame table.
+    sequence(bool loop, sequence_ms phase, std::vector<frame>&& validated_grid)
+        : loop_(loop), phase_(phase), frames_(std::move(validated_grid)) {}
+    friend class scene;
     template<class, class, bool> friend class child_scope;
 public:
     static sequence loop(const std::vector<frame>& frames, sequence_ms phase = {}) { return sequence(true, phase, frames); }
     static sequence once_hold(const std::vector<frame>& frames, sequence_ms phase = {}) { return sequence(false, phase, frames); }
 };
+
+// Explicit row-major grid within the source PNG, with no trailing gap.
+struct grid_sheet { int x, y, cell_width, cell_height, columns, rows, gap_x{}, gap_y{}; };
+enum class sequence_playback { loop, once_hold };
+
+namespace detail {
+inline constexpr std::size_t max_clip_plays = 4096; // Shared decoder's total repeat count.
+inline constexpr std::size_t max_grid_frames = 262144; // SDK construction budget, not a UVSB restriction.
+inline constexpr std::size_t max_compiled_texture_uses = 250000; // Shared compiler counts distinct crops per sequence.
+
+inline void check_grid_indices(std::int64_t cell_count, const std::vector<int>& indices) {
+    if (indices.empty()) reject("Grid sequence needs at least one cell index.");
+    if (indices.size() > max_grid_frames) reject("A grid sequence may contain at most 262144 frame entries.");
+    const bool check_distinct = indices.size() > max_compiled_texture_uses &&
+        cell_count > static_cast<std::int64_t>(max_compiled_texture_uses);
+    std::unordered_set<int> distinct;
+    for (auto index : indices) {
+        if (index < 0 || index >= cell_count) reject("Grid cell index " + decimal(index) + " is out of range.");
+        if (check_distinct && distinct.insert(index).second && distinct.size() > max_compiled_texture_uses)
+            reject("A grid sequence may use at most 250000 distinct cells.");
+    }
+}
+} // namespace detail
 
 struct gradient_stop { double at; rgba color; };
 class gradient {
@@ -268,6 +300,20 @@ template<class T> class fragment_ref {
 public:
     const std::string& id() const noexcept { return id_; }
 };
+template<class T> struct placement_anchor {
+    std::string key;
+    T time;
+
+    static placement_anchor beat(bar_time at) requires std::is_same_v<T, bar_time> { return {at.to_string(), at}; }
+    static placement_anchor note(const planned_note& note) requires std::is_same_v<T, bar_time> { return {note.id, note.time}; }
+};
+
+template<class T> struct anchored_placement {
+    placement_anchor<T> anchor;
+    fragment_ref<T> fragment;
+    int order{};
+};
+
 template<class D> class placement_builder : private detail::handle {
     std::size_t node_;
     D duration_;
@@ -290,6 +336,23 @@ template<class T, class D, bool AllowClips> class child_scope : private detail::
     std::size_t add(std::string_view type, std::string_view id, std::string args, int order, bool block = false) {
         detail::check_id(id);
         return tree()->add(parent_, std::string(type) + ' ' + detail::quoted(id) + args + detail::object_tail<T>(parent_, order), block);
+    }
+    template<class R, class F> void place_anchor_batch(std::string_view id_prefix, R& items, F project) {
+        (void)tree();
+        if (id_prefix.empty()) detail::reject("PlaceAnchors requires a nonempty ID prefix.");
+        const std::string prefix{id_prefix}; // A lazy range may mutate the author's original string.
+        std::set<std::string> keys;
+        detail::invoke_body([&](auto& source) {
+            for (auto&& item : source) {
+                if (keys.size() == detail::max_clip_plays)
+                    detail::reject("Total clip repetition limit exceeded: one batch allows at most 4096 placements.");
+                const auto choice = project(std::forward<decltype(item)>(item));
+                if (choice.anchor.key.empty()) detail::reject("A placement anchor needs a nonempty key.");
+                if (!keys.insert(choice.anchor.key).second)
+                    detail::reject("Duplicate placement anchor key: " + choice.anchor.key);
+                place(prefix + ':' + choice.anchor.key, choice.fragment, choice.anchor.time, choice.order);
+            }
+        }, items);
     }
     shape_builder<T> shape(std::string_view id, std::string_view kind, double width, double height, int order) {
         detail::range(width, 0, detail::measure, "Shape width"); detail::range(height, 0, detail::measure, "Shape height");
@@ -350,6 +413,18 @@ public:
         auto n = t->add(parent_, "clip " + detail::quoted(id) + " use=" + detail::quoted(fragment.id()) +
                          " at=" + detail::time_text(at) + detail::order_field(order));
         return {t, n, fragment.duration_};
+    }
+    template<std::ranges::input_range R = std::initializer_list<anchored_placement<T>>>
+    void place_anchors(std::string_view id_prefix, R&& placements)
+        requires (AllowClips && std::convertible_to<std::ranges::range_reference_t<R>, anchored_placement<T>>) {
+        place_anchor_batch(id_prefix, placements, [](const anchored_placement<T>& item) { return item; });
+    }
+    template<std::ranges::input_range R = std::initializer_list<placement_anchor<T>>>
+    void place_anchors(std::string_view id_prefix, fragment_ref<T> fragment, R&& anchors, int order = 0)
+        requires (AllowClips && std::convertible_to<std::ranges::range_reference_t<R>, placement_anchor<T>>) {
+        place_anchor_batch(id_prefix, anchors, [&](const placement_anchor<T>& anchor) {
+            return anchored_placement<T>{anchor, fragment, order};
+        });
     }
     template<class, class, bool> friend class child_scope;
     template<class, class> friend class root_scope;
@@ -478,6 +553,44 @@ public:
             " x=" + detail::decimal(x) + " y=" + detail::decimal(y) + " width=" + detail::decimal(width) + " height=" + detail::decimal(height);
         owner->regions.emplace(id, detail::source_region{image.id(), std::move(declaration)});
         return region_ref{owner, id, {width, height}};
+    }
+    sequence grid_sequence(std::string_view id_prefix, const asset_ref& image, grid_sheet grid,
+                           const std::vector<int>& indices, sequence_ms frame_duration,
+                           sequence_playback playback, sequence_ms phase = {}) {
+        auto owner = tree_->owner();
+        if (id_prefix.empty()) detail::reject("GridSequence requires a nonempty ID prefix.");
+        detail::same_owner(image.owner_, owner);
+        if (grid.x < 0 || grid.y < 0 || grid.cell_width <= 0 || grid.cell_height <= 0 ||
+            grid.columns <= 0 || grid.rows <= 0 || grid.gap_x < 0 || grid.gap_y < 0)
+            detail::reject("Grid sheet requires nonnegative origin and gaps, and positive cell size and grid dimensions.");
+        const auto stride_x = std::int64_t{grid.cell_width} + grid.gap_x;
+        const auto stride_y = std::int64_t{grid.cell_height} + grid.gap_y;
+        if (grid.x + (grid.columns - 1) * stride_x + grid.cell_width > image.info_.width ||
+            grid.y + (grid.rows - 1) * stride_y + grid.cell_height > image.info_.height)
+            detail::reject("Grid sheet does not fit inside the source image.");
+        detail::check_grid_indices(std::int64_t{grid.columns} * grid.rows, indices);
+        if (frame_duration.numerator() == 0) detail::reject("Frame duration must be positive.");
+        if (playback != sequence_playback::loop && playback != sequence_playback::once_hold)
+            detail::reject("Unknown grid sequence playback mode.");
+        if (detail::product(frame_duration.numerator(), indices.size()) >
+            detail::product(detail::max_media, frame_duration.denominator()))
+            detail::reject("Sequence duration limit exceeded.");
+
+        std::map<int, frame> cells;
+        std::vector<frame> frames;
+        frames.reserve(indices.size());
+        for (auto index : indices) {
+            auto it = cells.find(index);
+            if (it == cells.end()) {
+                auto id = std::string{id_prefix} + ':' + detail::decimal(index);
+                auto x = static_cast<int>(grid.x + (index % grid.columns) * stride_x);
+                auto y = static_cast<int>(grid.y + (index / grid.columns) * stride_y);
+                it = cells.emplace(index, frame::of(region(id, image, x, y, grid.cell_width, grid.cell_height),
+                    frame_duration)).first;
+            }
+            frames.push_back(it->second);
+        }
+        return sequence(playback == sequence_playback::loop, phase, std::move(frames));
     }
     void video(std::string_view id, const video_ref& asset, media_ms at, media_ms until, media_ms source_in = {}) {
         auto owner = tree_->owner();

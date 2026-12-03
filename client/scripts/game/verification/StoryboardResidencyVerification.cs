@@ -108,7 +108,7 @@ public partial class StoryboardResidencyVerification : Node2D
         AddChild(_stage);
         _stage.BuildCommunityStageChrome(40, gameplayHud: true);
         _performance = GameplayStoryboardSession.Mount(_pack, _pack.LoadChart(diff), _stage, 40, audioDuration,
-            new GameSettings(), verificationSkip: false, batchSprites: true, verificationBrightness: null,
+            new GameSettings(), verificationSkip: false, batchSprites: true,
             tierMiB: _tier, verificationLookahead: 1);
         Require(_performance is not null, $"attachment was not mounted for {id}");
     }

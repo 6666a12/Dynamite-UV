@@ -20,6 +20,10 @@ public sealed class GroupBuilder<T, D>
         _parent.Clip(id, at, duration, body, order);
     public PlacementBuilder<D> Place(string id, FragmentRef<T> fragment, T at, int order = 0) =>
         _parent.Place<T, D>(id, fragment, at, order);
+    public void PlaceAnchors(string idPrefix, IEnumerable<AnchoredPlacement<T>> placements) =>
+        _parent.PlaceAnchors<T, D, AnchoredPlacement<T>>(idPrefix, placements, static item => item);
+    public void PlaceAnchors(string idPrefix, FragmentRef<T> fragment, IEnumerable<PlacementAnchor<T>> anchors, int order = 0) =>
+        _parent.PlaceAnchors<T, D, PlacementAnchor<T>>(idPrefix, anchors, anchor => new(anchor, fragment, order));
     public ClipRectBuilder<T> ClipRect(double x, double y, double width, double height) => _node.SetClipRect<T>(x, y, width, height);
 
     public GroupBuilder<T, D> Active(T from, T until) { _node.SetActive(from, until); return this; }

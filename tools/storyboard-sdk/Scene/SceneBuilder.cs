@@ -86,6 +86,11 @@ public sealed class SceneBuilder
         return region;
     }
 
+    /// <summary>Builds a sequence from explicitly ordered cells in a rectangular PNG grid.</summary>
+    public Sequence GridSequence(string idPrefix, AssetRef image, GridSheet grid, ReadOnlySpan<int> indices,
+        SequenceMs frameDuration, SequencePlayback playback, SequenceMs phase = default) =>
+        GridSequenceBuilder.Create(this, idPrefix, image, grid, indices, frameDuration, playback, phase);
+
     internal ImageInfo CheckImage(ImageRef image, string objectId, SourceCall? call, BuildPhase phase = BuildPhase.Generate)
     {
         return image switch
@@ -103,6 +108,7 @@ public sealed class SceneBuilder
         ImageInfo? expected = null;
         foreach (var frame in sequence.Frames)
         {
+            Assets.State.Cancellation.ThrowIfCancellationRequested();
             var size = CheckImage(frame.Image, id, call);
             if (expected is { } prior && (prior.Width != size.Width || prior.Height != size.Height))
                 throw SceneChecks.Error("All sequence frames must have the same image dimensions after cropping.", call, id: id);
@@ -200,6 +206,11 @@ public sealed class RootScope<T, D>
         _parent.Scene.Fragment(_parent.Clock, id, duration, body);
     public PlacementBuilder<D> Place(string id, FragmentRef<T> fragment, T at, int order = 0) =>
         _parent.Place<T, D>(id, fragment, at, order);
+
+    public void PlaceAnchors(string idPrefix, IEnumerable<AnchoredPlacement<T>> placements) =>
+        _parent.PlaceAnchors<T, D, AnchoredPlacement<T>>(idPrefix, placements, static item => item);
+    public void PlaceAnchors(string idPrefix, FragmentRef<T> fragment, IEnumerable<PlacementAnchor<T>> anchors, int order = 0) =>
+        _parent.PlaceAnchors<T, D, PlacementAnchor<T>>(idPrefix, anchors, anchor => new(anchor, fragment, order));
 }
 
 public sealed class BodyScope<T, D>
@@ -304,6 +315,29 @@ internal sealed class SceneParent(SceneBuilder scene, Clock clock, List<SceneNod
         var fragment = reference.Fragment;
         SceneChecks.PlacementEnd(clock, start, fragment.Duration, 1, fragment.Duration, call, id);
         return new(Add(new ScenePlacement(scene, clock, id, order, call, start, fragment.Duration) { Fragment = fragment }));
+    }
+
+    internal void PlaceAnchors<T, D, A>(string idPrefix, IEnumerable<A> items, Func<A, AnchoredPlacement<T>> project)
+    {
+        scene.Assets.State.AssertAuthoring();
+        var call = AuthorErrors.Capture();
+        if (string.IsNullOrEmpty(idPrefix)) throw SceneChecks.Error("PlaceAnchors requires a nonempty ID prefix.", call);
+        CheckPlacementAllowed(call, idPrefix);
+        if (items is null) throw SceneChecks.Error("PlaceAnchors requires an anchor sequence.", call, id: idPrefix);
+        AuthorCallbacks.InvokeBody(source =>
+        {
+            var count = 0;
+            foreach (var item in source)
+            {
+                scene.Assets.State.AssertAuthoring();
+                if (++count > StoryboardLimits.MaxRepeatCount)
+                    throw SceneChecks.Error($"Total clip repetition limit exceeded: one batch allows at most {StoryboardLimits.MaxRepeatCount} placements.", call, id: idPrefix);
+                var (anchor, fragment, order) = project(item);
+                if (string.IsNullOrEmpty(anchor.Key))
+                    throw SceneChecks.Error("A placement anchor needs a nonempty key.", call, id: idPrefix);
+                Place<T, D>($"{idPrefix}:{anchor.Key}", fragment, anchor.Time, order);
+            }
+        }, items, "PlaceAnchors", call, idPrefix);
     }
 
     private void CheckPlacementAllowed(SourceCall? call, string id)

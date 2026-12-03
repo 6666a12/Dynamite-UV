@@ -13,5 +13,7 @@ option(DU_STORYBOARD_CPP_BUILD_EXAMPLE "Build the C++ side of the dual-language 
 if(DU_STORYBOARD_CPP_BUILD_EXAMPLE)
     add_executable(du_storyboard_example examples/parity_worker.cpp)
     target_link_libraries(du_storyboard_example PRIVATE du::storyboard)
-    set_target_properties(du_storyboard_example PROPERTIES CXX_EXTENSIONS OFF)
+    add_executable(du_storyboard_text_example examples/text_worker.cpp)
+    target_link_libraries(du_storyboard_text_example PRIVATE du::storyboard)
+    set_target_properties(du_storyboard_example du_storyboard_text_example PROPERTIES CXX_EXTENSIONS OFF)
 endif()

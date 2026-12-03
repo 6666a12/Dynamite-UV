@@ -24,6 +24,14 @@ dotnet run --project tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj -- ./swi
 
 [样例轨道](<SwitchyardHud.cs>)让左右判定线在开头错峰淡入，中线换色，统计栏和血条随后出现，难度标签渐隐再回归。用 Editor/Internal 客户端游玩生成的谱包；打开 BLEED 才能看到血条，关闭「允许演出改变游玩界面」可对照默认界面，不会关掉原本的 Switchyard 演出。
 
+## 试用错峰和脉冲
+
+```powershell
+dotnet run --project tools/storyboard-sdk-demo/StoryboardSdkDemo.csproj -- .tmp/storyboard-demo/sweep-study --sweep
+```
+
+先创建 `.tmp/storyboard-demo` 父目录，目标 `sweep-study` 必须不存在。选 `switchyard` 差分，在录音 1.400–1.940 秒观察三盏灯。[样例](<SweepStudy.cs>)中的 `Stagger` 只给每盏灯增加 80 ms 的启动偏移；`Pulse` 只写“40 ms 亮起、60 ms 保持、280 ms 淡出”的透明度轨。到 1.600 秒三盏灯都还在亮。下标只计算偏移，物件 ID 保留 `left / center / right`；助手不延长活动窗。它们是样例内的普通函数，不是新的 SDK 合同或 UVSB 指令。
+
 ## 给自己的演出加视频
 
 Switchyard 默认不带视频。把符合[静音单轨 MP4 合同](<../../docs/storyboard-script-spec.md#24-windows-本地单轨视频>)的素材放在自己的作者工程目录，生成器可以这样声明：

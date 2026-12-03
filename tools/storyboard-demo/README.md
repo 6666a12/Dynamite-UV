@@ -57,7 +57,9 @@ To compare direct rendering and instancing on Windows Forward Mobile, build the 
 python -B tools/storyboard-demo/verify_windows.py bench --compare-batch --rounds 3 --pack .tmp/storyboard-demo/prism-relay --output .tmp/storyboard-batch-ab
 ```
 
-The runner fixes brightness to 100%, verifies the active sprite counts and actual instanced batches, and records separate logs. See [measured results and limitations](../../docs/archive/reports/2026-11-27-storyboard-prism-relay.md#优化后的-ab).
+For reproducible **pixel and transport** checks rather than a benchmark, run `python -B tools/storyboard-demo/check_draw_chain.py --output .tmp/chain-new` after the Debug client build and closing any running Godot processes. The [draw-chain test](<check_draw_chain.py>) creates an original synthetic chart and a fresh AppData for every case. It compares actual direct and MultiMesh framebuffer output (including non-white texture channels, opacity, flips, crops, sequences, rotated clips, fills and particle glows), then checks rewind, pause-time texture retirement, stock fallback, HUD opt-out and media timing against the calibrated judge trace. The compatibility case requires a working OpenGL compatibility renderer; both paths are Windows desktop checks, not Android/iOS performance results. MP4 decoding uses the [separate video verifier](<verify_video_windows.py>); only its windowed run checks the video behind a foreground PNG in the final framebuffer.
+
+The benchmark runner sets background dim to 0% for unattenuated pixels, verifies the active sprite counts and actual instanced batches, and records separate logs. See [measured results and limitations](../../docs/archive/reports/2026-11-27-storyboard-prism-relay.md#优化后的-ab).
 
 For a private original-asset workload rather than synthetic Prism Relay sprites, see the [Twin Bloom profile and reproducible settings](../../docs/archive/reports/2026-11-storyboard-twin-bloom.md) and the two offline conversion guides: [4K chart](mania_local_chart.md) and [storyboard excerpts](twin_bloom_local_osb.md). The third-party inputs and all generated media must stay in ignored local storage.
 
@@ -104,6 +106,27 @@ Pass `--output` to use a different new or empty pack root. Select [`fragment-ref
 | From **10.4125 s** | Neither lamp draws. Seeking back to the same media time in either chart should reproduce the same frame. |
 
 These are comparison targets, not an in-game verification report.
+
+## Type Study: title, typewriter, word highlight and karaoke
+
+[The text generator](<generate_text_fixture.py>) builds one local `type-study` chart. Use the [author rasterizer dependencies](<../storyboard-text/requirements.txt>) (HarfBuzz, FreeType, Pillow and Unicode grapheme segmentation); its default font is the repository's licensed [Source Han Sans CN](<../../THIRD_PARTY_NOTICES.md>). You can pass a licensed local OTF/TTF via `--font`; the font itself is **not** copied to the pack. The pack uses the existing synthesized Prism Relay audio (no sung vocal); the lyric timings are demonstration cues, not detected lyrics.
+
+```powershell
+python -m pip install -r tools/storyboard-text/requirements.txt
+python -B tools/storyboard-demo/generate_text_fixture.py --output .tmp/storyboard-demo/type-study
+# Pair with the opt-in SDK sweep study for pure .NET timing/seek tests.
+dotnet run --project tools/storyboard-sdk-demo -- .tmp/storyboard-demo/sweep-study --sweep
+dotnet run --project tools/core-tests -- --storyboard-author-samples .tmp/storyboard-demo/type-study .tmp/storyboard-demo/sweep-study
+```
+
+| Media time | What to look for |
+| --- | --- |
+| 0.750–3.300 s | The Chinese title and Latin subtitle share one slide, hold, and fade; the lines stay centered at their settled position. |
+| 3.800–6.400 s | Discrete typewriter cuts reveal the Chinese units one at a time and the Latin phrase as one shaped unit, without moving the line. |
+| 6.600–9.900 s | The whole line stays visible. The active word changes at 7.400, 7.900 and 8.300 s. |
+| 10.100–15.000 s | The color boundary moves continuously at the authored speeds, reaches the end at 14.000 s, then holds until the cue ends. |
+
+The [layout helper](<text_layout.py>) shapes each full line once, checks font coverage, and uses authored timed units. A timed boundary may not split an extended grapheme or a shaped glyph cluster. A discrete clip cut must also have a clear column between the positioned ink of all preceding and following units. If glyphs join or their ink overlaps, author one larger timed unit rather than cutting a glyph. The two karaoke masks deliberately share a moving boundary so they don't double-blend glyph edges. Output is transparent PNGs and existing sprite, tint and clip tracks; there is no new UVSB text directive, font decoder, automatic lyric alignment, RTL authoring or per-character transform in gameplay. The commands above check data and seek semantics, not GPU pixels.
 
 ## Streaming regression fixture
 

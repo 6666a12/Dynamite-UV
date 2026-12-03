@@ -96,6 +96,23 @@ static void Author(BuildContext ctx, SceneBuilder scene)
     var frames = scene.Bars.Fragment("pulse-frames", quarter, body => body.AnimatedSprite("loop-sprite", sequence)
         .Active(B(0, 1, 32), B(0, 1, 4)).Position(770, 400).Scale(8, 8).Sampling(SamplingMode.Nearest));
     scene.Bars.Place("pulse-repeat", frames, B(2)).Repeat(3, quarter);
+
+    var anchorLength = BarDuration.Fraction(1, 16);
+    var noteMark = scene.Bars.Fragment("note-mark", anchorLength, body =>
+        body.Rect("note-light", 11, 11).Active(B(0), B(0, 1, 16)));
+    var offbeat = scene.Bars.Fragment("offbeat-mark", anchorLength, body =>
+        body.Ellipse("beat-light", 10, 10).Active(B(0), B(0, 1, 16)));
+    scene.Bars.PlaceAnchors("note-anchor", notes.Where(n => n.Type != V2NoteType.Mine)
+        .Select(n => new AnchoredPlacement<BarTime>(PlacementAnchor.Note(n), noteMark, n.Id == "a-line" ? 8 : -8)));
+    scene.Bars.PlaceAnchors("beat-anchor", grid.Select(t => new AnchoredPlacement<BarTime>(PlacementAnchor.Beat(t),
+        chart.BpmAt(t) == 120 ? noteMark : offbeat)));
+    var tick = scene.Media.Fragment("media-tick", MsDuration.Of(50), body =>
+        body.Rect("tick-light", 7, 7).Active(M(0), M(50)));
+    scene.Media.Group("tick-group").PlaceAnchors("typed", tick, [new("exact", M(2900))], order: 7);
+
+    var sheet = scene.GridSequence("sheet", image, new GridSheet(1, 0, 1, 1, 3, 2, 1, 1), [4, 0, 4],
+        SequenceMs.Fraction(1000, 3), SequencePlayback.OnceHold, SequenceMs.Fraction(250, 3));
+    scene.Media.AnimatedSprite("sheet-sequence", sheet, order: 3).Active(M(3000), M(4500));
     scene.Bars.Rect(notes[1].Id, 10, 20).Active(notes[1].Time, notes[1].EndTime);
     scene.Bars.Ellipse(notes[3].Id, 18, 18).Active(notes[3].Time, notes[3].Time + BarDuration.Fraction(1, 8));
 
