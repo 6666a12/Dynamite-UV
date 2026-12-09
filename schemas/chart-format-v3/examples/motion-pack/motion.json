@@ -1,0 +1,193 @@
+{
+  "format": "dynamite-uv-chart",
+  "formatVersion": 3,
+  "chartId": "motion",
+  "audioOffsetSec": 0,
+  "timing": {
+    "bpms": [
+      {
+        "time": {
+          "bar": 0,
+          "numerator": 0,
+          "denominator": 1
+        },
+        "bpm": 120
+      },
+      {
+        "time": {
+          "bar": 1,
+          "numerator": 1,
+          "denominator": 2
+        },
+        "bpm": 150
+      }
+    ]
+  },
+  "scrollSpeeds": [
+    {
+      "time": {
+        "bar": 0,
+        "numerator": 0,
+        "denominator": 1
+      },
+      "value": -1,
+      "curveToNext": "hold"
+    },
+    {
+      "time": {
+        "bar": 1,
+        "numerator": 0,
+        "denominator": 1
+      },
+      "value": 0,
+      "curveToNext": "hold"
+    },
+    {
+      "time": {
+        "bar": 1,
+        "numerator": 1,
+        "denominator": 2
+      },
+      "value": 1
+    }
+  ],
+  "notesLeft": [],
+  "notesRight": [],
+  "notesCenter": [
+    {
+      "type": "tap",
+      "id": "moving-tap",
+      "time": {
+        "bar": 1,
+        "numerator": 1,
+        "denominator": 2
+      },
+      "center": 2,
+      "width": 1,
+      "speedKeys": [
+        {
+          "offset": {
+            "numerator": -1,
+            "denominator": 2
+          },
+          "value": -1,
+          "curveToNext": "custom",
+          "customExpr": "t * t"
+        },
+        {
+          "offset": {
+            "numerator": 1,
+            "denominator": 4
+          },
+          "value": 1
+        }
+      ],
+      "positionKeys": [
+        {
+          "offset": {
+            "numerator": -1,
+            "denominator": 4
+          },
+          "value": -1,
+          "curveToNext": "easeInOutSine"
+        },
+        {
+          "offset": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "type": "hold",
+      "id": "folding-hold",
+      "time": {
+        "bar": 2,
+        "numerator": 0,
+        "denominator": 1
+      },
+      "center": 2.5,
+      "width": 1.25,
+      "speedKeys": [
+        {
+          "offset": {
+            "numerator": -1,
+            "denominator": 4
+          },
+          "value": -1,
+          "curveToNext": "hold"
+        },
+        {
+          "offset": {
+            "numerator": 1,
+            "denominator": 8
+          },
+          "value": 1
+        }
+      ],
+      "positionKeys": [
+        {
+          "offset": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "value": 0
+        },
+        {
+          "offset": {
+            "numerator": 1,
+            "denominator": 2
+          },
+          "value": 0.5
+        }
+      ],
+      "headPositionKeys": [
+        {
+          "offset": {
+            "numerator": -1,
+            "denominator": 8
+          },
+          "value": -0.25
+        },
+        {
+          "offset": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "value": 0
+        }
+      ],
+      "nodes": [
+        {
+          "id": "hold-tail",
+          "time": {
+            "bar": 2,
+            "numerator": 1,
+            "denominator": 2
+          },
+          "center": 3,
+          "width": 1,
+          "judge": true,
+          "positionKeys": [
+            {
+              "offset": {
+                "numerator": -1,
+                "denominator": 4
+              },
+              "value": 0.5
+            },
+            {
+              "offset": {
+                "numerator": 0,
+                "denominator": 1
+              },
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -160,6 +160,8 @@ internal static class EditorPreviewAudioTests
         transport.EndPan(7, end); transport.EndPan(7, end);
         Check(starts.Count == 5 && starts[^1] == (7, pcm.Marker(7)) && !paused && pitch == .5,
             "E9: PAN release at positive time resumes once from the final position");
+        transport.BeginPan(); transport.EndPan(7, end, samePosition: true);
+        Check(starts.Count == 5 && playingFrom == 7 && !paused, "No-motion PAN resumes the original stream without a restart");
         transport.Seek(-1, end); transport.SetPlaying(false, -1, end);
         Check(transport.Advance(-1, 12, end) == -1 && playingFrom is null && starts.Count == 5,
             "E9: pausing in pre-roll cannot start the recording later");

@@ -17,6 +17,8 @@ public sealed partial class InspectorView : UserControl
     private decimal? _displayedSpeed;
 
     public event Action<string, double>? SpeedChanged;
+    public Func<EditorDocument, EditableNote, EditablePathNode?, V3EditorMotionTrack,
+        IReadOnlyList<V3MotionKey>, string?>? MotionApplyRequested { get; set; }
     public Func<EditorBatchEdit, string?>? BatchEditRequested { get; set; }
     public event Action<string>? BatchLocateRequested;
     public Func<string, string?, V2PathCurve, string?, string?>? CurveChangeRequested { get; set; }
@@ -47,6 +49,9 @@ public sealed partial class InspectorView : UserControl
         var batch = this.FindControl<SelectionInspectorView>("BatchInspector")!;
         batch.ApplyRequested = edit => BatchEditRequested?.Invoke(edit) ?? null;
         batch.LocateRequested += id => BatchLocateRequested?.Invoke(id);
+        var motionEditor = this.FindControl<V3MotionInspectorView>("V3MotionEditor")!;
+        motionEditor.ApplyRequested = (document, note, node, track, keys) =>
+            MotionApplyRequested is { } apply ? apply(document, note, node, track, keys) : _text["Batch.Unavailable"];
         _text.LanguageChanged += UpdateLocalizedLabels;
         UpdateInspector();
     }
@@ -171,7 +176,10 @@ public sealed partial class InspectorView : UserControl
         batch.IsVisible = IsMultiple;
         batch.Show(_document, _ids);
         UpdateLocalizedLabels();
-        C<StackPanel>("SpeedPanel").IsVisible = note is not null;
+        var motion = _document?.FormatVersion == V2Format.MotionVersion;
+        C<StackPanel>("SpeedPanel").IsVisible = note is not null && !motion;
+        C<V3MotionInspectorView>("V3MotionEditor").IsVisible = single && motion;
+        C<V3MotionInspectorView>("V3MotionEditor").Show(_document, single && motion ? note : null, single && motion ? node : null);
         C<TextBlock>("ParentSpeedHint").IsVisible = node is not null;
         C<TextBox>("BarTimeValue").Text = note is null ? "" : ExactBarTimeText.Format(node?.Time ?? note.Time);
         C<TextBox>("WidthValue").Text = (node?.Width ?? note?.Width)?.ToString("R", CultureInfo.InvariantCulture) ?? "";

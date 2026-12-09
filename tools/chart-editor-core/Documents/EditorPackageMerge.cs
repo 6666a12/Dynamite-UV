@@ -27,6 +27,8 @@ internal static class EditorPackageMerge
 {
     internal static EditorPackageImage Resolve(EditorPackageImage before, EditorPackageImage mine, EditorPackageImage disk, bool overwrite)
     {
+        if (before.Pack.FormatVersion != mine.Pack.FormatVersion || mine.Pack.FormatVersion != disk.Pack.FormatVersion)
+            throw Conflict("谱包主版本已更改，请重新打开 / Major chart format changed; reopen the package");
         var b = Tree(before); var m = Tree(mine); var d = Tree(disk);
         JsonObject merged;
         if (overwrite)

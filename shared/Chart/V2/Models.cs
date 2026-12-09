@@ -8,15 +8,40 @@ public static class V2Format
     public const string PackFormat = "dynamite-uv-pack";
     public const string ChartFormat = "dynamite-uv-chart";
     public const int FormatVersion = 2;
+    public const int MotionVersion = 3;
     public const string RulesetId = "dynamite-uv-ruleset-2.0";
+    public const string MotionRulesetId = "dynamite-uv-ruleset-3.0";
+    public const int MaxMotionKeysPerTrack = 128;
+    public const int MaxMotionKeysPerChart = 65_536;
+    public const int MaxMotionScrollEvents = 4_096;
+    public const double MaxMotionSpeed = 64;
+    public const double MotionSpeedPrecision = 0.001;
+    public const double MaxMotionAudioSeconds = 1e9;
     public const int CustomCurvesMinor = 1;
     public const string GameplayDigestAlgorithm = "gameplay-v1";
+
+    public static bool IsValidMotionSpeed(double value)
+    {
+        if (!double.IsFinite(value) || Math.Abs(value) > MaxMotionSpeed) return false;
+        if (value == 0) return true;
+        var scaled = value / MotionSpeedPrecision;
+        return Math.Abs(value) >= MotionSpeedPrecision &&
+            Math.Abs(scaled - Math.Round(scaled)) <= 1e-9;
+    }
 
     public static string RulesetIdFor(int formatMinor) => formatMinor switch
     {
         0 => RulesetId,
         CustomCurvesMinor => "dynamite-uv-ruleset-2.1",
         _ => throw new ArgumentOutOfRangeException(nameof(formatMinor)),
+    };
+
+    public static string RulesetIdFor(int formatVersion, int formatMinor) => formatVersion switch
+    {
+        FormatVersion => RulesetIdFor(formatMinor),
+        MotionVersion when formatMinor == 0 => MotionRulesetId,
+        MotionVersion => throw new ArgumentOutOfRangeException(nameof(formatMinor)),
+        _ => throw new ArgumentOutOfRangeException(nameof(formatVersion)),
     };
 }
 
@@ -104,7 +129,7 @@ public sealed record V2ChartEntry
 public sealed record V2Pack
 {
     public string Format => V2Format.PackFormat;
-    public int FormatVersion => V2Format.FormatVersion;
+    public int FormatVersion { get; init; } = V2Format.FormatVersion;
     public int FormatMinor { get; init; }
     public required string Id { get; init; }
     public required long Revision { get; init; }
@@ -133,6 +158,15 @@ public sealed record V2ScrollEvent
     public string? CustomExpr { get; init; }
 }
 
+/// <summary>A v3 motion key at a signed exact bar offset from its owner.</summary>
+public sealed record V3MotionKey
+{
+    public required ExactBarTime Offset { get; init; }
+    public required double Value { get; init; }
+    public V2ScrollCurve? CurveToNext { get; init; }
+    public string? CustomExpr { get; init; }
+}
+
 /// <summary>A path control point embedded in a Hold or Mixer.</summary>
 public sealed record V2PathNode
 {
@@ -146,6 +180,7 @@ public sealed record V2PathNode
     public bool? Judge { get; init; }
     /// <summary>True only when a Hold node explicitly contained <c>judge</c>.</summary>
     public bool JudgeWasExplicit { get; init; }
+    public IReadOnlyList<V3MotionKey> PositionKeys { get; init; } = [];
 }
 
 /// <summary>Base type for a parent note. Track is represented by its containing chart array.</summary>
@@ -157,6 +192,8 @@ public abstract record V2Note
     public required double Center { get; init; }
     public required double Width { get; init; }
     public double ScrollSpeedMultiplier { get; init; } = 1.0;
+    public IReadOnlyList<V3MotionKey> SpeedKeys { get; init; } = [];
+    public IReadOnlyList<V3MotionKey> PositionKeys { get; init; } = [];
 
     public double Left => Center - Width / 2.0;
     public double Right => Center + Width / 2.0;
@@ -171,6 +208,7 @@ public sealed record V2PathNote : V2Note
     public V2PathCurve? CurveToNext { get; init; }
     public string? CustomExpr { get; init; }
     public required IReadOnlyList<V2PathNode> Nodes { get; init; }
+    public IReadOnlyList<V3MotionKey> HeadPositionKeys { get; init; } = [];
     public ExactBarTime EndTime => Nodes[^1].Time;
 }
 
@@ -178,7 +216,7 @@ public sealed record V2PathNote : V2Note
 public sealed record V2Chart
 {
     public string Format => V2Format.ChartFormat;
-    public int FormatVersion => V2Format.FormatVersion;
+    public int FormatVersion { get; init; } = V2Format.FormatVersion;
     public int FormatMinor { get; init; }
     public required string ChartId { get; init; }
     public required double AudioOffsetSec { get; init; }

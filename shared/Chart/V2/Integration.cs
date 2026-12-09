@@ -74,7 +74,7 @@ public static class V2Integration
     /// the buffer or reopen the path. It returns the duration of the stream it will actually play.
     /// </summary>
     public static V2LoadedPackageChart LoadStrict(string packageDirectory, string chartId,
-        Func<string, byte[], string, double?>? decodeAudio)
+        Func<string, byte[], string, double?>? decodeAudio, int? expectedFormatVersion = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(chartId);
@@ -82,6 +82,9 @@ public static class V2Integration
         ValidatePackageTree(root);
         var metaPath = ResolvePackagePath(root, "meta.json");
         var pack = V2JsonDecoder.DecodePackFile(metaPath);
+        if (expectedFormatVersion is int expected && expected != pack.FormatVersion)
+            throw new V2DiagnosticException(metaPath, "/formatVersion",
+                $"expected package major version {expected}, found {pack.FormatVersion}");
         var entry = pack.Charts.FirstOrDefault(item =>
             string.Equals(item.Id, chartId, StringComparison.Ordinal)) ??
             throw new V2DiagnosticException(metaPath, "/charts",
@@ -103,7 +106,14 @@ public static class V2Integration
             if (ReferenceEquals(pack.Charts[i], entry))
             {
                 entryIndex = i;
-                break;
+                continue;
+            }
+            // Keep v2's existing lazy selection; the full-package validator checks both versions.
+            if (pack.FormatVersion == V2Format.MotionVersion)
+            {
+                var path = ResolvePackagePath(root, pack.Charts[i].File);
+                var version = V2JsonDecoder.ReadChartFileVersion(path);
+                V2PackageValidator.RequireSupportedChartVersion(pack, version.Major, version.Minor, path);
             }
         }
         string? audioPath = null;
@@ -211,6 +221,8 @@ public static class V2Integration
         DynamiteUniverse.Shared.Chart.Chart legacyChart, string chartId = "legacy.chart")
     {
         ArgumentNullException.ThrowIfNull(legacyChart);
+        if (legacyChart.V2Metadata?.SourceChart.FormatVersion == V2Format.MotionVersion)
+            throw new InvalidDataException("A runtime v3 chart cannot be converted to v2.");
         if (legacyChart.Sections.Count == 0)
             throw new InvalidDataException("Legacy-to-v2 conversion requires a BPM timeline.");
         var notes = new Dictionary<Track, List<V2Note>>
@@ -349,7 +361,7 @@ public static class V2Integration
     private static V2LoadedPackageChart BuildLoaded(V2Pack pack, V2ChartEntry entry,
         V2Chart chart, string audioSha256, string resolvedAudioPath)
     {
-        V2PackageValidator.RequireSupportedChartMinor(pack, chart, entry.File);
+        V2PackageValidator.RequireSupportedChartVersion(pack, chart, entry.File);
         var digest = V2GameplayDigest.Compute(chart, entry.JudgePreset, audioSha256);
         var adapted = V2RuntimeAdapter.Adapt(chart, pack.Title, DifficultyNumber(entry.Difficulty));
         return new V2LoadedPackageChart

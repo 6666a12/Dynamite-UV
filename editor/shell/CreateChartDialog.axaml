@@ -26,6 +26,13 @@
             </StackPanel>
           </Grid>
           <StackPanel Spacing="5">
+            <TextBlock Classes="eyebrow" Text="{local:Tr V3.Format.Label}" />
+            <ComboBox x:Name="FormatChoice" SelectedIndex="0" HorizontalAlignment="Stretch">
+              <ComboBoxItem Content="{local:Tr V3.Format.Compatible}" />
+              <ComboBoxItem Content="{local:Tr V3.Format.Motion}" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Spacing="5">
             <TextBlock Classes="eyebrow" Text="{local:Tr Create.Title}" />
             <TextBox x:Name="TitleValue" Text="Untitled" />
           </StackPanel>

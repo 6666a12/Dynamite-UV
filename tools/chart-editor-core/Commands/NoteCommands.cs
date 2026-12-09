@@ -267,6 +267,8 @@ public sealed class ChangeNoteTypeCommand : IEditorCommand
         changed.Type = _newType;
         if (_newType is not (V2NoteType.Hold or V2NoteType.Mixer))
         {
+            if (changed.HeadPositionKeys.Count != 0 || changed.Nodes.Any(node => node.PositionKeys.Count != 0))
+                throw new InvalidOperationException("Clear the head and node position tracks before changing to a non-path note.");
             (changed.CurveToNext, changed.CustomExpr) = (null, null);
             changed.Nodes.Clear();
             return changed;

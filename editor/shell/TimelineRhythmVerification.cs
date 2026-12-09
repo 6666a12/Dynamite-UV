@@ -40,15 +40,23 @@ internal static class TimelineRhythmVerification
             var input = new Point(view.Bounds.Width * .62, y);
             var next = new Point(view.Bounds.Width * .81, y);
             var firstTarget = view.BarAtPoint(input); var secondTarget = view.BarAtPoint(next);
-            var seeks = new List<double>(); view.SeekRequested += (_, bar) => { seeks.Add(bar); view.CurrentBar = bar; };
+            var seeks = new List<TimelineSeekSample>();
+            view.SeekRequested += (_, sample) => { seeks.Add(sample); view.CurrentBar = sample.Bar; };
             host.MouseMove(input); host.MouseDown(input, MouseButton.Left); host.MouseMove(next);
-            check("Rhythm: dragging below uses the original page even as seek changes the playhead", seeks.Count >= 2 && Math.Abs(seeks[0]-firstTarget)<1e-8 &&
-                Math.Abs(seeks[^1]-secondTarget)<1e-8 && view.DetailWindow.Start == local.Start);
+            check("Rhythm: dragging below uses the original page even as seek changes the playhead", seeks.Count >= 2 && Math.Abs(seeks[0].Bar-firstTarget)<1e-8 &&
+                Math.Abs(seeks[^1].Bar-secondTarget)<1e-8 && view.DetailWindow.Start == local.Start);
+            check("Rhythm: only samples after pointer-down belong to the replaceable part of a drag", seeks.Count >= 2 &&
+                seeks[0].Initial && seeks.Skip(1).All(s => !s.Initial && s.Gesture == seeks[0].Gesture));
             host.MouseUp(next, MouseButton.Left); Dispatcher.UIThread.RunJobs();
             check("Rhythm: releasing resumes follow", view.DetailWindow.Start != local.Start);
             var far = new Point(view.Bounds.Width * .80, view.OverviewHeight * .5);
-            double expected = view.BarAtPoint(far); host.MouseMove(far); host.MouseDown(far,MouseButton.Left); host.MouseUp(far,MouseButton.Left);
-            check("Rhythm: overview can jump beyond last authored note", expected > data.LastBar && Math.Abs(view.CurrentBar - expected)<1e-8);
+            double expected = view.BarAtPoint(far); host.MouseMove(far);
+            var beforeClick = seeks.Count;
+            host.MouseDown(far,MouseButton.Left);
+            check("Rhythm: a new click seeks on press", seeks.Count == beforeClick + 1 && seeks[^1].Initial && seeks[^1].Gesture != seeks[0].Gesture &&
+                expected > data.LastBar && Math.Abs(view.CurrentBar - expected)<1e-8);
+            host.MouseUp(far,MouseButton.Left);
+            check("Rhythm: a stationary release is not a second seek", seeks.Count == beforeClick + 1);
             var wheel = 0d; view.WheelSteps += s => wheel += s;
             host.MouseWheel(next,new Vector(0,-1)); check("Rhythm: bottom wheel forwards signed stage navigation, not zoom", wheel == 1);
             if (Environment.GetEnvironmentVariable("DYNA_RHYTHM_PREVIEW_PNG") is { Length: > 0 } png)

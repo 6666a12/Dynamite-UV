@@ -2,8 +2,10 @@ namespace DynamiteUniverse.Shared.Chart.V2;
 
 /// <summary>One validation pass: contextual errors, reuse of compiled expressions and limits on
 /// custom geometry. Existing charts without custom curves consume none of these budgets.</summary>
-internal sealed class CustomCurveValidation(int minor, string source, IReadOnlyList<V2BpmEvent> bpms, CustomCurveCache? cache)
+internal sealed class CustomCurveValidation(int minor, string source, IReadOnlyList<V2BpmEvent> bpms, CustomCurveCache? cache,
+    bool motionVersion = false)
 {
+    public bool IsMotionVersion => motionVersion;
     internal const int MaxExpressions = 128;
     private const int MaxUses = 4096, MaxBreaks = 131072, MaxPathBreaks = 8192;
     private Dictionary<string, CustomCurve>? _expressions;
@@ -19,10 +21,17 @@ internal sealed class CustomCurveValidation(int minor, string source, IReadOnlyL
         var curve = Check(left.CurveToNext == V2ScrollCurve.Custom, left.CustomExpr, pointer);
         if (curve is null || right is null) return;
         var (minimum, maximum) = CustomCurveGeometry.Range(left.Value, right.Value, curve);
-        if (!(minimum > 0 && maximum <= 64) || !double.IsFinite(minimum) || !double.IsFinite(maximum))
+        if ((motionVersion ? minimum < -V2Format.MaxMotionSpeed : minimum <= 0) || maximum > V2Format.MaxMotionSpeed ||
+            !double.IsFinite(minimum) || !double.IsFinite(maximum))
+        {
+            var bounds = motionVersion ? "[-64,64]" : "(0,64]";
             throw new V2DiagnosticException(source, pointer + "/customExpr",
-                FormattableString.Invariant($"actual scroll range [{minimum:R}, {maximum:R}] must be finite and within (0,64]"));
+                FormattableString.Invariant($"actual scroll range [{minimum:R}, {maximum:R}] must be finite and within {bounds}"));
+        }
     }
+
+    public CustomCurve? MotionKey(V3MotionKey key, string pointer) =>
+        Check(key.CurveToNext == V2ScrollCurve.Custom, key.CustomExpr, pointer);
 
     public void Path(V2PathNote path, string pointer)
     {
@@ -52,7 +61,7 @@ internal sealed class CustomCurveValidation(int minor, string source, IReadOnlyL
     private CustomCurve? Check(bool custom, string? expression, string pointer)
     {
         if (!custom && expression is null) return null;
-        if (minor != V2Format.CustomCurvesMinor)
+        if (!motionVersion && minor != V2Format.CustomCurvesMinor)
             throw new V2DiagnosticException(source, pointer + (custom ? "/curveToNext" : "/customExpr"), "custom curves require chart formatMinor:1");
         if (!custom || string.IsNullOrWhiteSpace(expression))
             throw new V2DiagnosticException(source, pointer + "/customExpr", custom

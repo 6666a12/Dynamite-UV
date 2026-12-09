@@ -22,7 +22,7 @@ public static class ChartCatalog
                 continue;
             foreach (var sub in dir.GetDirectories())
             {
-                var pack = ChartPack.Load($"{root}/{sub}");
+                var pack = ChartPack.LoadFromLocalScan(root, sub);
                 if (pack != null)
                     byId[pack.Id] = pack;
             }

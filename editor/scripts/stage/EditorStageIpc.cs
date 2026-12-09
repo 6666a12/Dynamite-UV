@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using DynamiteUniverse.ChartEditor.Core;
 using Godot;
 
 namespace DynamiteUniverse.Editor;
@@ -17,6 +18,7 @@ public sealed class EditorStageIpc : IDisposable
     private StreamReader? _reader;
     private Thread? _readerThread;
     private volatile bool _stopping;
+    internal Action<string>? InProcessOutput { get; init; }
 
     private volatile bool _inputEnded;
     public bool Ended => _inputEnded && _pending.Count == 0;
@@ -26,6 +28,7 @@ public sealed class EditorStageIpc : IDisposable
 
     public void Start()
     {
+        if (InProcessOutput is not null) return;
         _reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         _readerThread = new Thread(ReadLoop) { IsBackground = true, Name = "DynaEditorStdin" };
         _readerThread.Start();
@@ -69,10 +72,11 @@ public sealed class EditorStageIpc : IDisposable
     });
 
     public void SendTick(double second, double bar, bool playing, double playerSpeed, double playbackRate,
-        long revision, long clockRequest, bool frame, long? positionSeek = null) => Emit("tick", writer =>
+        long revision, long clockRequest, long rateRequest, bool frame, long? positionSeek = null) => Emit("tick", writer =>
         {
             writer.WriteNumber("revision", revision);
             writer.WriteNumber("clockRequest", clockRequest);
+            writer.WriteNumber("rateRequest", rateRequest);
             if (positionSeek is { } id) writer.WriteNumber("positionSeek", id);
             writer.WriteBoolean("frame", frame);
             writer.WriteNumber("second", second);
@@ -83,9 +87,11 @@ public sealed class EditorStageIpc : IDisposable
         });
 
     public void SendSelection(IReadOnlyList<string> ids, string primary, string parentId,
-        IReadOnlyList<string> noteIds, string? nodeId = null) =>
+        IReadOnlyList<string> noteIds, EditorSelectionClock clock, string? nodeId = null) =>
         Emit("selection", writer =>
         {
+            writer.WriteNumber("shellSelection", clock.Shell);
+            writer.WriteNumber("stageSelection", clock.Stage);
             writer.WriteStartArray("ids");
             foreach (var id in ids) writer.WriteStringValue(id);
             writer.WriteEndArray();
@@ -97,22 +103,9 @@ public sealed class EditorStageIpc : IDisposable
             if (nodeId is not null) writer.WriteString("nodeId", nodeId);
         });
 
-    public void SendPlacement(StagePlacementRequest request) => Emit("place", writer =>
-    {
-        writer.WriteNumber("type", request.Type);
-        writer.WriteNumber("track", request.Track);
-        writer.WriteNumber("bar", request.Bar);
-        writer.WriteNumber("center", request.Center);
-        writer.WriteNumber("width", request.Width);
-        writer.WriteNumber("tailBar", request.TailBar);
-        writer.WriteBoolean("snap", request.Snap);
-    });
+    public void SendPlacement(StagePlacementIntent intent) => Emit("place", intent.WriteFields);
 
-    public void SendPathAdd(StagePathAddRequest request) => Emit("pathAdd", writer =>
-    {
-        writer.WriteString("noteId", request.NoteId);
-        writer.WriteNumber("bar", request.Bar);
-    });
+    public void SendPathAdd(StagePathAddRequest request) => Emit("pathAdd", request.WriteFields);
 
     public void SendPathMove(StagePathMoveRequest request) => Emit("pathMove", writer =>
     {
@@ -129,6 +122,9 @@ public sealed class EditorStageIpc : IDisposable
     public void SendNoteMove(StageNoteMoveRequest request) => Emit("noteMove", writer =>
     {
         writer.WriteString("noteId", request.NoteId);
+        writer.WriteStartArray("noteIds");
+        foreach (var id in request.NoteIds ?? [request.NoteId]) writer.WriteStringValue(id);
+        writer.WriteEndArray();
         writer.WriteNumber("startBar", request.StartBar);
         writer.WriteNumber("endBar", request.EndBar);
         writer.WriteNumber("startCenter", request.StartCenter);
@@ -233,6 +229,7 @@ public sealed class EditorStageIpc : IDisposable
             writer.WriteEndObject();
         }
         var line = EventPrefix + Encoding.UTF8.GetString(buffer.ToArray()) + "\n";
+        if (InProcessOutput is { } receive) { receive(line); return; }
         lock (_outputLock)
         {
             Console.Out.Write(line);

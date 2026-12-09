@@ -82,14 +82,16 @@ internal static class WriterTransaction
         return value;
     }
 
-    internal static string? Publish(string root, WriterPlan plan, WriterScratch scratch, List<string> warnings, string? epoch)
+    internal static string? Publish(string root, WriterPlan plan, WriterScratch scratch, List<string> warnings, string? epoch, CancellationToken token, Action? beginPublication)
     {
         var before = plan.Before.Generation();
         var after = plan.After.Generation();
         if (plan.Changes.Count == 0)
         {
             Checkpoint?.Invoke("before-compare", "");
-            if (WriterTree.Capture(root).Generation() != before) throw WriterFiles.Conflict(root);
+            if (WriterTree.Capture(root, cancellationToken: token).Generation() != before) throw WriterFiles.Conflict(root);
+            token.ThrowIfCancellationRequested();
+            beginPublication?.Invoke();
             return epoch;
         }
         var id = Guid.NewGuid().ToString("N");
@@ -106,6 +108,7 @@ internal static class WriterTransaction
         {
             for (var i = 0; i < manifest.Changes.Length; i++)
             {
+                token.ThrowIfCancellationRequested();
                 var change = manifest.Changes[i];
                 if (change.After is null) continue;
                 WriterFiles.MoveVerified(WriterFiles.Resolve(scratch.Root, change.Path), Slot(work, i, false), change.After);
@@ -116,7 +119,9 @@ internal static class WriterTransaction
             DurableControl(Ticket(root, id), hash, overwrite: false);
             registered = true;
             Checkpoint?.Invoke("before-compare", "");
-            if (WriterTree.Capture(root).Generation() != before) throw WriterFiles.Conflict(root);
+            if (WriterTree.Capture(root, cancellationToken: token).Generation() != before) throw WriterFiles.Conflict(root);
+            token.ThrowIfCancellationRequested();
+            beginPublication?.Invoke();
             if (plan.DestroysMedia)
             {
                 // A failure/crash after this point may conservatively invalidate older recovery

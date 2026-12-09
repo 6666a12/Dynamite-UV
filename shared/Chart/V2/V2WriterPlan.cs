@@ -61,10 +61,12 @@ internal sealed class WriterPlan
     private readonly string _source;
     private readonly WriterScratch _scratch;
 
-    internal WriterPlan(string source, WriterTree tree, WriterScratch scratch, V2PackageWriteRequest request)
+    internal WriterPlan(string source, WriterTree tree, WriterScratch scratch, V2PackageWriteRequest request, CancellationToken cancellationToken)
     {
         _source = source; _scratch = scratch; Before = tree; After = tree.Copy();
         var oldPack = V2JsonDecoder.DecodePack(ReadPinned("meta.json"), "meta.json");
+        if (oldPack.FormatVersion != request.Pack.FormatVersion)
+            throw new V2DiagnosticException("meta.json", "/formatVersion", "writing a different major version is not supported");
         var old = new WriterRoles(oldPack);
         Roles = new WriterRoles(request.Pack);
         var diskNames = tree.Dirs.Concat(tree.Files.Keys).ToDictionary(s => s, StringComparer.OrdinalIgnoreCase);
@@ -92,6 +94,8 @@ internal sealed class WriterPlan
         foreach (var entry in oldPack.Charts)
         {
             var chart = V2JsonDecoder.DecodeChart(ReadPinned(entry.File), entry.File, requireMainJudgement: false);
+            if (chart.FormatVersion != oldPack.FormatVersion)
+                throw new V2DiagnosticException(entry.File, "/formatVersion", "source chart major version must match the package");
             if (chart.ChartId != entry.Id) throw Occupied(entry.File);
             if (!Roles.ChartIds.TryGetValue(entry.File, out var id)) { Change(entry.File, null); continue; }
             var bytes = V2JsonEncoder.EncodeChart(request.Charts[id], !request.Editable);
@@ -117,13 +121,13 @@ internal sealed class WriterPlan
             var name = mapping.PackageRelativePath;
             var path = Path.GetFullPath(mapping.ExternalSourcePath);
             if (!WriterFiles.Regular(path)) throw new V2DiagnosticException("save-request", "/externalResources/externalSourcePath", "missing external resource");
-            var sourceHash = WriterFiles.Fingerprint(path)!;
+            var sourceHash = WriterFiles.Fingerprint(path, cancellationToken)!;
             if (tree.Files.TryGetValue(name, out var diskHash))
             {
                 if (sourceHash == diskHash) continue; // Re-adopting identical retained bytes is not an overwrite.
                 if (!old.Paths.ContainsKey(name)) throw Occupied(name);
             }
-            var stagedHash = scratch.Copy(name, path);
+            var stagedHash = scratch.Copy(name, path, cancellationToken);
             if (stagedHash != sourceHash) throw WriterFiles.Conflict(path);
             Change(name, stagedHash);
         }
@@ -163,11 +167,11 @@ internal sealed class WriterPlan
 
     internal string FilePath(string path) => WriterFiles.Resolve(_scratch.Has(path) ? _scratch.Root : _source, path);
 
-    internal void MaterializeCopy()
+    internal void MaterializeCopy(CancellationToken cancellationToken)
     {
         foreach (var dir in After.Dirs.Order(StringComparer.Ordinal)) _scratch.DirectoryAt(dir);
         foreach (var (path, hash) in After.Files)
-            if (!_scratch.Has(path) && _scratch.Copy(path, WriterFiles.Resolve(_source, path)) != hash)
+            if (!_scratch.Has(path) && _scratch.Copy(path, WriterFiles.Resolve(_source, path), cancellationToken) != hash)
                 throw WriterFiles.Conflict(path);
     }
 }

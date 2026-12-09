@@ -23,24 +23,24 @@ internal sealed class EditorAutoPreview
 
     public void Reset(V2RuntimeAdapterResult chart, double second, double speed)
     {
-        foreach (var child in _root.GetChildren()) child.Free();
-        _chart = chart;
+        if (!ReferenceEquals(_chart, chart))
+        {
+            foreach (var child in _root.GetChildren()) child.Free();
+            _chart = chart;
+            _appearance.FallSpeedMultiplier = speed;
+            _timeline = new(chart.RuntimeChart);
+            var plan = _timeline.Plan;
+            var notes = chart.RuntimeChart.AllNotes.OrderBy(note => note.Second).ToArray();
+            _renderer = new(_root, chart.RuntimeChart, _appearance, chart.SyncAccentRuntimeIds,
+                notes, notes.ToDictionary(note => note.Id), notes.ToDictionary(note => note.Id, note => note.Second),
+                plan.Sustains, VisualPoolPlanning.Analyze(plan.Units, notes, plan.Sustains.Values), ReadSustain);
+        }
         _appearance.FallSpeedMultiplier = speed;
-        _timeline = new(chart.RuntimeChart);
+        _renderer.SetFallSpeed(speed);
         _timeline.Reset(second);
         _finished.Clear();
-        var notes = chart.RuntimeChart.AllNotes.OrderBy(note => note.Second).ToArray();
-        var plan = _timeline.Plan;
-        _renderer = new(_root, chart.RuntimeChart, _appearance, chart.SyncAccentRuntimeIds,
-            notes, notes.ToDictionary(note => note.Id), notes.ToDictionary(note => note.Id, note => note.Second),
-            plan.Sustains, VisualPoolPlanning.Analyze(plan.Units, notes, plan.Sustains.Values), ReadSustain);
-        // Past ordinary hits must not respawn when scroll speed changes after a seek/edit.
-        _renderer.SpawnVisibilityFilter = note => note.Second > second ||
-            plan.Sustains.TryGetValue(note.Id, out var path) && _timeline.IsActive(path);
-        var bar = chart.Metadata.BpmTimeline.RuntimeBarAt(second);
-        _renderer.SpawnNotes(second, bar);
-        _renderer.UpdateViews(second, bar, 0);
-        foreach (var path in plan.Sustains.Values)
+        _renderer.ResetPreviewFrame(second, chart.Metadata.BpmTimeline.RuntimeBarAt(second));
+        foreach (var path in _timeline.Plan.Sustains.Values)
         {
             if (path.EndTime <= second) _finished.Add(path.HeadId);
             if (_timeline.IsActive(path) && path.Kind == SustainKind.Hold)
@@ -74,11 +74,11 @@ internal sealed class EditorAutoPreview
 
     public void SetEffectLevel(HitEffectLevel level) => _appearance.HitEffectLevel = level;
 
-    public Rect2? SelectionBounds(int noteId)
-    {
-        if (_renderer.FindBody(noteId) is not { Visible: true, IsResidual: false } view) return null;
-        return new Rect2(view.Position - view.BodySize * .5f, view.BodySize).Grow(10);
-    }
+    internal IEnumerable<Note> SelectableBodies => _renderer.LiveBodies.Where(Selectable).Select(view => view.Model);
+    internal Rect2? BodyBounds(int noteId) => _renderer.FindBody(noteId) is { } view && Selectable(view)
+        ? _renderer.VisibleBodyBounds(view) : null;
+    private static bool Selectable(NoteView view) => view.Visible && !view.IsResidual &&
+        !view.IsMissFalling && !view.IsRecoverableHoldFalling;
 
     public void SetPaused(bool paused)
     {
@@ -137,6 +137,27 @@ internal sealed class EditorAutoPreview
             ? new(path, path.StartTime <= _timeline.Second, _timeline.IsActive(path), false,
                 path.EndTime <= _timeline.Second, Math.Clamp(_timeline.Second, path.StartTime, path.EndTime))
             : null;
+
+    internal EditorPathBodyHit? PickPathBody(Vector2 railPoint)
+    {
+        if (_renderer is null) return null;
+        EditorPathBodyHit? hit = null;
+        if (_chart.Metadata.SourceChart.FormatVersion == V2Format.MotionVersion)
+        {
+            _renderer.VisitVisibleV3SustainFaces((from, to, polygon, start, end) =>
+            {
+                hit = EditorPathBodyHit.PickV3(railPoint, from, to, polygon, start, end);
+                return hit is not null;
+            });
+            return hit;
+        }
+        _renderer.VisitVisibleSustainBodies((from, to, polygon, translation, unclippedStart) =>
+        {
+            hit = EditorPathBodyHit.Pick(railPoint, from, to, polygon, translation, unclippedStart);
+            return hit is not null;
+        });
+        return hit;
+    }
 
     private sealed class PreviewAppearance : IGameplayVisualSettings
     {

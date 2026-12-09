@@ -68,7 +68,7 @@ internal sealed record RecoveryGraph(int Schema, Guid Session, Guid Epoch, long 
             var entry = pack.Charts[i];
             var chart = V2JsonDecoder.DecodeChart(Charts[i], entry.Id, requireMainJudgement: false);
             if (entry.Id != chart.ChartId) throw new InvalidDataException("Recovery chart ID differs from metadata.");
-            if (chart.FormatMinor > pack.FormatMinor) throw new InvalidDataException("Recovery metadata does not support its chart version.");
+            if (chart.FormatVersion != pack.FormatVersion || chart.FormatMinor > pack.FormatMinor) throw new InvalidDataException("Recovery metadata does not support its chart version.");
             charts.Add(chart.ChartId, chart);
         }
         var slots = Slots(pack).ToHashSet(StringComparer.Ordinal);
@@ -122,7 +122,7 @@ internal static class RecoveryDraftFactory
         var audio = pack.Audio ?? chart.Audio!;
         var cover = pack.Cover is null ? null : mapped[pack.Cover];
         var request = new EditorProjectDraftRequest(pack.Id, pack.Title, pack.Artist, chart.Id, chart.Difficulty, chart.DifficultyKey,
-            chart.Level, chart.Unrated, chart.Charters[0], chart.Bpms[0].Bpm, chart.AudioOffsetSec, graph.Grid, mapped[audio], cover);
+            chart.Level, chart.Unrated, chart.Charters[0], chart.Bpms[0].Bpm, chart.AudioOffsetSec, graph.Grid, mapped[audio], cover, pack.FormatVersion);
         return new EditorProjectDraft(request, doc, mapped[audio], cover, chart.File, audio, pack.Cover);
     }
 }

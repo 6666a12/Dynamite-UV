@@ -14,7 +14,11 @@ internal sealed class WorkbenchModalHost(Window owner, Control background, Borde
     private CancellationTokenSource? _lifetime;
     private Window? _dialog;
     private bool _backgroundEnabled;
+    private bool _closeAllowed = true;
+    public CancellationToken Token => _lifetime?.Token ?? CancellationToken.None;
+
     public bool IsOpen => _lifetime is not null;
+
     public bool PausePlayback { get; private set; }
     public long Epoch { get; private set; }
 
@@ -66,8 +70,11 @@ internal sealed class WorkbenchModalHost(Window owner, Control background, Borde
         catch { End(lifetime); throw; }
     }
 
+    public void SetCloseAllowed(bool allowed) => _closeAllowed = allowed;
+
     public void Close()
     {
+        if (!_closeAllowed) return;
         if (_dialog is { IsVisible: true } dialog)
         {
             dialog.Close(); // Do not release while the dialog is visible or cancels closure.
@@ -81,6 +88,7 @@ internal sealed class WorkbenchModalHost(Window owner, Control background, Borde
         if (!ReferenceEquals(_lifetime, lifetime)) return;
         _lifetime = null;
         _dialog = null;
+        _closeAllowed = true;
         PausePlayback = false;
         try { lifetime.Cancel(); }
         finally

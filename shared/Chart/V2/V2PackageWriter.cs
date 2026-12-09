@@ -118,13 +118,14 @@ public static class V2PackageWriter
     }
 
     /// <summary>Streaming SHA-256 tree identity of the recovered directory, including author attachments.</summary>
-    public static string GetGeneration(string directory)
+    public static string GetGeneration(string directory, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var root = WriterFiles.Root(directory);
         using var lease = WriterLock.Acquire(root);
         WriterFiles.RequireDirectory(root);
         WriterTransaction.Recover(root, []);
-        return WriterTree.Capture(root).Generation();
+        return WriterTree.Capture(root, cancellationToken: cancellationToken).Generation();
     }
 
     /// <summary>Local invalidation token for recovery drafts predating an explicit permanent media removal.</summary>
@@ -135,9 +136,11 @@ public static class V2PackageWriter
         return WriterTransaction.ReadEpoch(root);
     }
 
-    public static V2PackageWriteResult Write(V2PackageWriteRequest request)
+    public static V2PackageWriteResult Write(V2PackageWriteRequest request,
+        CancellationToken cancellationToken = default, Action? beginPublication = null)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
         var source = WriterFiles.Root(request.SourceDirectory);
         var destination = WriterFiles.Root(request.DestinationDirectory);
         var inPlace = WriterFiles.Same(source, destination);
@@ -151,21 +154,23 @@ public static class V2PackageWriter
         WriterTransaction.Recover(source, warnings);
         if (!inPlace) WriterTransaction.Recover(destination, warnings);
         var epoch = WriterTransaction.ReadEpoch(destination);
-        var before = WriterTree.Capture(source);
+        var before = WriterTree.Capture(source, cancellationToken: cancellationToken);
         var baseline = before.Generation();
         if (request.ExpectedSourceGeneration is { } expected && expected != baseline) throw WriterFiles.Conflict(source);
         ValidateRequest(request.Pack, request.Charts, request.Editable);
         using var scratch = new WriterScratch(destination, warnings);
-        var plan = new WriterPlan(source, before, scratch, request);
+        var plan = new WriterPlan(source, before, scratch, request, cancellationToken);
         var digests = Verify(plan.After, plan.FilePath, request.Pack, request.AudioProbe, request.Editable);
         var generation = plan.After.Generation();
         var media = Media(plan.Roles, plan.After);
-        if (inPlace) epoch = WriterTransaction.Publish(destination, plan, scratch, warnings, epoch);
+        if (inPlace) epoch = WriterTransaction.Publish(destination, plan, scratch, warnings, epoch, cancellationToken, beginPublication);
         else
         {
-            plan.MaterializeCopy();
-            if (WriterTree.Capture(scratch.Root).Generation() != generation || WriterTree.Capture(source).Generation() != baseline)
+            plan.MaterializeCopy(cancellationToken);
+            if (WriterTree.Capture(scratch.Root, cancellationToken: cancellationToken).Generation() != generation || WriterTree.Capture(source, cancellationToken: cancellationToken).Generation() != baseline)
                 throw WriterFiles.Conflict(source);
+            cancellationToken.ThrowIfCancellationRequested();
+            beginPublication?.Invoke();
             PublishDirectory(scratch, destination, existedEmpty);
         }
         return new(destination, digests) { SourceGeneration = generation, CleanupWarnings = warnings, MediaHashes = media, DestructionEpoch = epoch };
@@ -173,7 +178,7 @@ public static class V2PackageWriter
 
     /// <summary>Cancellation and the optional disk guard are observed until directory publication.</summary>
     public static V2PackageWriteResult Create(V2PackageCreateRequest request,
-        CancellationToken cancellationToken = default, Action<int>? beforeMediaWrite = null)
+        CancellationToken cancellationToken = default, Action<int>? beforeMediaWrite = null, Action? beginPublication = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
@@ -197,12 +202,13 @@ public static class V2PackageWriter
         scratch.Put("meta.json", V2JsonEncoder.EncodePack(request.Pack));
         foreach (var entry in request.Pack.Charts)
             scratch.Put(entry.File, V2JsonEncoder.EncodeChart(request.Charts[entry.Id], !request.Editable));
-        var tree = WriterTree.Capture(scratch.Root);
+        var tree = WriterTree.Capture(scratch.Root, cancellationToken: cancellationToken);
         var generation = tree.Generation();
         var digests = Verify(tree, path => WriterFiles.Resolve(scratch.Root, path), request.Pack, request.AudioProbe, request.Editable);
         var media = Media(roles, tree);
-        if (WriterTree.Capture(scratch.Root).Generation() != generation) throw WriterFiles.Conflict(scratch.Root);
+        if (WriterTree.Capture(scratch.Root, cancellationToken: cancellationToken).Generation() != generation) throw WriterFiles.Conflict(scratch.Root);
         cancellationToken.ThrowIfCancellationRequested();
+        beginPublication?.Invoke();
         PublishDirectory(scratch, destination, existedEmpty);
         return new(destination, digests) { SourceGeneration = generation, CleanupWarnings = warnings, MediaHashes = media, DestructionEpoch = epoch };
     }
@@ -220,7 +226,7 @@ public static class V2PackageWriter
             if (!charts.TryGetValue(entry.Id, out var chart) || chart is null)
                 throw new V2DiagnosticException("meta.json", "/charts", $"write request is missing chart '{entry.Id}'");
             if (chart.ChartId != entry.Id) throw new V2DiagnosticException(entry.File, "/chartId", $"chartId must equal '{entry.Id}'");
-            V2PackageValidator.RequireSupportedChartMinor(pack, chart, entry.File);
+            V2PackageValidator.RequireSupportedChartVersion(pack, chart, entry.File);
             V2SemanticValidator.ValidateChart(chart, entry.File, !editable);
         }
         if (charts.Count != pack.Charts.Count)
@@ -232,7 +238,7 @@ public static class V2PackageWriter
     {
         var meta = locate("meta.json");
         var pack = V2JsonDecoder.DecodePackFile(meta);
-        if (pack.Id != expected.Id || pack.Revision != expected.Revision || pack.FormatMinor != expected.FormatMinor)
+        if (pack.Id != expected.Id || pack.Revision != expected.Revision || pack.FormatVersion != expected.FormatVersion || pack.FormatMinor != expected.FormatMinor)
             throw new V2DiagnosticException(meta, "/", "staged package differs from requested package identity");
         var audio = new Dictionary<string, V2PackageAudioInfo>(StringComparer.Ordinal);
         V2PackageAudioInfo Probe(string path)

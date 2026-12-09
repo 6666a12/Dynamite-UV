@@ -98,6 +98,7 @@ public static class Program
             CustomCurvePrecisionTests.Run();
             CustomCurveRuntimeTests.Run();
             CustomCurveFormatTests.Run();
+            V3ChartFormatTests.Run();
             SustainJudgementTests.TestD4CFrozenGrace();
             SustainJudgementTests.TestHoldReleaseFreezesGrace();
             ScoreIdentityTests.TestScoreStoreMigrationAndIdentity();
@@ -127,6 +128,7 @@ public static class Program
             GameplayScoreEligibilityTests.Run(Check);
             GameplayHudStateTests.Run(Check);
             NoteScrollTests.Run();
+            V3MotionTests.Run();
             FlacDecoderTests.Run(Check);
             FlacProbeCompatibilityTests.Run(Check);
         }

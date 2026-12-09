@@ -42,9 +42,22 @@ internal sealed class StageDocumentBinding
     internal StageDocumentTarget? Target { get; private set; }
     internal StageMediaSource? Media { get; private set; }
     internal long Revision { get; private set; }
+    internal long AppliedPlacementThrough { get; private set; }
+    internal EditorSelectionClock SelectionClock { get; private set; }
+    internal void ShellSelectionChanged() => SelectionClock = SelectionClock.ShellChanged();
+    internal bool AcceptStageSelection(JsonElement data)
+    {
+        if (!StageDocumentTarget.Int64Field(data, "stageSelection", out var stage)) return true; // Older diagnostic fixtures.
+        if (!StageDocumentTarget.Int64Field(data, "shellSelection", out var shell)) return false;
+        var incoming = new EditorSelectionClock(shell, stage);
+        if (!SelectionClock.AcceptStage(incoming)) return false;
+        SelectionClock = SelectionClock.Acknowledge(incoming);
+        return true;
+    }
 
     internal void StartStage() { StopStage(); _stageSession = Guid.NewGuid(); }
-    internal void StopStage() { _stageSession = Guid.Empty; _document = null; Target = null; Media = null; }
+    internal void StopStage() { _stageSession = Guid.Empty; _document = null; Target = null; Media = null; AppliedPlacementThrough = 0; SelectionClock = default; }
+    internal void PlacementApplied(long requestId) => AppliedPlacementThrough = Math.Max(AppliedPlacementThrough, requestId);
     internal void RequireLoad() => _requireLoad = true;
     internal void LeaveTarget() => Target = null;
 
@@ -58,7 +71,11 @@ internal sealed class StageDocumentBinding
         if (!ReferenceEquals(doc, _document)) _documentId = Guid.NewGuid();
         Revision = checked(Revision + 1);
         if (!incremental)
+        {
             Target = new(_stageSession, _documentId, doc.SelectedChartId, doc.SelectedChart.Key.ToString(), Revision);
+            AppliedPlacementThrough = 0;
+            SelectionClock = default;
+        }
         _document = doc;
         Media = media;
         _requireLoad = false;

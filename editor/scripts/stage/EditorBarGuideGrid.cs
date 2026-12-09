@@ -2,6 +2,7 @@ using System.Numerics;
 using DynamiteUniverse.ChartEditor.Core;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Chart.V3;
 
 namespace DynamiteUniverse.Editor;
 
@@ -13,6 +14,7 @@ internal sealed class EditorBarGuideGrid
     // Beyond this point double no longer distinguishes consecutive 1/32 bar ticks.
     private const long MaxTick = 1L << 53;
     private readonly V2RuntimeChartMetadata _map;
+    private readonly V3MotionMap? _motion;
     private readonly double[] _starts, _minTree;
     private readonly int _leaves;
     internal readonly record struct Sample(long Tick, float Distance)
@@ -25,6 +27,7 @@ internal sealed class EditorBarGuideGrid
     internal EditorBarGuideGrid(V2RuntimeChartMetadata map)
     {
         _map = map;
+        _motion = V3MotionMap.For(map);
         var events = map.SourceChart.ScrollSpeeds;
         _starts = events.Count == 0 ? [0d] : events.Select(e => e.Time.ToDouble()).ToArray();
         _leaves = (int)BitOperations.RoundUpToPowerOf2((uint)_starts.Length);
@@ -61,8 +64,10 @@ internal sealed class EditorBarGuideGrid
     internal double Distance(long tick, double now, double speed)
     {
         var bar = tick / (double)Subdivisions;
-        return VisualScrollMath.DistancePixels(_map.BpmTimeline.RuntimeSecondsAt(bar), now,
-            GameplayStageGeometry.BaseFallSpeedPx, _map.ScrollMap.RuntimeSpeedAt(bar), speed);
+        var target = _map.BpmTimeline.RuntimeSecondsAt(bar);
+        return _motion is { } map ? V3EditorStageProjection.Distance(map, null, target, now, speed) :
+            VisualScrollMath.DistancePixels(target, now, GameplayStageGeometry.BaseFallSpeedPx,
+                _map.ScrollMap.RuntimeSpeedAt(bar), speed);
     }
 
     internal int Collect(double now, double speed, float travel, List<Sample> output)
@@ -71,6 +76,19 @@ internal sealed class EditorBarGuideGrid
         if (!double.IsFinite(now) || !(speed > 0) || !(travel > 0)) return 0;
         var bar = Math.Max(0d, _map.BpmTimeline.RuntimeBarAt(now));
         if (bar * Subdivisions > MaxTick) return 0;
+        if (_motion is not null)
+        {
+            var tick = (long)Math.Ceiling(bar * Subdivisions);
+            var end = Math.Min(MaxTick, tick + SampleBudget);
+            var countV3 = 0;
+            for (; tick < end; tick++, countV3++)
+            {
+                var distance = Distance(tick, now, speed);
+                if (distance >= 0 && distance <= travel) output.Add(new(tick, (float)distance));
+            }
+            output.Sort(static (a, b) => a.Rank != b.Rank ? b.Rank.CompareTo(a.Rank) : a.Tick.CompareTo(b.Tick));
+            return countV3;
+        }
         var first = Segment(bar);
         // Never stop at the first off-screen grid line: a later slow scroll may bring a later bar back into view.
         var last = Segment(Horizon(now, speed, travel, Minimum(first, _starts.Length)));

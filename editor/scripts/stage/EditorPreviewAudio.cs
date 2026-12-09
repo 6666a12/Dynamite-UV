@@ -98,11 +98,12 @@ internal sealed class EditorPreviewTransport(Action stop, Action<bool> pause, Ac
     }
 
     public void BeginPan() { PanSuspended = true; pause(true); }
-    public void EndPan(double second, double? duration)
+    public void EndPan(double second, double? duration, bool samePosition = false)
     {
         if (!PanSuspended) return;
         PanSuspended = false;
-        Seek(second, duration);
+        if (samePosition && Playing && _started) pause(false);
+        else if (Playing) Seek(second, duration);
     }
 
     public double Advance(double second, double delta, double? duration)

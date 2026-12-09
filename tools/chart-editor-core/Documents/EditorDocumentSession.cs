@@ -62,11 +62,16 @@ public sealed partial class EditorDocumentSession
 
     public EditorSaveResult Save(string destinationDirectory, EditorMediaRemovalReview? confirmedRemoval = null) =>
         SaveCore(destinationDirectory, confirmedRemoval, background: false).GetAwaiter().GetResult();
-    public Task<EditorSaveResult> SaveAsync(string destinationDirectory, EditorMediaRemovalReview? confirmedRemoval = null) =>
-        SaveCore(destinationDirectory, confirmedRemoval, background: true);
+    public Task<EditorSaveResult> SaveAsync(string destinationDirectory,
+        EditorMediaRemovalReview? confirmedRemoval = null, CancellationToken cancellationToken = default,
+        Action? beginPublication = null) =>
+        SaveCore(destinationDirectory, confirmedRemoval, background: true, cancellationToken: cancellationToken,
+            beginPublication: beginPublication);
 
-    private async Task<EditorSaveResult> SaveCore(string destination, EditorMediaRemovalReview? confirmed, bool background, bool exactSource = false)
+    private async Task<EditorSaveResult> SaveCore(string destination, EditorMediaRemovalReview? confirmed, bool background,
+        bool exactSource = false, CancellationToken cancellationToken = default, Action? beginPublication = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (Interlocked.CompareExchange(ref _saving, 1, 0) != 0) throw new InvalidOperationException("Save already in progress.");
         try
         {
@@ -87,13 +92,14 @@ public sealed partial class EditorDocumentSession
                     return V2PackageWriter.Create(new() { DestinationDirectory = destination, Pack = image.Pack, Charts = image.Charts,
                         AudioProbe = draft.AudioProbe, Editable = true, AllowEmptyDestination = true,
                         ExternalResources = EditorMediaSlots.ReferencedMappings(image.Pack, draft.ExternalResources.Select(pair =>
-                            new V2ExternalResourceMapping(pair.Value, pair.Key)).Concat(resources)) });
+                            new V2ExternalResourceMapping(pair.Value, pair.Key)).Concat(resources)) }, cancellationToken,
+                        beginPublication: beginPublication);
                 }
                 if (before is null) throw new InvalidOperationException("缺少磁盘基线，请从包重新打开。 / Missing disk baseline.");
                 EditorDiskChangedException Conflict(EditorDiskBaseline disk, IReadOnlyList<string> changes) =>
                     new(new(doc, version, before, disk, changes));
                 var expected = before.Generation;
-                if (V2PackageWriter.GetGeneration(before.Directory) != expected ||
+                if (V2PackageWriter.GetGeneration(before.Directory, cancellationToken) != expected ||
                     V2PackageWriter.GetDestructionEpoch(before.Directory) != before.DestructionEpoch)
                 {
                     var disk = EditorDiskBaseline.Capture(before.Directory);
@@ -107,7 +113,7 @@ public sealed partial class EditorDocumentSession
                     return V2PackageWriter.Write(new() { SourceDirectory = before.Directory, DestinationDirectory = destination,
                         Pack = image.Pack, Charts = image.Charts, ExternalResources = resources, AllowEmptyDestination = true,
                         Editable = true, ExpectedSourceGeneration = expected, RemovableMedia = author.RemovableMedia,
-                        StoryboardIndexReplacement = author.StoryboardIndexReplacement });
+                        StoryboardIndexReplacement = author.StoryboardIndexReplacement }, cancellationToken, beginPublication);
                 }
                 catch (V2PackageGenerationConflictException)
                 {
@@ -115,6 +121,7 @@ public sealed partial class EditorDocumentSession
                     throw Conflict(disk, disk.ChangesSince(before)); // Never reuse consent across generations.
                 }
             }
+            cancellationToken.ThrowIfCancellationRequested();
             var result = background ? await Task.Run(Write) : Write();
             // No disk reads after commit: another process may already be editing the next generation.
             doc.CompleteSave(result.DestinationDirectory, version, image.Pack.FormatMinor, importVersions);
@@ -143,21 +150,26 @@ public sealed partial class EditorDocumentSession
     /// <summary>Prepare and publish a detached proposal against exactly the reviewed generation. Cancel or failure
     /// does not adopt a new baseline, erase undo, or authorize the next ordinary Save.</summary>
     public async Task<EditorSaveResult?> PublishReviewedAsync(EditorDiskReview review, string destination, EditorReviewedSave choice,
-        Func<int, int, Task<bool>>? confirmFormat = null)
+        Func<int, int, Task<bool>>? confirmFormat = null, CancellationToken cancellationToken = default,
+        Action? beginPublication = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(review.Disk.Directory));
         var dest = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
         if (choice == EditorReviewedSave.SaveCopy && (string.Equals(root, dest, StringComparison.OrdinalIgnoreCase) ||
             dest.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("请选择原包之外的目录。 / The copy must be outside the source package.");
         var candidate = await PrepareReviewAsync(review, reload: false, overwrite: true);
+        cancellationToken.ThrowIfCancellationRequested();
         if (confirmFormat is not null && !await confirmFormat(candidate.Document.SourceFormatMinor, candidate.Document.FormatMinor)) return null;
+        cancellationToken.ThrowIfCancellationRequested();
         RequireCurrent(review);
         if (Interlocked.CompareExchange(ref _saving, 1, 0) != 0) throw new InvalidOperationException("Save already in progress.");
         try
         {
             var worker = new EditorDocumentSession(); worker.Adopt(candidate);
-            var result = await worker.SaveCore(dest, null, background: true, exactSource: true);
+            var result = await worker.SaveCore(dest, null, background: true, exactSource: true,
+                cancellationToken: cancellationToken, beginPublication: beginPublication);
             if (!Matches(review)) return result with { DocumentAdopted = false }; // A later edit stays dirty, including its undo and media.
             Install(new(worker.Document!, null, worker._baseline));
             return result;

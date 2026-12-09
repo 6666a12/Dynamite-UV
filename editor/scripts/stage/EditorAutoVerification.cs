@@ -12,6 +12,7 @@ internal static class EditorAutoVerification
     public static void Run(Node host)
     {
         VerifyEarlyBodies(host);
+        EditorPathAndNarrowTapVerification.VerifyPlaybackPath(host);
         foreach (var track in Enum.GetValues<Track>())
         {
             var notes = new List<V2Note>

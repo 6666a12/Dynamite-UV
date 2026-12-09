@@ -8,6 +8,8 @@ using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.Editor.Shell;
 
+public readonly record struct TimelineSeekSample(double Bar, long Gesture, bool Initial);
+
 /// <summary>Two scales in chart bars: whole-recording onset density above, selected-side rhythm below.</summary>
 public sealed class TimelineView : Control
 {
@@ -35,8 +37,9 @@ public sealed class TimelineView : Control
     private bool _overviewDrag;
     private TimelineBarWindow? _frozen;
     private double? _lastSeek;
+    private long _seekGesture;
 
-    public event EventHandler<double>? SeekRequested;
+    public event EventHandler<TimelineSeekSample>? SeekRequested;
     public event Action<double>? WheelSteps;
     public double CurrentBar
     {
@@ -264,8 +267,8 @@ public sealed class TimelineView : Control
         var p = e.GetPosition(this);
         _overviewDrag = p.Y < OverviewHeight;
         if (!_overviewDrag) _frozen = DetailWindow; // Capture scale BEFORE seek listeners change CurrentBar.
-        _pointer = e.Pointer; _lastSeek = null; e.Pointer.Capture(this);
-        Seek(p); e.Handled = true;
+        _pointer = e.Pointer; _lastSeek = null; _seekGesture++; e.Pointer.Capture(this);
+        Seek(p, initial: true); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -294,11 +297,12 @@ public sealed class TimelineView : Control
         if (WheelSteps is not { } wheel || e.Delta.Y == 0 || !double.IsFinite(e.Delta.Y)) return;
         wheel(-e.Delta.Y); e.Handled = true;
     }
-    private void Seek(Point p)
+    private void Seek(Point p, bool initial = false)
     {
         var bar = BarAtPoint(p);
         if (_lastSeek == bar) return;
-        _lastSeek = bar; SeekRequested?.Invoke(this, bar);
+        _lastSeek = bar;
+        SeekRequested?.Invoke(this, new(bar, _seekGesture, initial));
     }
     private void EndDrag()
     {

@@ -38,8 +38,7 @@ public sealed partial class MainWindow : Window
     private bool _closeApproved;
     internal Func<Task<UnsavedCloseChoice>>? ClosePromptForVerification { get; set; }
     internal Task CloseDecisionForVerification { get; private set; } = Task.CompletedTask;
-    private double _playerSpeed = 1.0;
-    private double _playbackRate = 1.0;
+    private readonly WorkbenchPreviewRates _rates = new();
     private string _tool = "SELECT";
     private int _snapDenominator = EditorDocument.DefaultGridDivisor;
     private bool _refreshingCharts;
@@ -119,6 +118,23 @@ public sealed partial class MainWindow : Window
             if (CurrentDocument?.SelectedChart.Notes.FirstOrDefault(n => n.Id == id) is { } note)
                 SeekBar(note.Time);
         };
+        _inspector.MotionApplyRequested = (document, note, node, track, keys) =>
+        {
+            if (_ioBusy || _closePending || _modal.IsOpen || ShortcutsVisible || !ReferenceEquals(document, CurrentDocument) ||
+                document.FormatVersion != V2Format.MotionVersion || document.SelectedChart.Notes.All(item => item.Key != note.Key))
+                return _text["V3.Motion.TargetChanged"];
+            if (track == V3EditorMotionTrack.NodePosition && (node is null || note.Nodes.All(item => item.Key != node.Key)))
+                return _text["V3.Motion.TargetChanged"];
+            try
+            {
+                _timingKeys.ResetHeld();
+                document.Execute(new SetV3MotionTrackCommand(note.Key, track, keys, node?.Key));
+                RefreshDocument(refreshChartChoices: false);
+                Report(_text["V3.Motion.Applied"]);
+                return null;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { return error.Message; }
+        };
         _inspector.SpeedChanged += (id, speed) => _editing.ApplySpeed(CurrentDocument, _selectedNoteIds, id, speed);
         _inspector.LocateRequested += (id, nodeId) =>
         {
@@ -127,6 +143,7 @@ public sealed partial class MainWindow : Window
             if (nodeId is null) _selection.SelectNote(document, id);
             _selection.Show(document, _inspector);
             _timing.ClearRowSelection();
+            _stageBinding.ShellSelectionChanged();
             var note = document.SelectedChart.Notes.Single(n => n.Id == id);
             SeekBar(nodeId is null ? note.Time : note.Nodes.Single(n => n.Id == nodeId).Time);
             SendDocument();
@@ -154,7 +171,10 @@ public sealed partial class MainWindow : Window
             if (CurrentDocument is not { } document) return;
             _selection.SelectTiming(document, selection);
             _selection.Show(document, _inspector);
-            _service.Send(new { command = "setSelection", revision = _stageRevision, selection = _selection.StageIds(document) });
+            _stageBinding.ShellSelectionChanged();
+            var clock = _stageBinding.SelectionClock;
+            _service.Send(new { command = "setSelection", revision = _stageRevision, selection = _selection.StageIds(document),
+                shellSelection = clock.Shell, stageSelection = clock.Stage });
         };
         _timing.CommandRequested = command => _editing.ApplyTiming(CurrentDocument, command);
         _timing.ErrorRequested += Report;
@@ -242,8 +262,8 @@ public sealed partial class MainWindow : Window
     internal double CurrentBar => _clock.Bar;
     internal double CurrentSecond => _clock.Second;
     internal bool Playing => _clock.Playing;
-    internal double PlayerSpeed => _playerSpeed;
-    internal double PlaybackRate => _playbackRate;
+    internal double PlayerSpeed => _rates.PlayerSpeed;
+    internal double PlaybackRate => _rates.PlaybackRate;
     internal bool WheelReversed { get; private set; }
     internal string CurrentTool => _tool;
     internal int SnapDenominator => _snapDenominator;
@@ -279,6 +299,7 @@ public sealed partial class MainWindow : Window
     {
         if (CurrentDocument is not { } document) return;
         _selection.FromParents(document, ids);
+        _stageBinding.ShellSelectionChanged();
         _selection.Show(document, _inspector);
         _timing.ClearRowSelection();
     }
@@ -304,7 +325,7 @@ public sealed partial class MainWindow : Window
     internal StageMediaSource? StageMediaForVerification => _stageBinding.Media;
     internal void StageEventForVerification(string name, string json, bool stampCurrentEpoch = true) =>
         StageEvent(Verification.StageFixtureMessage(name, json, stampCurrentEpoch ? _modal.Epoch : null,
-            _stageBinding.Target, _stageRevision));
+            _stageBinding.Target, _stageRevision, _stageBinding.AppliedPlacementThrough));
 
     private async Task CreatePackage(EditorCreateForm? form = null)
     {
@@ -378,9 +399,13 @@ public sealed partial class MainWindow : Window
 
     private void StageEvent(StageMessage message)
     {
-        if (CurrentDocument is not { } current || _factory.IsShuttingDown || _modal.Blocks(message)) return;
-        if (StageDocumentBinding.IsInteraction(message.Event) &&
-            (!Ready || !_stageBinding.Accepts(current, message, _modal.Epoch))) return;
+        if (CurrentDocument is not { } current || _factory.IsShuttingDown) return;
+        if (_modal.Blocks(message) || StageDocumentBinding.IsInteraction(message.Event) &&
+            (!Ready || !_stageBinding.Accepts(current, message, _modal.Epoch)))
+        {
+            if (message.Event == "place") RejectStagePlacement(message.Data, _text["Placement.ContextChanged"]);
+            return;
+        }
         var data = message.Data;
         switch (message.Event)
         {
@@ -410,6 +435,7 @@ public sealed partial class MainWindow : Window
                 _preferences.Changed();
                 break;
             case "selection":
+                if (!_stageBinding.AcceptStageSelection(data)) break;
                 _selection.FromStage(current, data);
                 _selection.Show(current, _inspector);
                 _timing.ClearRowSelection();
@@ -417,8 +443,16 @@ public sealed partial class MainWindow : Window
                 Report(_text.Format("Message.SelectionSynced", _selectedNoteIds.Length));
                 break;
             case "place":
-                _editing.PlaceNote(current, data);
-                _tools.SetPlacementWidth(data.GetProperty("width").GetDouble());
+                if (StageDocumentTarget.Int64Field(data, "requestId", out var requestId) &&
+                    requestId <= _stageBinding.AppliedPlacementThrough) break;
+                var placement = _editing.PlaceNote(current, data);
+                if (placement.Intent is { } intent)
+                {
+                    _stageBinding.PlacementApplied(intent.RequestId);
+                    RefreshDocument();
+                    _tools.SetPlacementWidth(intent.Width);
+                }
+                else RejectStagePlacement(data, placement.Error ?? _text["Placement.ContextChanged"]);
                 break;
             case "pathAdd": _editing.AddPathNode(current, data); break;
             case "pathMove": _editing.MovePathPoint(current, data); break;
@@ -433,10 +467,7 @@ public sealed partial class MainWindow : Window
                 if (!Ready || !_clock.Accept(data, _stageRevision)) break;
                 TickCount++;
                 if (previousPlaying != _clock.Playing) UpdatePlaybackText();
-                var speed = data.GetProperty("playerSpeed").GetDouble();
-                var rate = data.GetProperty("playbackRate").GetDouble();
-                if (_playerSpeed != speed || _playbackRate != rate)
-                { _playerSpeed = speed; _playbackRate = rate; UpdatePlaybackParameters(); }
+                if (_rates.Accept(data)) UpdatePlaybackParameters();
                 break;
             case "input":
                 // Keep the detailed stage trace for desktop verification only.
@@ -452,12 +483,21 @@ public sealed partial class MainWindow : Window
                 _stageBinding.StopStage();
                 _stageView.Host.SetGodotHandle(0);
                 _clock.ResetSession();
+                _rates.StageStopped();
                 UpdatePlaybackText();
                 _timingKeys.ResetHeld();
                 _workspace.Stopped();
                 Report(_text["Status.GodotStopped"]);
                 break;
         }
+    }
+
+    private void RejectStagePlacement(JsonElement data, string reason)
+    {
+        if (_stageBinding.Target is not { } target ||
+            !StageDocumentTarget.Int64Field(data, "requestId", out var requestId) || requestId <= 0 ||
+            !data.TryGetProperty("target", out var from) || !target.Matches(from)) return;
+        _service.Send(new { command = "placementRejected", requestId, loadRevision = target.Load, reason });
     }
 
     private void HandleStageKey(JsonElement data)
@@ -613,7 +653,8 @@ public sealed partial class MainWindow : Window
         }
         _service.SendDocument(LastStageUpdateIncremental, _stageBinding.Target!, media,
             chart, document.Title, document.Artist, _clock.Bar, _stageRevision, _selection.StageIds(document),
-            document.SelectedChart.Difficulty.ToString(), document.SelectedChart.Level);
+            document.SelectedChart.Difficulty.ToString(), document.SelectedChart.Level, _stageBinding.AppliedPlacementThrough,
+            _stageBinding.SelectionClock);
         if (!LastStageUpdateIncremental)
         {
             SendAuthoring();
@@ -691,7 +732,7 @@ public sealed partial class MainWindow : Window
         Report(_text[next ? "Message.PlayRequested" : "Message.PauseRequested"]);
     }
 
-    private void TimelineSeek(object? sender, double bar) => SeekBar(bar);
+    private void TimelineSeek(object? sender, TimelineSeekSample sample) => SeekBar(sample.Bar, timelineSeek: sample);
 
     private void SeekSeconds(double delta)
     {
@@ -700,11 +741,16 @@ public sealed partial class MainWindow : Window
 
     private void SeekBar(ExactBarTime anchor) => SeekBar(anchor.ToDouble(), snap: false, anchor);
 
-    private void SeekBar(double bar, bool snap = true, ExactBarTime? anchor = null)
+    private void SeekBar(double bar, bool snap = true, ExactBarTime? anchor = null, TimelineSeekSample? timelineSeek = null)
     {
         if (CurrentDocument is not { } document) return;
         var target = _rhythmTimeline.ResolveSeek(bar, snap && document.SnapEnabled ? _snapDenominator : null, anchor);
-        _clock.Seek(target.Bar, _rhythmTimeline.SecondsAt(target.Bar), _service.Seek, target.Anchor);
+        var second = _rhythmTimeline.SecondsAt(target.Bar);
+        if (timelineSeek is { } sample)
+        {
+            if (!_clock.Seek(target, second, id => _service.SeekTimeline(sample, target, id))) return;
+        }
+        else _clock.Seek(target.Bar, second, (beat, request) => _service.Seek(beat, request, target.Anchor), target.Anchor);
         Report(_text.Format("Message.Seek", target.Bar));
     }
 
@@ -725,15 +771,13 @@ public sealed partial class MainWindow : Window
 
     private void ChangePlayerSpeed(int direction)
     {
-        _playerSpeed = Math.Clamp(Math.Round((_playerSpeed + direction * .1) * 10) / 10, .1, 2.0);
-        _service.SetPlayerSpeed(_playerSpeed);
+        _rates.ChangePlayerSpeed(direction, _service.SetPlayerSpeed);
         UpdatePlaybackParameters();
     }
 
     private void ChangePlaybackRate(int direction)
     {
-        _playbackRate = Math.Clamp(Math.Round((_playbackRate + direction * .1) * 10) / 10, .2, 2.0);
-        _service.SetPlaybackRate(_playbackRate);
+        _rates.ChangePlaybackRate(direction, _service.SetPlaybackRate);
         UpdatePlaybackParameters();
     }
 
@@ -763,6 +807,8 @@ public sealed partial class MainWindow : Window
         if (_factory is null) return;
         var index = (sender as ComboBox)?.SelectedIndex ?? 0;
         var profile = index switch { 1 => SukiAnimationProfile.Lite, 2 => SukiAnimationProfile.Minimal, _ => SukiAnimationProfile.Normal };
+        if (Avalonia.Application.Current is { } app)
+            app.Resources["ComboArrowDuration"] = System.TimeSpan.FromMilliseconds(index switch { 1 => 60, 2 => 0, _ => 120 });
         SukiAnimation.SetProfile(this, profile);
         _preferences.Changed();
         if (this.FindControl<TextBlock>("StatusText") is { } status)
@@ -780,7 +826,10 @@ public sealed partial class MainWindow : Window
     private void SendContextText()
     {
         var keys = new[] { "Context.Left", "Context.Center", "Context.Right", "Context.Volume", "Context.Effects",
-            "Context.Off", "Context.Reduced", "Context.Full", "Tools.Select", "Tools.Path" }
+            "Context.Off", "Context.Reduced", "Context.Full", "Tools.Select", "Tools.Path",
+            "Placement.Resize", "Placement.Tail", "Placement.TailTooEarly", "Placement.TimeRange", "Placement.PastJudgeLine",
+            "Placement.Pending", "Placement.NotApplied", "Placement.V3Time", "Placement.V3Candidates",
+            "Placement.V3Plateau", "Placement.V3PlateauMore", "Placement.V3Many", "Placement.V3Drag", "Placement.V3PathInsert" }
             .Concat(Enum.GetNames<V2NoteType>().Select(type => "Inspector." + type));
         _service.Send(new { command = "contextText", labels = keys.ToDictionary(key => key, key => _text[key]) });
     }
@@ -799,8 +848,8 @@ public sealed partial class MainWindow : Window
     private void UpdateSnapText() => this.FindControl<TextBlock>("SnapText")!.Text = _text.Format("Transport.Snap", _snapDenominator);
     private void UpdatePlaybackParameters()
     {
-        this.FindControl<TextBlock>("PlayerSpeedText")!.Text = _text.Format("Transport.PlayerSpeed", _playerSpeed);
-        this.FindControl<TextBlock>("PlaybackRateText")!.Text = _text.Format("Transport.PlaybackRate", _playbackRate);
+        this.FindControl<TextBlock>("PlayerSpeedText")!.Text = _text.Format("Transport.PlayerSpeed", _rates.PlayerSpeed);
+        this.FindControl<TextBlock>("PlaybackRateText")!.Text = _text.Format("Transport.PlaybackRate", _rates.PlaybackRate);
     }
 
     private void UpdatePlaybackText()
@@ -841,9 +890,14 @@ public sealed partial class MainWindow : Window
     private async void DeleteChartClicked(object? sender, RoutedEventArgs e) => await ReviewChartDeletion(interactive: true);
     private async void SaveClicked(object? sender, RoutedEventArgs e) => await SavePackage(false);
     private async void SaveAsClicked(object? sender, RoutedEventArgs e) => await SavePackage(true);
-    private async void VideoExportClicked(object? sender, RoutedEventArgs e) => await _videoExport.Show(this,
-        _session, _userStore, _text, () => _ioBusy || _closePending || ShortcutsVisible || _modal.IsOpen || _curves.BlockPending(),
-        busy => _ioBusy = busy, () => { _timingKeys.ResetHeld(); _clock.Pause(_service.TogglePlayback); }, Report);
+    private async void VideoExportClicked(object? sender, RoutedEventArgs e)
+    {
+        if (CurrentDocument?.FormatVersion == V2Format.MotionVersion) { Report(_text["V3.ExportUnavailable"]); return; }
+        await _videoExport.Show(this, _session, _userStore, _text,
+            () => _ioBusy || _closePending || ShortcutsVisible || _modal.IsOpen || _curves.BlockPending(),
+            busy => _ioBusy = busy, () => { _timingKeys.ResetHeld(); _clock.Pause(_service.TogglePlayback); }, Report);
+    }
+
     private void CopyNotesClicked(object? sender, RoutedEventArgs e) => HandleShortcut(Key.C, KeyModifiers.Control, null);
     private void PasteNotesClicked(object? sender, RoutedEventArgs e) => HandleShortcut(Key.V, KeyModifiers.Control, null);
     private void UndoClicked(object? sender, RoutedEventArgs e) => Undo();
@@ -906,12 +960,13 @@ public sealed partial class MainWindow : Window
                     }
                     return false;
                 case Key.V:
-                    if (!_ioBusy && CurrentDocument is not null && _noteClipboard.Count > 0)
+                    if (!_ioBusy && CurrentDocument is { } pasteTarget && _noteClipboard.Count > 0)
                     {
+                        if (!_noteClipboard.HasCompatibleFormat(pasteTarget)) { Report(_text["V3.ClipboardMismatch"]); return true; }
                         try
                         {
                             var anchor = EditorGeometry.Snap(_clock.ExactBar ?? ExactBarTime.FromDouble(Math.Max(0, _clock.Bar)), _snapDenominator);
-                            var pasted = _noteClipboard.Paste(CurrentDocument, anchor);
+                            var pasted = _noteClipboard.Paste(pasteTarget, anchor);
                             SelectNotes(pasted);
                             RefreshDocument();
                             Report(_text.Format("Message.NotesPasted", pasted.Length));

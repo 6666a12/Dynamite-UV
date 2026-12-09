@@ -11,6 +11,7 @@ public enum ChartPackageFormat
 {
     Legacy,
     V2,
+    V3,
 }
 
 public enum ChartLoadMode
@@ -47,7 +48,7 @@ public sealed class ChartDiff
     /// packages, while v2 callers can at least avoid custom-difficulty display-key collisions.
     /// </summary>
     public string LegacyScoreKey(ChartPackageFormat format) =>
-        format == ChartPackageFormat.V2 ? ChartId : Difficulty;
+        format == ChartPackageFormat.Legacy ? Difficulty : ChartId;
 }
 
 /// <summary>
@@ -121,6 +122,16 @@ public sealed class ChartPack
     public List<ChartDiff> Charts { get; init; } = new();
 
     public bool IsV2 => PackageFormat == ChartPackageFormat.V2;
+    public bool IsV3 => PackageFormat == ChartPackageFormat.V3;
+    internal bool HasStrictFormat => IsV2 || IsV3;
+    internal string? ApprovedV3ScanRoot { get; init; }
+
+    internal void RequireV3LocalApproval()
+    {
+        if (ApprovedV3ScanRoot is not { } root || Installation is not null ||
+            !CanLoadV3FromScan(root, DirPath))
+            throw new InvalidDataException("v3 is enabled only for manually scanned Editor/Internal local packages.");
+    }
     public string Charter => Charts.SelectMany(chart => chart.Charters).Distinct()
         .DefaultIfEmpty("-").Aggregate((a, b) => $"{a}, {b}");
 
@@ -128,7 +139,12 @@ public sealed class ChartPack
     public string AudioPathFor(ChartDiff diff) => ResolveLegacyRegularFile(
         diff.Audio ?? Audio ?? throw new InvalidDataException(
             $"Package '{Id}' chart '{diff.ChartId}' has no resolved audio."), "audio");
-    public string? CoverPath => Cover.Length > 0 ? ResolvePath(Cover) : null;
+    public string? CoverPath => Cover.Length > 0 && (!IsV3 || V3CoverIsSafe()) ? ResolvePath(Cover) : null;
+
+    private bool V3CoverIsSafe() => Installation is null &&
+        CanLoadV3FromScan(ApprovedV3ScanRoot ?? "", DirPath) &&
+        (!DirPath.StartsWith("res://", StringComparison.Ordinal) || IsUnlinkedV3Resource(DirPath + "/" + Cover)) &&
+        IsLegacyRegularFile(DirPath, JoinPath(DirPath, Cover), out _);
     public ChartPreview? PreviewFor(ChartDiff diff) => diff.Preview ?? Preview;
 
     public ChartDiff? DiffOf(string difficulty) =>
@@ -163,7 +179,56 @@ public sealed class ChartPack
 
     public static List<ChartPack> ScanAll() => ChartCatalog.ScanAll();
 
-    public static ChartPack? Load(string dirPath)
+    public static ChartPack? Load(string dirPath) => Load(dirPath, null);
+
+    internal static ChartPack? LoadFromLocalScan(string root, string name)
+    {
+        if (!IsSingleDirectoryName(name)) return null;
+        return Load($"{root}/{name}", root);
+    }
+
+    // Explicit verification may use the very same roots as the local catalogue; it cannot
+    // opt an arbitrary disk path, installed package or Public build into the v3 runtime.
+    internal static ChartPack? LoadForLocalVerification(string path)
+    {
+        var separator = path.LastIndexOf('/');
+        var root = separator < 0 ? null : path[..separator];
+        return Load(path, root is "user://charts" or "res://testdata/packs" ? root : null);
+    }
+
+    private static bool IsSingleDirectoryName(string name) => name.Length > 0 &&
+        name is not ("." or "..") && name.IndexOfAny(['/', '\\', ':', '\0']) < 0;
+
+    private static bool CanLoadV3FromScan(string root, string directory)
+    {
+        if (!IsEditorOrInternal || OS.HasFeature("public_release") ||
+            root is not ("user://charts" or "res://testdata/packs") ||
+            !directory.StartsWith(root + "/", StringComparison.Ordinal) ||
+            !IsSingleDirectoryName(directory[(root.Length + 1)..]))
+            return false;
+        if (root == "res://testdata/packs") return IsUnlinkedV3Resource(directory + "/meta.json");
+
+        var globalUserRoot = ProjectSettings.GlobalizePath("user://");
+        return ValidateLegacyDirectoryChain(globalUserRoot, ProjectSettings.GlobalizePath(directory + "/meta.json"), out _) &&
+            IsLegacyRegularFile(directory, directory + "/meta.json", out _);
+    }
+
+    internal static bool IsUnlinkedV3Resource(string path)
+    {
+        if (!path.StartsWith("res://", StringComparison.Ordinal)) return false;
+        var parts = path[6..].Split('/');
+        var directory = "res://";
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!IsSingleDirectoryName(parts[i])) return false;
+            using var parent = DirAccess.Open(directory);
+            if (parent is null || parent.IsLink(parts[i])) return false;
+            directory += parts[i] + "/";
+        }
+        return true;
+    }
+
+    private static ChartPack? Load(string dirPath, string? localScanRoot)
     {
         var metaPath = JoinPath(dirPath, "meta.json");
         if (!Godot.FileAccess.FileExists(metaPath))
@@ -189,22 +254,25 @@ public sealed class ChartPack
             ChartPackageFormat packageFormat;
             if (hasFormat || hasVersion)
             {
-                if (declaredFormat != V2PackFormat || declaredVersion != V2FormatVersion)
+                if (declaredFormat != V2PackFormat || declaredVersion is not (V2FormatVersion or V2Format.MotionVersion))
                     throw new InvalidDataException(
                         $"unsupported explicit format/version '{declaredFormat ?? "<invalid>"}'/" +
                         $"'{declaredVersion?.ToString() ?? "<invalid>"}'");
-                packageFormat = ChartPackageFormat.V2;
+                if (declaredVersion == V2Format.MotionVersion &&
+                    (localScanRoot is null || !CanLoadV3FromScan(localScanRoot, dirPath)))
+                    throw new InvalidDataException("v3 is enabled only for manually scanned Editor/Internal local packages.");
+                packageFormat = declaredVersion == V2Format.MotionVersion ? ChartPackageFormat.V3 : ChartPackageFormat.V2;
             }
             else
             {
                 packageFormat = ChartPackageFormat.Legacy;
             }
 
-            if (packageFormat == ChartPackageFormat.V2)
+            if (packageFormat != ChartPackageFormat.Legacy)
             {
-                var strictPack = DynamiteUniverse.Shared.Chart.V2.V2JsonDecoder.DecodePack(
-                    metaBytes, metaPath);
-                return V2ChartMetadataAdapter.ToChartPack(dirPath, strictPack);
+                var strictPack = V2JsonDecoder.DecodePack(metaBytes, metaPath);
+                return V2ChartMetadataAdapter.ToChartPack(dirPath, strictPack,
+                    packageFormat == ChartPackageFormat.V3 ? localScanRoot : null);
             }
 
             var packAudio = LegacyChartMetadata.OptionalString(root, "audio");

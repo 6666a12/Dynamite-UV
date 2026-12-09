@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         xmlns:u="https://irihi.tech/ursa">
   <Styles.Resources>
     <SolidColorBrush x:Key="ButtonDefaultBackground">#0E1528</SolidColorBrush>
@@ -10,6 +11,7 @@
     <SolidColorBrush x:Key="ButtonDefaultPressedBorderBrush">#FF4D8F</SolidColorBrush>
     <SolidColorBrush x:Key="ButtonDefaultPrimaryForeground">#DFE6FF</SolidColorBrush>
     <x:Double x:Key="ButtonDefaultFontSize">13</x:Double>
+    <sys:TimeSpan x:Key="ComboArrowDuration">0:0:0.12</sys:TimeSpan>
     <SolidColorBrush x:Key="TextControlForeground">#DFE6FF</SolidColorBrush>
     <SolidColorBrush x:Key="TextControlBackground">#080C18</SolidColorBrush>
     <SolidColorBrush x:Key="TextControlBorderBrush">#2A3560</SolidColorBrush>
@@ -92,6 +94,18 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
     <Setter Property="MinHeight" Value="32" />
     <Setter Property="CornerRadius" Value="2" />
+  </Style>
+  <Style Selector="ComboBox /template/ PathIcon#DropDownGlyph">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{DynamicResource ComboArrowDuration}" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="ComboBox:dropdownopen /template/ PathIcon#DropDownGlyph">
+    <Setter Property="RenderTransform" Value="rotate(180deg)" />
   </Style>
   <!-- Scoped to the workbench groups and forms; inline help keeps its own style. -->
   <Style Selector=".workbench-sidebar TextBlock.eyebrow, .workbench-form TextBlock.eyebrow">

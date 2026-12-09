@@ -72,6 +72,7 @@ public partial class NoteView : Node2D
 		float Energy, float Opacity, int Kind, bool HaloOnly, bool Gold, bool Vertical);
 	private float _residualElapsed;
 	private float _ttl = -1f; // 命中后的残留显示时间（秒）
+	private float _settledFadeSeconds;
 	private float _depthAlpha = 1f;
 	private float _stateAlpha = 1f;
 	public bool IsResolved { get; private set; }
@@ -79,6 +80,7 @@ public partial class NoteView : Node2D
 	public bool IsRecoverableHoldFalling { get; private set; }
 	public bool IsLineAnchored { get; private set; }
 	public bool IsResidual => _haloOnly;
+	internal bool IsSettledFading => _settledFadeSeconds > 0f;
 	public float MissDistancePx { get; private set; }
 
 	public void ResetForPool()
@@ -92,6 +94,7 @@ public partial class NoteView : Node2D
 		Modulate = Colors.Transparent;
 		ZIndex = 1;
 		_ttl = -1f;
+		_settledFadeSeconds = 0f;
 		_depthAlpha = 1f;
 		_stateAlpha = 1f;
 		_energy = FallEnergy;
@@ -323,6 +326,12 @@ public partial class NoteView : Node2D
 		ApplyAlpha();
 	}
 
+	internal void BeginSettledFade(float seconds)
+	{
+		IsResolved = true;
+		_settledFadeSeconds = _ttl = seconds;
+	}
+
 	/// <summary>从判定线开始执行距离驱动的 Miss 下穿，不改变 Note 原本材质。</summary>
 	public void BeginMissFallthrough(float initialDistancePx = 0f)
 	{
@@ -409,6 +418,11 @@ public partial class NoteView : Node2D
 		}
 		if (_ttl < 0f) return false;
 		_ttl -= (float)delta;
+		if (_settledFadeSeconds > 0f)
+		{
+			_stateAlpha = Mathf.Clamp(_ttl / _settledFadeSeconds, 0f, 1f);
+			ApplyAlpha();
+		}
 		return _ttl <= 0f;
 	}
 }

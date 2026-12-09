@@ -19,8 +19,15 @@ public sealed class EditorAutoTimeline
     public void Reset(double second)
     {
         Second = second;
-        _cursor = 0;
-        while (_cursor < Plan.Units.Count && Plan.Units[_cursor].Time <= second) _cursor++;
+        var lo = 0;
+        var hi = Plan.Units.Count;
+        while (lo < hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (Plan.Units[mid].Time <= second) lo = mid + 1;
+            else hi = mid;
+        }
+        _cursor = lo;
     }
 
     public void Advance(double second, Action<JudgeUnit> resolve)

@@ -41,8 +41,8 @@ internal static class EditorMagnetVerification
             Require(Math.Abs(author.PlacementPreview!.Center - target.Center) < 1e-5, "holds beyond acquisition radius");
             author.HandleInput(motion, Point(target.Center + 12 / (unit * scale)), notes, adapted.Metadata, 0, 1);
             Require(author.MagnetGuide is null, "releases beyond ten pixels");
-            StagePlacementRequest? committed = null;
-            author.PlaceRequested += r => committed = r;
+            StagePlacementIntent? committed = null;
+            author.PlaceRequested += (intent, _) => committed = intent;
             author.HandleInput(press, point, notes, adapted.Metadata, 0, 1);
             author.HandleInput(release, point, notes, adapted.Metadata, 0, 1);
             Require(committed is not null && Math.Abs(committed.Center - target.Center) < 1e-5, "release retains magnetic center");

@@ -86,6 +86,8 @@ public sealed class CatalogInstaller(string root, CatalogTransport transport)
                 SafePackageArchive.Extract(archive, packRoot, ct);
                 V2PackageWriter.ValidateDirectoryTree(packRoot);
                 var pack = V2JsonDecoder.DecodePackFile(Path.Combine(packRoot, "meta.json"));
+                if (pack.FormatVersion != V2Format.FormatVersion)
+                    throw new OnlineException("invalid_package"); // v3 has no Store approval.
                 // Lightweight identity/reference check, not a second media/semantic publishing audit.
                 if (pack.Id != release.PackId || pack.Revision != release.Revision ||
                     !pack.Charts.Select(c => c.Id).Order().SequenceEqual(release.Display.Charts.Select(c => c.ChartId).Order()))

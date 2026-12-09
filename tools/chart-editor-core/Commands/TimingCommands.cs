@@ -111,7 +111,8 @@ public sealed class AddScrollCommand : IEditorCommand
             throw new InvalidOperationException($"Scroll event already exists at {_scroll.Time}.");
         var proposed = timeline.Select(item => item.Clone()).Append(_scroll.Clone())
             .OrderBy(item => item.Time).ToList();
-        EditorCommandRules.ValidateScrollTimeline(proposed, document.SelectedChart.CurveCache);
+        if (document.FormatVersion == V2Format.FormatVersion)
+            EditorCommandRules.ValidateScrollTimeline(proposed, document.SelectedChart.CurveCache);
         _index = proposed.FindIndex(item => item.Time == _scroll.Time);
         timeline.Insert(_index, _scroll.Clone());
         document.Select(new EditorSelection(EditorSelectionKind.Scroll,
@@ -150,7 +151,8 @@ public sealed class EditScrollCommand(
                 ? new EditableScroll { Time = newTime, Value = newValue, CurveToNext = newCurveToNext, CustomExpr = customExpr }
                 : item.Clone())
             .OrderBy(item => item.Time).ToList();
-        EditorCommandRules.ValidateScrollTimeline(proposed, document.SelectedChart.CurveCache);
+        if (document.FormatVersion == V2Format.FormatVersion)
+            EditorCommandRules.ValidateScrollTimeline(proposed, document.SelectedChart.CurveCache);
         _before ??= scroll.Clone();
         scroll.Time = newTime;
         scroll.Value = newValue;
@@ -192,7 +194,7 @@ public sealed class DeleteScrollCommand(ExactBarTime time) : IEditorCommand
             throw new InvalidOperationException("Bar 0 Scroll cannot be deleted while later Scroll events remain.");
         // A former neighbour may become the target of an overshooting outgoing segment.
         // Validate that new range before touching either event or the undo history.
-        if (_index > 0 && _index + 1 < timeline.Count && timeline[_index - 1].CurveToNext == V2ScrollCurve.Custom)
+        if (document.FormatVersion == V2Format.FormatVersion && _index > 0 && _index + 1 < timeline.Count && timeline[_index - 1].CurveToNext == V2ScrollCurve.Custom)
             EditorCommandRules.ValidateScrollTimeline(timeline.Where((_, i) => i != _index).ToArray(), document.SelectedChart.CurveCache);
         _deleted ??= timeline[_index].Clone();
         _changedPromotedTail = _index == timeline.Count - 1 && _index > 0;

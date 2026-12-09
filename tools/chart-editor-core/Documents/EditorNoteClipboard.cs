@@ -6,7 +6,9 @@ namespace DynamiteUniverse.ChartEditor.Core;
 public sealed class EditorNoteClipboard
 {
     private EditableNote[] _notes = [];
+    private int _format;
     public int Count => _notes.Length;
+    public bool HasCompatibleFormat(EditorDocument document) => _notes.Length == 0 || _format == document.FormatVersion;
 
     public int Copy(EditorDocument document, IEnumerable<string> parentIds)
     {
@@ -14,12 +16,15 @@ public sealed class EditorNoteClipboard
         var notes = document.SelectedChart.Notes.Where(n => ids.Contains(n.Id)).OrderBy(n => n.Time).ToArray();
         if (notes.Length == 0) return 0; // Empty selection must not erase a useful clipboard.
         _notes = notes.Select(n => n.Clone()).ToArray();
+        _format = document.FormatVersion;
         return Count;
     }
 
     public string[] Paste(EditorDocument document, ExactBarTime anchor)
     {
         if (_notes.Length == 0) return [];
+        if (_format != document.FormatVersion)
+            throw new InvalidOperationException("Notes cannot be pasted between v2 and v3 projects.");
         if (anchor < ExactBarTime.Zero) throw new ArgumentOutOfRangeException(nameof(anchor));
         var delta = anchor - _notes[0].Time;
         var copies = new List<EditableNote>();

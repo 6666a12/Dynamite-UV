@@ -165,12 +165,13 @@
                 <TextBlock Grid.Row="3" Text="4" Classes="cyan" /><TextBlock Grid.Row="3" Grid.Column="1" Text="{local:Tr Help.ToolSelect}" />
               </Grid>
               <TextBlock Classes="cyan" Text="{local:Tr Help.Snapping}" />
-              <Grid ColumnDefinitions="190,*" RowDefinitions="28,28,28,28,28">
+              <Grid ColumnDefinitions="190,*" RowDefinitions="28,28,28,28,28,28">
                 <TextBlock Text="C / V" Classes="cyan" /><TextBlock Grid.Column="1" Text="{local:Tr Help.SnapCoarse}" />
                 <TextBlock Grid.Row="1" Text="SHIFT + C / V" Classes="cyan" /><TextBlock Grid.Row="1" Grid.Column="1" Text="{local:Tr Help.SnapFine}" />
                 <TextBlock Grid.Row="2" Text="CTRL + Z / Y" Classes="cyan" /><TextBlock Grid.Row="2" Grid.Column="1" Text="{local:Tr Help.Undo}" />
                 <TextBlock Grid.Row="3" Text="DELETE / BACKSPACE" Classes="cyan" /><TextBlock Grid.Row="3" Grid.Column="1" Text="{local:Tr Help.Delete}" />
-                <TextBlock Grid.Row="4" Text="CTRL + O / S" Classes="cyan" /><TextBlock Grid.Row="4" Grid.Column="1" Text="{local:Tr Help.File}" />
+                <TextBlock Grid.Row="4" Text="TAB / SHIFT + TAB" Classes="cyan" /><TextBlock Grid.Row="4" Grid.Column="1" Text="{local:Tr Help.V3Candidates}" />
+                <TextBlock Grid.Row="5" Text="CTRL + O / S" Classes="cyan" /><TextBlock Grid.Row="5" Grid.Column="1" Text="{local:Tr Help.File}" />
               </Grid>
               <TextBlock Classes="cyan" Text="{local:Tr Help.Workspace}" />
               <Grid ColumnDefinitions="190,*" RowDefinitions="28,28,28">

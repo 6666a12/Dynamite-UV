@@ -29,7 +29,8 @@ internal static class Program
         {
             "audit-legacy" => RunAudit(args),
             "convert-legacy" => RunConvert(args),
-            "validate-v2" => RunValidate(args),
+            "validate-v2" => RunValidate(args, V2Format.FormatVersion),
+            "validate-v3" => RunValidate(args, V2Format.MotionVersion),
             "digest" => RunDigest(args),
             "self-test" => RunSelfTest(args),
             "--help" or "-h" or "help" => Usage(0),
@@ -95,11 +96,11 @@ internal static class Program
         return 0;
     }
 
-    private static int RunValidate(string[] args)
+    private static int RunValidate(string[] args, int version)
     {
         if (args.Length != 2)
-            return Usage(message: "validate-v2 requires exactly <pack-dir>");
-        return V2Commands.Validate(args[1]);
+            return Usage(message: $"validate-v{version} requires exactly <pack-dir>");
+        return V2Commands.Validate(args[1], version);
     }
 
     private static int RunDigest(string[] args)
@@ -145,6 +146,7 @@ internal static class Program
         Console.Error.WriteLine("  chart-tool audit-legacy <pack-dir>");
         Console.Error.WriteLine("  chart-tool convert-legacy <pack-dir> --out <dir> [--revision N]");
         Console.Error.WriteLine("  chart-tool validate-v2 <pack-dir>");
+        Console.Error.WriteLine("  chart-tool validate-v3 <pack-dir>");
         Console.Error.WriteLine("  chart-tool digest <pack-dir> --chart <chart-id>");
         Console.Error.WriteLine("  chart-tool self-test");
         return exitCode;
@@ -183,7 +185,7 @@ internal static class SelfTests
                     DynamiteUniverse.Shared.Chart.V2.V2JsonEncoder.EncodeChart(
                         V2OutputProjection.ToChart(converted.Charts.Single().Chart))),
                 "converted chart bytes use the shared v2 encoder");
-            Check(V2Commands.Validate(first) == 0, "converted fixture passes shared v2 validation");
+            Check(V2Commands.Validate(first, V2Format.FormatVersion) == 0, "converted fixture passes shared v2 validation");
             Check(V2Commands.Digest(first, "hard") == 0, "shared Gameplay Digest computes");
 
             var chart = File.ReadAllText(Path.Combine(first, "chart_hard.json"));

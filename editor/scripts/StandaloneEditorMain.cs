@@ -30,9 +30,15 @@ public partial class StandaloneEditorMain : Control
             catch (Exception error) { GD.PushError(error.ToString()); GetTree().Quit(1); }
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--verify-v3-authoring"))
+        {
+            try { V3NativeAuthoringVerification.Run(this); GetTree().Quit(); }
+            catch (Exception error) { GD.PushError(error.ToString()); GetTree().Quit(1); }
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--verify-gestures"))
         {
-            try { EditorGestureVerification.Run(); GetTree().Quit(); }
+            try { EditorGestureVerification.Run(this); GetTree().Quit(); }
             catch (Exception error) { GD.PushError(error.ToString()); GetTree().Quit(1); }
             return;
         }

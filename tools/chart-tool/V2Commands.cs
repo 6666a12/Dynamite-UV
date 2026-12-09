@@ -4,11 +4,14 @@ namespace ChartTool;
 
 internal static class V2Commands
 {
-    public static int Validate(string directory)
+    public static int Validate(string directory, int expectedVersion)
     {
         try
         {
             var package = V2PackageContext.Open(directory);
+            if (package.Pack.FormatVersion != expectedVersion)
+                throw new PackageDiagnosticException("meta.json", "/formatVersion",
+                    $"expected major version {expectedVersion}, got {package.Pack.FormatVersion}");
             var resolved = package.Validate();
             Console.WriteLine($"VALID: {package.Pack.Id} revision={package.Pack.Revision} charts={resolved.Count}");
             foreach (var item in resolved)

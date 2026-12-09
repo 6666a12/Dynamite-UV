@@ -59,5 +59,58 @@ internal static class PreviewClockVerification
         check("Clock: locally available precision works without a running stage", clock.ExactBar == third);
         clock.Seek(third.ToDouble(), 2d / 3, (_, _) => false);
         check("Clock: a continuous seek clears an exact anchor at the same projected bar", clock.ExactBar is null);
+
+        clock.ResetSession();
+        var target = new TimelineSeekTarget(third.ToDouble(), third);
+        clock.Seek(target, 2d / 3, id => id == 1 ? StageSeekResult.Queued : StageSeekResult.Unavailable);
+        check("Clock: duplicate drag target leaves the original receipt and exact third intact",
+            !clock.Seek(target, 2d / 3, id => id == 2 ? StageSeekResult.Duplicate : StageSeekResult.Unavailable) &&
+            Apply(Tick(2d / 3, approximate, 1, false, false, positionSeek: 1)) && clock.ExactBar == third);
+        clock.Seek(new(1, ExactBarTime.One), 2, id => id == 2 ? StageSeekResult.Queued : StageSeekResult.Unavailable);
+        clock.Seek(target, 2d / 3, id => id == 3 ? StageSeekResult.Queued : StageSeekResult.Unavailable);
+        check("Clock: a replaced drag request needs no receipt, and only the latest anchor is authoritative",
+            !Apply(Tick(2, 1, 2, false, false, positionSeek: 2)) &&
+            Apply(Tick(2d / 3, approximate, 3, false, false, positionSeek: 3)) && clock.ExactBar == third);
+        VerifyRateIntents(clock, check);
+    }
+
+    private static void VerifyRateIntents(WorkbenchPreviewClock clock, Action<string, bool> check)
+    {
+        var rates = new WorkbenchPreviewRates();
+        var commands = new List<(string Channel, double Multiplier, long Request)>();
+        void Speed(int direction) => rates.ChangePlayerSpeed(direction, (value, id) => { commands.Add(("speed", value, id)); return true; });
+        void Music(int direction) => rates.ChangePlaybackRate(direction, (value, id) => { commands.Add(("music", value, id)); return true; });
+        void Tick(double second, double speed, double music, long? applied, bool frame = true)
+        {
+            var tick = new Dictionary<string, object>
+            {
+                ["second"] = second, ["bar"] = second / 2, ["clockRequest"] = 0, ["revision"] = 1, ["playing"] = true,
+                ["playerSpeed"] = speed, ["playbackRate"] = music, ["frame"] = frame,
+            };
+            if (applied is { } through) tick["rateRequest"] = through;
+            var data = JsonSerializer.SerializeToElement(tick);
+            if (clock.Accept(data, 1)) rates.Accept(data);
+        }
+
+        clock.ResetSession(); Tick(1, 1, 1, 0);
+        Speed(-1); Tick(2, 1, 1, 0); Speed(-1); Tick(3, .9, 1, 1, frame: false); Speed(1);
+        Music(1); Tick(4, .8, 1, 2); Music(1); Tick(5, .9, 1.1, 4, frame: false); Music(-1);
+        Tick(6, .9, 1.2, 5);
+        check("Rates: playing frames or intermediate receipts between Q/Q/E and W/W/S cannot lose a step or freeze time",
+            commands.SequenceEqual([("speed", .9, 1L), ("speed", .8, 2L), ("speed", .9, 3L),
+                ("music", 1.1, 4L), ("music", 1.2, 5L), ("music", 1.1, 6L)]) &&
+            rates.PlayerSpeed == .9 && rates.PlaybackRate == 1.1 && clock.Playing && clock.Second == 6);
+        // Accept a valid observation of speed independently while music still awaits request 6.
+        Tick(7, .8, 1.2, 5);
+        check("Rates: an observed rate is independent of the other rate's pending request", rates.PlayerSpeed == .8 && rates.PlaybackRate == 1.1);
+        Tick(8, .9, 1.1, 6, frame: false); Tick(9, .8, 1.2, 5); Tick(10, .7, 1.3, 99);
+        check("Rates: the latest applied watermark confirms both rates and older or future receipts cannot overwrite it",
+            rates.PlayerSpeed == .9 && rates.PlaybackRate == 1.1 && clock.Second == 10);
+
+        rates.StageStopped(); clock.ResetSession(); Tick(1, 1, 1, null);
+        Speed(1); Tick(2, 1, .9, null); Speed(1);
+        check("Rates: a fresh legacy stage remains observable but its unsequenced ticks cannot replace an issued local intent",
+            commands.TakeLast(2).SequenceEqual([("speed", 1.1, 7L), ("speed", 1.2, 8L)]) &&
+            rates.PlayerSpeed == 1.2 && rates.PlaybackRate == .9);
     }
 }

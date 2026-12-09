@@ -60,7 +60,50 @@ internal static class EditorSessionTests
                   File.ReadAllText(Path.Combine(blocked, "keep.txt")) == "keep",
                 "failed first save preserves draft, dirty state and existing destination");
 
-            var created = session.Save(Path.Combine(root, "first-save"));
+            using (var canceled = new CancellationTokenSource())
+            {
+                canceled.Cancel();
+                var destination = Path.Combine(root, "canceled-first-save");
+                ExpectException<OperationCanceledException>(() => session.SaveAsync(destination,
+                    cancellationToken: canceled.Token).GetAwaiter().GetResult(),
+                    "a canceled first-save request stops before publishing");
+                Check(!Directory.Exists(destination) && document.IsUnpersisted && ReferenceEquals(session.Draft, draft),
+                    "canceling before publication leaves no destination and preserves the draft");
+            }
+            var crossedPublicationBoundary = false;
+            var firstDestination = Path.Combine(root, "first-save");
+            var created = session.SaveAsync(firstDestination, cancellationToken: CancellationToken.None,
+                beginPublication: () => crossedPublicationBoundary = true).GetAwaiter().GetResult();
+            Check(crossedPublicationBoundary, "save exposes the exact transition into the non-cancelable atomic publication step");
+            AddTap(document, "cancel-staged");
+            var savedGeneration = V2PackageWriter.GetGeneration(firstDestination);
+            using (var canceledAfterStage = new CancellationTokenSource())
+            {
+                WriterTransaction.Checkpoint = (phase, _) =>
+                {
+                    if (phase == "before-compare") canceledAfterStage.Cancel();
+                };
+                try
+                {
+                    ExpectException<OperationCanceledException>(() => session.SaveAsync(firstDestination,
+                        cancellationToken: canceledAfterStage.Token).GetAwaiter().GetResult(),
+                        "cancel after staging stops before the publication journal");
+                }
+                finally { WriterTransaction.Checkpoint = null; }
+            }
+            Check(V2PackageWriter.GetGeneration(firstDestination) == savedGeneration && document.IsDirty,
+                "cancel after staging leaves published package generation untouched and keeps the document dirty");
+            document.Undo();
+            Check(!document.IsDirty, "undo after canceled save returns to the saved package generation");
+            AddTap(document, "finish-atomic-save");
+            using (var canceledAtBoundary = new CancellationTokenSource())
+            {
+                var completed = session.SaveAsync(firstDestination, cancellationToken: canceledAtBoundary.Token,
+                    beginPublication: canceledAtBoundary.Cancel).GetAwaiter().GetResult();
+                Check(completed.Kind == EditorSaveKind.Saved && !document.IsDirty,
+                    "cancellation after atomic publication begins waits for commit instead of reporting a false cancel");
+            }
+
             var reopened = EditorPackageRepository.Open(created.DestinationDirectory);
             Check(created.Kind == EditorSaveKind.Created && created.ChartCount == 2 &&
                   !document.HasUnsavedChanges && !document.IsUnpersisted && session.Draft is null &&

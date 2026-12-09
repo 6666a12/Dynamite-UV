@@ -6,7 +6,7 @@ namespace DynamiteUniverse.Shared.Judge;
 /// Callers own pointer snapshots, endpoint events, grace and scoring. Scratch is reused across spans.</summary>
 internal sealed class SustainContactPartition
 {
-    private readonly List<double> _cuts = [], _bars = [];
+    private readonly List<double> _cuts = [], _bars = [], _motionCuts = [];
     private double _start, _end, _from;
     private V2BpmTimeline? _clock;
 
@@ -25,9 +25,14 @@ internal sealed class SustainContactPartition
     internal void Add(SustainPath path, double position, double halfTouchWidth = 0)
     {
         if (_clock is not null)
-            path.V2Evaluator!.AddReceiverBoundaries(_start, _end, position, _cuts, receiverHalfWidth: halfTouchWidth);
+        {
+            if (path.V3Motion is { } motion)
+                motion.AddReceiverBoundaries(_start, _end, position, halfTouchWidth, _cuts, _motionCuts);
+            else
+                path.V2Evaluator!.AddReceiverBoundaries(_start, _end, position, _cuts, receiverHalfWidth: halfTouchWidth);
+        }
         else
-            MixerContactGeometry.AddBoundaries(path, _start, _end, position, _cuts, _bars);
+            MixerContactGeometry.AddBoundaries(path, _start, _end, position, _cuts, _bars, _motionCuts);
     }
 
     // Observe both a closed boundary (including jumps and isolated grazing contact) and
@@ -49,6 +54,7 @@ internal sealed class SustainContactPartition
         NoteBounds Bounds(double x)
         {
             if (_clock is null) return path.BoundsAtRuntime(x);
+            if (path.V3Motion is { } motion) return motion.BoundsAtBar(x);
             var p = path.V2Evaluator!.EvaluateRuntime(x);
             return new(p.Left, p.Right);
         }

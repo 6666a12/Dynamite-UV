@@ -44,7 +44,7 @@ internal sealed class CustomCurveInterval(ExactBarTime start, ExactBarTime end, 
         ? ((ExactBarTime.FromDouble(bar) - start) / (end - start)).ToDouble()
         : ((bar - _start) - _remainder) / _length, 0, 1);
 
-    private double Bar(double u) => _precisionSensitive
+    internal double Bar(double u) => _precisionSensitive
         ? (start + (end - start) * ExactBarTime.FromDouble(u)).ToDouble()
         : _start + Math.FusedMultiplyAdd(u, _length, _remainder);
 

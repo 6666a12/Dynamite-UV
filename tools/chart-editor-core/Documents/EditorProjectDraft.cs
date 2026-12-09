@@ -17,7 +17,7 @@ public sealed record EditorProjectDraftRequest(
     double AudioOffsetSec,
     int GridDivisor,
     string ExternalAudioSource,
-    string? ExternalCoverSource);
+    string? ExternalCoverSource, int FormatVersion = V2Format.FormatVersion);
 
 /// <summary>
 /// A validated in-memory authoring draft together with the external resources needed by its first
@@ -124,6 +124,7 @@ public static class EditorProjectDraftFactory
         };
         var pack = new V2Pack
         {
+            FormatVersion = request.FormatVersion,
             Id = request.PackId,
             Revision = 1,
             Title = request.Title,
@@ -137,6 +138,7 @@ public static class EditorProjectDraftFactory
         _ = V2JsonDecoder.DecodePack(V2JsonEncoder.EncodePack(pack), "new-project");
         var chart = new V2Chart
         {
+            FormatVersion = request.FormatVersion,
             ChartId = request.ChartId,
             AudioOffsetSec = request.AudioOffsetSec,
             Bpms = [new V2BpmEvent(ExactBarTime.Zero, request.InitialBpm)],

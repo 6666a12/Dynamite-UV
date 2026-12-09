@@ -45,11 +45,16 @@ internal static class Verification
         var window = new MainWindow(Path.Combine(root, "user-data"));
         try
         {
+            V3MotionEditorVerification.Run(Path.Combine(root, "v3-motion"), Check);
+            if (Environment.GetCommandLineArgs().Contains("--v3-motion")) return failed ? 1 : 0;
+            ComboBoxArrowVerification.Run(Check);
+            if (Environment.GetCommandLineArgs().Contains("--combo-arrow")) return failed ? 1 : 0;
             await ChartAuthorImpactVerification.Run(Path.Combine(root, "chart-author-intent"), Check);
             if (Environment.GetCommandLineArgs().Contains("--author-intent")) return failed ? 1 : 0;
             await SaveInteractionVerification.Run(Path.Combine(root, "save-interactions"), Check);
             await SaveConflictVerification.Run(Path.Combine(root, "save-conflicts"), Check);
             await StageBoundaryVerification.Run(Path.Combine(root, "stage-boundaries"), Check);
+            PathInsertionVerification.Run(Check);
             await WorkbenchRecoveryVerification.Run(Path.Combine(root, "author-recovery"), Check);
             StageCommandOutboxVerification.Run(Check);
             await CustomCurveVerification.Run(Path.Combine(root, "custom-curves"), Check);
@@ -394,10 +399,9 @@ internal static class Verification
             foreach (var grid in new[] { 3, 5, 12 })
             {
                 window.CurrentDocument.GridDivisor = grid;
-                var bar = (1d / grid).ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-                window.StageEventForVerification("place",
-                    $"{{\"type\":0,\"track\":1,\"bar\":{bar},\"center\":2.5,\"width\":1,\"tailBar\":{bar},\"snap\":true}}");
                 var expected = ExactBarTime.FromFraction(1, grid);
+                window.StageEventForVerification("place", System.Text.Json.JsonSerializer.Serialize(new
+                { type = 0, track = 1, time = expected, tailTime = expected, center = 2.5, width = 1 }));
                 var snapshot = window.CurrentDocument.BuildChartSnapshot(window.CurrentDocument.SelectedChartId);
                 var decoded = V2JsonDecoder.DecodeChart(V2JsonEncoder.EncodeChart(snapshot));
                 var runtime = V2RuntimeAdapter.Adapt(decoded);
@@ -407,7 +411,8 @@ internal static class Verification
             }
             window.CurrentDocument.GridDivisor = savedGrid;
             var holdId = window.CurrentDocument!.SelectedChart.Notes.Single(note => note.Type == V2NoteType.Hold).Id;
-            window.StageEventForVerification("pathAdd", $"{{\"noteId\":\"{holdId}\",\"bar\":1.5}}");
+            window.StageEventForVerification("pathAdd", System.Text.Json.JsonSerializer.Serialize(new
+                { noteId = holdId, time = ExactBarTime.FromFraction(3, 2) }));
             Check("Path double-click event inserts a sampled node", window.CurrentDocument?.SelectedChart.Notes
                 .Single(note => note.Id == holdId).Nodes.Count == 2);
             var nodeId = window.CurrentDocument!.SelectedChart.Notes.Single(note => note.Id == holdId).Nodes[0].Id;
@@ -690,11 +695,31 @@ internal static class Verification
         Dispatcher.UIThread.RunJobs();
     }
 
+    private static long _placementFixtureSequence;
+
     internal static StageMessage StageFixtureMessage(string name, string json, long? epoch,
-        StageDocumentTarget? target = null, long baseRevision = -1)
+        StageDocumentTarget? target = null, long baseRevision = -1, long placementThrough = 0)
     {
         // Model what the currently loaded stage would emit; never replace an explicit stale field.
         var payload = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+        if (name == "place")
+        {
+            if (!payload.ContainsKey("requestId"))
+                payload["requestId"] = Math.Max(placementThrough + 1, Interlocked.Increment(ref _placementFixtureSequence));
+            // Existing smoke fixtures use terminating decimal literals as shorthand for exact bars.
+            // The real receiver only accepts the resolved wire format, never this shorthand.
+            void Encode(string shorthand, string wire)
+            {
+                if (payload[shorthand] is not { } literal || payload.ContainsKey(wire)) return;
+                if (!ExactBarTimeText.TryParse(literal.ToJsonString(), out var time))
+                    throw new ArgumentException($"Invalid fixture time {literal}");
+                payload[wire] = System.Text.Json.JsonSerializer.SerializeToNode(time);
+                payload.Remove(shorthand);
+            }
+            Encode("bar", "time");
+            Encode("tailBar", "tailTime");
+            payload.Remove("snap");
+        }
         if (epoch is { } value && !payload.ContainsKey("workbenchEpoch")) payload["workbenchEpoch"] = value;
         if (target is not null && StageDocumentBinding.IsInteraction(name))
         {

@@ -31,6 +31,23 @@ internal static class MediaBoundaryTests
         using var cancel = new CancellationTokenSource();
         try
         {
+            var localOnly = Path.Combine(root, "v3.zip");
+            using (var archive = ZipFile.Open(localOnly, ZipArchiveMode.Create))
+            using (var meta = new StreamWriter(archive.CreateEntry("meta.json").Open()))
+                meta.Write("""
+                    {"format":"dynamite-uv-pack","formatVersion":3,"id":"local.only","revision":1,"title":"Local only",
+                    "artist":"Test","audio":"unread.wav","charts":[{"id":"motion","difficulty":"normal","level":5,"charters":["Test"],"file":"unread.json"}]}
+                    """);
+            try
+            {
+                Invoke("PackageInspector", "Inspect", localOnly, Path.Combine(root, "v3-stage"), CancellationToken.None);
+                check(false, "V3 local packages cannot be published");
+            }
+            catch (InvalidDataException ex)
+            {
+                check(ex.Message.Contains("only v2 packages", StringComparison.Ordinal),
+                    "Catalogue rejects v3 before probing its declared chart or audio");
+            }
             var marker = Path.Combine(root, "started");
             var worker = Task.Run(() => Invoke("CatalogMediaValidator", "Run", "dotnet",
                 new[] { typeof(MediaBoundaryTests).Assembly.Location, "--media-cancellation-worker", marker }, 4096, cancel.Token));

@@ -90,12 +90,13 @@ public partial class EditorContextMenu : Control
     {
         var scale = Math.Min(1f, Math.Min(available.X / Width, available.Y / Height));
         var size = new Vector2(Width, Height) * scale;
-        // Flip each axis independently. When neither side fits, keep the text at this
-        // scale and slide just that axis inside the viewport instead of shrinking again.
+        // Leave a small gap around the pointer so opening cannot arm a corner item.
+        // Flip each axis independently, preserving that gap until the viewport is too small.
+        const float gap = 24f;
         static float Origin(float cursor, float extent, float room)
         {
-            if (cursor + extent <= room) return cursor;
-            if (cursor >= extent) return cursor - extent;
+            if (cursor + extent + gap <= room) return cursor + gap;
+            if (cursor >= extent + gap) return cursor - extent - gap;
             return cursor <= room / 2 ? Math.Max(0f, room - extent) : 0f;
         }
         point = point.Clamp(Vector2.Zero, available);
@@ -203,7 +204,7 @@ public partial class EditorContextMenu : Control
         _ => new Color("edf3fb"),
     };
 
-    // Keep the three free corners bevelled; the attached corner meets the cursor tip.
+    // Keep free corners bevelled. A constrained viewport may still put one corner at the pointer.
     internal static Vector2[] PlateAt(Vector2 anchor)
     {
         const float cut = 12;

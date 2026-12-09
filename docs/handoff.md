@@ -38,6 +38,7 @@
 完整规则以 [玩法规格](<gameplay-spec.md>)、[v2 合同](<chart-format-v2.md>) 与 shared 为准；以下是接手时不能误改的边界：
 
 - 显式 v2 严格解码/跨文件校验/Digest，失败拒绝；普通 legacy 优先转 v2，不适用才保留 legacy-direct。手工目录：开发/Internal 先读 `res://testdata/packs` 再读 `user://charts`，同 id 用户包覆盖；Public/未分类导出只读后者。商店另按已完成的安装登记纳入曲库，不覆盖手工包。
+- [v3 积分流速与 Note 运动](<chart-format-v3.md>)走独立主版本和成绩身份，v2 不改语义、两代不互转。v3 目前限 Editor/Internal 的本地曲库与 DynaMaker 源码工作台；不进 Public／商店，也不支持视频导出。线外不显示、不补预告，绘制裁切不决定判定。
 - **res:// 必须走 Godot 虚拟文件系统，不可引入 System.IO**：导出后原资源可能在 PCK/导入 remap 中。此分支 Digest 按空音频字节计算；user:// /绝对路径的真实文件分支含音频字节，两者不可混同。见 [加载适配](<../client/scripts/game/charts/V2Integration.cs>)。
 - legacy `Position` 是左缘；v2 用 `center + width`。现行制谱舞台的放置、预览和文档命令使用中心坐标；精确 BarTime 不经显示秒值往返。
 - v2 父 Note 可用 `scrollSpeedMultiplier` 在全局 Scroll 与玩家落速之上逐 Note 调整视觉倍率，缺省为 1；Hold/Mixer 全路径共用父倍率，命中秒与判定不变，非默认值进入 Digest。Scroll/路径曲线已扩至 Quad、Cubic、Sine 常用族，`smooth` 仍为路径专用 PCHIP。[v2.1](chart-format-v2.1.md) 在 Scroll 和持续音符的出向段上支持 `custom` + `customExpr`；严格校验的折线同时供制谱器和游戏使用，未升级的 2.0 差分保留原成绩身份。

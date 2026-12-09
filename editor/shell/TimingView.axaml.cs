@@ -50,6 +50,12 @@ public sealed partial class TimingView : UserControl
         var switched = !ReferenceEquals(_document, document) || _offsetChartId != document?.SelectedChartId;
         if (switched) EndOffsetNudge();
         _document = document;
+        // For v3 retain what the author typed and report out-of-range values; do not clamp them.
+        var scrollInput = this.FindControl<NumericUpDown>("ScrollValueInput")!;
+        var motionChart = Chart?.FormatVersion == V2Format.MotionVersion;
+        scrollInput.Minimum = motionChart ? (decimal)-V2Format.MaxMotionSpeed : 0m;
+        scrollInput.Maximum = motionChart ? decimal.MaxValue : (decimal)V2Format.MaxMotionSpeed;
+        scrollInput.Increment = motionChart ? (decimal)V2Format.MotionSpeedPrecision : 0.05m;
         _offsetChartId = document?.SelectedChartId;
         UpdateOffset(switched);
         UpdateView();
@@ -433,8 +439,10 @@ public sealed partial class TimingView : UserControl
         var input = field.Value;
         value = preserveLoaded && _loadedScroll is { } original && input == _displayedScroll
             ? original : (double)(input ?? 0m);
-        if (double.IsFinite(value) && value is > 0 and <= 64) return true;
-        ShowError(Area.Scroll, _text["Timing.Error.InvalidScroll"], field);
+        var v3 = Chart?.FormatVersion == V2Format.MotionVersion;
+        if (input.HasValue && double.IsFinite(value) &&
+            (v3 ? V2Format.IsValidMotionSpeed(value) : value <= V2Format.MaxMotionSpeed && value > 0)) return true;
+        ShowError(Area.Scroll, _text[v3 ? "V3.Scroll.Invalid" : "Timing.Error.InvalidScroll"], field);
         return false;
     }
 

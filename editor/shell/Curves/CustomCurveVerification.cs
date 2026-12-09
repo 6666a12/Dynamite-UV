@@ -96,7 +96,8 @@ internal static class CustomCurveVerification
             var accepted = w.SavePackageToForVerification(copy); Respond("ConfirmCurveUpgrade"); await accepted;
             var reopened = EditorPackageRepository.Open(copy);
             check("Custom: upgrade confirmation saves v2.1 to the copy only and formulas reopen", reopened.SourceFormatMinor == 1 && reopened.SelectedChart.ScrollSpeeds[0].CustomExpr == Rebound && reopened.SelectedChart.Notes.Single(n=>n.Id=="ribbon").CustomExpr == "t^1.5" && bytes.SequenceEqual(File.ReadAllBytes(path)));
-            var next = w.SavePackageForVerification(); check("Custom: a subsequently saved v2.1 pack does not request upgrade again", !w.FindControl<Border>("WorkbenchModalLayer")!.IsVisible); await next;
+            var next = w.SavePackageForVerification(); check("Custom: a subsequent v2.1 save shows its progress surface", w.FindControl<Border>("WorkbenchModalLayer")!.IsVisible); await next;
+            check("Custom: the progress surface closes after a subsequent v2.1 save completes", !w.FindControl<Border>("WorkbenchModalLayer")!.IsVisible);
             w.SelectNoteForVerification("ribbon"); pathExpr.Text = "1"; w.SelectNoteForVerification("fixture-note");
             Click(w, "DiscardFormulaDrafts"); await w.SavePackageForVerification();
             check("Custom: a hidden draft can be explicitly discarded without altering its saved formula", ribbon.PendingLocation is null && EditorPackageRepository.Open(copy).SelectedChart.Notes.Single(n=>n.Id=="ribbon").CustomExpr == "t^1.5");

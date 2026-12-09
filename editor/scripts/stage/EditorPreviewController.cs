@@ -7,7 +7,9 @@ namespace DynamiteUniverse.Editor;
 
 public partial class EditorPreviewController : Control
 {
-    private readonly EditorStageIpc _ipc = new();
+    private readonly EditorStageIpc _ipc;
+    public EditorPreviewController() : this(new EditorStageIpc()) { }
+    internal EditorPreviewController(EditorStageIpc ipc) => _ipc = ipc;
     private readonly EditorPreviewChartLoader _charts = new();
     private readonly HashSet<int> _selection = new();
     private EditorStagePreview _stage = null!;
@@ -28,8 +30,11 @@ public partial class EditorPreviewController : Control
     private double _bar;
     private double _playerSpeed = 1.0;
     private long _clockRequest;
+    private long _rateRequest;
+    private EditorSelectionClock _selectionClock;
     private (long Request, double Bar)? _positionSeek;
     private bool _panClockMoved;
+    private EditorPanClock? _panClock;
     private long _revision = -1;
 
     public override void _EnterTree()
@@ -59,6 +64,7 @@ public partial class EditorPreviewController : Control
         _stage.NoteResizeRequested += _ipc.SendNoteResize;
         _stage.PanStarted += OnPanStarted;
         _stage.PanTimeDelta += OnPanTimeDelta;
+        _stage.PanCanceled += OnPanCanceled;
         _stage.PanEnded += OnPanEnded;
         _stage.WheelSteps += ScrubWheel;
         _audio = new AudioStreamPlayer { Name = "PreviewAudio" };
@@ -90,12 +96,12 @@ public partial class EditorPreviewController : Control
     {
         _ipc.Drain(HandleCommand);
         if (_ipc.Ended) GetTree().Quit();
-        if (_playing && _adapted is not null)
+        if (_playing && !_panAudioSuspended && _adapted is not null)
         {
             var duration = AudioDuration;
             _second = _transport.Advance(_second, delta, duration);
             _bar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
-            if (!_panAudioSuspended) _stage.AdvancePlayback(_second, delta);
+            _stage.AdvancePlayback(_second, delta);
             if (duration is { } end && _second >= end)
             {
                 _second = end;
@@ -106,7 +112,7 @@ public partial class EditorPreviewController : Control
         if ((_playing && !_panAudioSuspended) || _panClockMoved)
         {
             _panClockMoved = false;
-            _ipc.SendTick(_second, _bar, _playing, _playerSpeed, _playbackRate, _revision, _clockRequest, frame: true);
+            _ipc.SendTick(_second, _bar, _playing, _playerSpeed, _playbackRate, _revision, _clockRequest, _rateRequest, frame: true);
         }
     }
 
@@ -130,15 +136,20 @@ public partial class EditorPreviewController : Control
             if (_menu.FilterInput(input, point)) GetViewport().SetInputAsHandled();
             return; // Opening, hover, and keyboard navigation never reach chart authoring.
         }
+        if (input is InputEventKey { Pressed: true, Keycode: Key.Tab } tab &&
+            _stage.CyclePlacementCandidate(tab.ShiftPressed ? -1 : 1))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (input is InputEventKey { Pressed: true, Keycode: Key.Escape } && _stage.HasActiveDrag)
         {
             _stage.CancelGesture();
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (input is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left })
-            _stage.HandlePointerInput(input, viewportCoordinates: true);
-        if (input is InputEventMouseMotion && _stage.HasActiveDrag)
+        if (_stage.CapturesPointer && (input is InputEventMouseMotion or
+            InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left }))
             _stage.HandlePointerInput(input, viewportCoordinates: true);
         if (input is InputEventKey key && (key.Keycode is Key.O or Key.P || (key.Pressed && !key.Echo)))
         {
@@ -150,7 +161,7 @@ public partial class EditorPreviewController : Control
 
     public override void _ExitTree() => _ipc.Dispose();
 
-    private void HandleCommand(string command, System.Text.Json.JsonElement root)
+    internal void HandleCommand(string command, System.Text.Json.JsonElement root)
     {
         switch (command)
         {
@@ -168,17 +179,25 @@ public partial class EditorPreviewController : Control
             case "load": Load(root, false); break;
             case "update": Load(root, true); break;
             case "play": AcceptClockRequest(root); SetPlaying(root.GetProperty("playing").GetBoolean()); break;
-            case "seek": AcceptClockRequest(root); Seek(root.GetProperty("bar").GetDouble(), positionSeek: _clockRequest); break;
+            case "seek":
+                AcceptClockRequest(root);
+                var seekBar = root.GetProperty("bar").GetDouble();
+                Seek(seekBar, positionSeek: _clockRequest,
+                    exact: root.TryGetProperty("anchor", out var exactAnchor) && exactAnchor.ValueKind == System.Text.Json.JsonValueKind.String &&
+                        ExactBarTimeText.TryParse(exactAnchor.GetString(), out var anchor) && anchor.ToDouble() == seekBar ? anchor : null);
+                break;
             case "timelineWheel":
                 if (!_workbenchBlocked && !_menu.IsOpen && root.GetProperty("revision").GetInt64() == _revision)
                     ScrubWheel(root.GetProperty("steps").GetDouble() * (_stage.WheelReversed ? -1 : 1));
                 break;
             case "setSelection":
                 if (_adapted is not null && root.GetProperty("revision").GetInt64() == _revision)
-                    ApplySelection(root, _adapted); // Highlight only; do not reload, echo, or seek.
+                    ApplySelection(root, _adapted, _adapted, incremental: true); // Highlight only; no reload, echo or seek.
                 break;
-            case "playerSpeed": SetPlayerSpeed(root.GetProperty("multiplier").GetDouble()); break;
-            case "playbackRate": SetPlaybackRate(root.GetProperty("multiplier").GetDouble()); break;
+            case "playerSpeed":
+                SetPlayerSpeed(root.GetProperty("multiplier").GetDouble(), ReadRateRequest(root)); break;
+            case "playbackRate":
+                SetPlaybackRate(root.GetProperty("multiplier").GetDouble(), ReadRateRequest(root)); break;
             case "objectSnap": _stage.SetObjectSnap(root.GetProperty("enabled").GetBoolean()); break;
             case "barGuides":
                 _stage.SetBarGuides(root.GetProperty("left").GetInt32(), root.GetProperty("center").GetInt32(), root.GetProperty("right").GetInt32());
@@ -198,7 +217,13 @@ public partial class EditorPreviewController : Control
                 _menu.Sync(_tool, _type, _track, _effects.ToString());
                 break;
             case "contextText":
-                _menu.SetText(root.GetProperty("labels").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? p.Name));
+                var labels = root.GetProperty("labels").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? p.Name);
+                _menu.SetText(labels);
+                _stage.SetPlacementText(labels);
+                break;
+            case "placementRejected":
+                if (_ipc.DocumentTarget is not null && root.GetProperty("loadRevision").GetInt64() == _ipc.LoadRevision)
+                    _stage.RejectPlacement(root.GetProperty("requestId").GetInt64(), root.GetProperty("reason").GetString() ?? "Rejected");
                 break;
             case "authoring":
                 _tool = root.GetProperty("tool").GetString()!;
@@ -244,6 +269,7 @@ public partial class EditorPreviewController : Control
             _ipc.DocumentTarget = null;
             _menu.Close();
             _positionSeek = null;
+            _stage.SetPlacementAnchor(null);
             SetPlaying(false);
             _stage.CancelGesture();
             _adapted = null;
@@ -272,16 +298,18 @@ public partial class EditorPreviewController : Control
             _audio.Stream = _recording.Stream; // null also clears the previous recording's duration.
             if (incremental) _transport.Seek(_second, AudioDuration);
         }
+        var previous = _adapted;
         _adapted = adapted;
         _bar = adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
         _stage.SetHudChart(adapted, root.GetProperty("title").GetString() ?? "",
             root.TryGetProperty("difficulty", out var difficulty) ? difficulty.GetString() ?? "" : "",
             root.TryGetProperty("level", out var level) && level.ValueKind == System.Text.Json.JsonValueKind.Number ? level.GetInt32() : null,
             _audio.Stream?.GetLength() ?? 0);
-        _stage.SetChart(adapted, incremental, _second);
+        var appliedPlacementThrough = root.TryGetProperty("appliedPlacementThrough", out var applied) ? applied.GetInt64() : 0;
+        _stage.SetChart(adapted, incremental, _second, appliedPlacementThrough);
         _stage.SetPlayerSpeed(_playerSpeed);
         _stage.SuspendPlayback(_panAudioSuspended);
-        ApplySelection(root, adapted);
+        ApplySelection(root, adapted, previous, incremental);
         if (!incremental && root.TryGetProperty("bar", out var bar)) Seek(bar.GetDouble());
         _ipc.DocumentTarget = target?.Clone();
         _ipc.BaseRevision = _revision = revision;
@@ -294,36 +322,48 @@ public partial class EditorPreviewController : Control
         SendTick();
     }
 
-    private void ApplySelection(System.Text.Json.JsonElement root, V2RuntimeAdapterResult adapted)
+    private void ApplySelection(System.Text.Json.JsonElement root, V2RuntimeAdapterResult adapted,
+        V2RuntimeAdapterResult? previous, bool incremental)
     {
+        var hasClock = root.TryGetProperty("shellSelection", out var shell) && root.TryGetProperty("stageSelection", out _);
+        var incoming = hasClock ? new EditorSelectionClock(shell.GetInt64(), root.GetProperty("stageSelection").GetInt64()) : default;
+        var preserve = incremental && previous is not null && hasClock && !_selectionClock.AcceptShell(incoming);
+        string?[] sources = preserve ? _selection.Select(id => previous!.Metadata.SourceIdsByRuntimeId.GetValueOrDefault(id)).ToArray()
+            : root.TryGetProperty("selection", out var selection) && selection.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? selection.EnumerateArray().Select(item => item.GetString()).ToArray() : [];
+        if (!incremental) _selectionClock = incoming;
+        else if (!preserve) _selectionClock = _selectionClock.Acknowledge(incoming);
         _selection.Clear();
-        if (root.TryGetProperty("selection", out var selection) &&
-            selection.ValueKind == System.Text.Json.JsonValueKind.Array)
-        {
-            foreach (var source in selection.EnumerateArray().Select(item => item.GetString()))
-                if (source is not null && adapted.RuntimeIdsBySourceId.TryGetValue(source, out var runtime)) _selection.Add(runtime);
-        }
+        foreach (var source in sources)
+            if (source is not null && adapted.RuntimeIdsBySourceId.TryGetValue(source, out var runtime)) _selection.Add(runtime);
         _stage.SetSelection(_selection);
     }
 
     private void SetPlaying(bool playing)
     {
-        _transport.SetPlaying(playing && _adapted is not null, _second, AudioDuration);
-        if (_playing) _positionSeek = null;
+        var playable = _adapted is not null && (AudioDuration is not { } duration || _second < duration);
+        _transport.SetPlaying(playing && playable, _second, AudioDuration);
+        if (_playing) { _positionSeek = null; _stage.SetPlacementAnchor(null); }
         _stage.SetPlaying(_playing);
         _stage.SuspendPlayback(_panAudioSuspended);
         SendTick();
     }
 
-    private void Seek(double bar, bool scrub = false, long? positionSeek = null)
+    private void Seek(double bar, bool scrub = false, long? positionSeek = null, ExactBarTime? exact = null)
     {
         if (_adapted is null) return;
+        var previousSecond = _second;
         _bar = Math.Max(0, bar);
         _positionSeek = !_playing && positionSeek is { } id && id > 0 ? (id, _bar) : null;
         _second = _adapted.Metadata.BpmTimeline.RuntimeSecondsAt(_bar);
-        if (_audio.Stream is { } stream) _second = Math.Min(_second, stream.GetLength());
+        // Paused explicit locate can reach authored data beyond the recording without starting sound.
+        // Keep ordinary in-recording wheel navigation bounded as before.
+        if (AudioDuration is { } duration && (_playing || scrub && previousSecond <= duration))
+            _second = Math.Min(_second, duration);
         _bar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
-        _transport.Seek(_second, AudioDuration); // Silence before rebuilding the visual preview.
+        _panClock?.Rebase(_second, BrowseSpeed());
+        if (_playing) _transport.Seek(_second, AudioDuration); // Paused authoring does not touch the audio player.
+        _stage.SetPlacementAnchor(_playing || scrub ? null : exact);
         if (scrub) _stage.ScrubTo(_second);
         else _stage.CurrentBar = _bar;
         _stage.SuspendPlayback(_panAudioSuspended);
@@ -332,23 +372,31 @@ public partial class EditorPreviewController : Control
 
     private void ScrubWheel(double steps)
     {
-        if (_adapted is null || _stage.HasActiveDrag || !double.IsFinite(steps) || steps == 0) return;
-        var speed = VisualScrollMath.SpeedPixelsPerSecond(GameplayStageGeometry.BaseFallSpeedPx,
-            _adapted.Metadata.ScrollMap.RuntimeSpeedAt(_bar), _playerSpeed);
+        if (_adapted is null || _stage.CapturesPointer || !double.IsFinite(steps) || steps == 0) return;
+        var speed = BrowseSpeed();
         if (speed > 0) Seek(_adapted.Metadata.BpmTimeline.RuntimeBarAt(_second + steps * 100d / speed), scrub: true);
     }
 
-    private void SetPlayerSpeed(double multiplier)
+    private double BrowseSpeed() => _adapted is { } chart ? VisualScrollMath.SpeedPixelsPerSecond(
+        GameplayStageGeometry.BaseFallSpeedPx, chart.Metadata.SourceChart.FormatVersion == V2Format.MotionVersion
+            ? 1d : chart.Metadata.ScrollMap.RuntimeSpeedAt(_bar), _playerSpeed) : 0;
+
+    private static long ReadRateRequest(System.Text.Json.JsonElement data) =>
+        data.TryGetProperty("rateRequest", out var request) ? request.GetInt64() : 0;
+
+    private void SetPlayerSpeed(double multiplier, long request)
     {
         _playerSpeed = Math.Clamp(multiplier, .1, 2.0);
         _stage.SetPlayerSpeed(_playerSpeed);
+        _rateRequest = Math.Max(_rateRequest, request);
         SendInput($"playerSpeed={_playerSpeed:0.0}{AudioTelemetry()}");
         SendTick();
     }
 
-    private void SetPlaybackRate(double multiplier)
+    private void SetPlaybackRate(double multiplier, long request)
     {
         _transport.SetRate(multiplier);
+        _rateRequest = Math.Max(_rateRequest, request);
         SendInput($"playbackRate={_playbackRate:0.0}{AudioTelemetry()}");
         SendTick();
     }
@@ -362,24 +410,28 @@ public partial class EditorPreviewController : Control
     // for the duration of the drag and restarts at the panned position on release.
     private void OnPanStarted()
     {
+        _panClock = new EditorPanClock(_second, BrowseSpeed());
         _transport.BeginPan();
         _stage.SuspendPlayback(true);
     }
 
     private void OnPanTimeDelta(double designDy)
     {
-        if (_adapted is null) return;
-        var metadata = _adapted.Metadata;
-        var speed = VisualScrollMath.SpeedPixelsPerSecond(GameplayStageGeometry.BaseFallSpeedPx,
-            metadata.ScrollMap.RuntimeSpeedAt(_bar), _playerSpeed);
-        if (speed <= 0) return;
-        var second = _second + designDy / speed;
-        if (_audio.Stream is { } stream) second = Math.Min(second, stream.GetLength());
-        second = Math.Max(0, second);
-        if (Math.Abs(second - _second) < 1e-9) return;
+        if (_panClock is { } clock) SetPanPosition(clock.Move(designDy, AudioDuration));
+    }
+
+    private void OnPanCanceled()
+    {
+        if (_panClock is { } clock) SetPanPosition(clock.Origin);
+    }
+
+    private void SetPanPosition(double second)
+    {
+        if (_adapted is null || Math.Abs(second - _second) < 1e-9) return;
         _positionSeek = null;
+        _stage.SetPlacementAnchor(null);
         _second = second;
-        _bar = metadata.BpmTimeline.RuntimeBarAt(second);
+        _bar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(second);
         _stage.CurrentBar = _bar;
         _stage.SuspendPlayback(_panAudioSuspended);
         _panClockMoved = true;
@@ -387,8 +439,10 @@ public partial class EditorPreviewController : Control
 
     private void OnPanEnded()
     {
+        var samePosition = _panClock is { } clock && Math.Abs(clock.Origin - _second) < 1e-9;
+        _panClock = null;
         if (!_panAudioSuspended) return;
-        _transport.EndPan(_second, AudioDuration);
+        _transport.EndPan(_second, AudioDuration, samePosition);
         _stage.SuspendPlayback(false);
     }
 
@@ -411,7 +465,8 @@ public partial class EditorPreviewController : Control
     private void PublishSelection(StageSelection choice)
     {
         _stage.SetSelection(_selection);
-        _ipc.SendSelection(choice.Sources, choice.Primary, choice.Parent, choice.Parents, choice.Node);
+        _selectionClock = _selectionClock.StageChanged();
+        _ipc.SendSelection(choice.Sources, choice.Primary, choice.Parent, choice.Parents, _selectionClock, choice.Node);
     }
 
     private void SendInput(string detail) => _ipc.SendInput(detail);
@@ -428,11 +483,15 @@ public partial class EditorPreviewController : Control
         if (_adapted is { } adapted)
         {
             var timeline = adapted.Metadata.BpmTimeline;
-            if (_positionSeek is { } seek && timeline.RuntimeSecondsAt(seek.Bar) != _second) _positionSeek = null;
+            if (_positionSeek is { } seek && timeline.RuntimeSecondsAt(seek.Bar) != _second)
+            {
+                _positionSeek = null;
+                _stage.SetPlacementAnchor(null);
+            }
             _bar = timeline.RuntimeBarAt(_second);
         }
         _ipc.SendTick(_second, _bar, _playing, _playerSpeed, _playbackRate, _revision, _clockRequest,
-            frame: false, positionSeek: _positionSeek?.Request);
+            _rateRequest, frame: false, positionSeek: _positionSeek?.Request);
     }
 
     private async void Capture(string path)

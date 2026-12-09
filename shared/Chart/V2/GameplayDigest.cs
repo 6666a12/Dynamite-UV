@@ -326,7 +326,7 @@ public static class V2GameplayDigest
         var canonical = JsonCanonicalizer.Canonicalize(projection);
         var digest = Sha256Hex(Encoding.UTF8.GetBytes(canonical));
         return new V2GameplayDigestResult(projection, resolvedAudioSha256, canonical, digest)
-            { RulesetId = V2Format.RulesetIdFor(chart.FormatMinor) };
+            { RulesetId = V2Format.RulesetIdFor(chart.FormatVersion, chart.FormatMinor) };
     }
 
     public static IReadOnlyDictionary<string, object?> BuildProjection(
@@ -363,7 +363,7 @@ public static class V2GameplayDigest
 
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            ["rulesetId"] = V2Format.RulesetIdFor(chart.FormatMinor),
+            ["rulesetId"] = V2Format.RulesetIdFor(chart.FormatVersion, chart.FormatMinor),
             ["judgePreset"] = JudgePresetName(judgePreset),
             ["audio"] = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
@@ -420,10 +420,13 @@ public static class V2GameplayDigest
         };
         if (note.ScrollSpeedMultiplier != 1.0)
             result["scrollSpeedMultiplier"] = NormalizeZero(note.ScrollSpeedMultiplier);
+        ProjectMotionKeys(result, "speedKeys", note.SpeedKeys, 1.0, curves);
+        ProjectMotionKeys(result, "positionKeys", note.PositionKeys, 0.0, curves);
         if (note is not V2PathNote path)
             return result;
 
         ProjectCurve(result, PathCurveName(path.CurveToNext ?? V2PathCurve.Linear), path.CustomExpr, curves);
+        ProjectMotionKeys(result, "headPositionKeys", path.HeadPositionKeys, 0.0, curves);
         result["nodes"] = path.Nodes.Select((node, index) =>
         {
             var projected = new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -434,11 +437,33 @@ public static class V2GameplayDigest
             };
             if (index < path.Nodes.Count - 1)
                 ProjectCurve(projected, PathCurveName(node.CurveToNext ?? V2PathCurve.Linear), node.CustomExpr, curves);
+            ProjectMotionKeys(projected, "positionKeys", node.PositionKeys, 0.0, curves);
             if (path.Type == V2NoteType.Hold)
                 projected["judge"] = node.Judge == true;
             return (object?)projected;
         }).ToArray();
         return result;
+    }
+
+    private static void ProjectMotionKeys(Dictionary<string, object?> item, string field,
+        IReadOnlyList<V3MotionKey> keys, double defaultValue, CustomCurveValidation curves)
+    {
+        if (keys.Count == 0 || keys.All(key => key.Value == defaultValue)) return;
+        item[field] = keys.Select((key, index) =>
+        {
+            var projected = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["offset"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["numerator"] = (long)key.Offset.ImproperNumerator,
+                    ["denominator"] = (long)key.Offset.Denominator,
+                },
+                ["value"] = NormalizeZero(key.Value),
+            };
+            if (index + 1 < keys.Count)
+                ProjectCurve(projected, ScrollCurveName(key.CurveToNext ?? V2ScrollCurve.Linear), key.CustomExpr, curves);
+            return (object?)projected;
+        }).ToArray();
     }
 
     private static void ProjectCurve(Dictionary<string, object?> item, string name, string? expression,

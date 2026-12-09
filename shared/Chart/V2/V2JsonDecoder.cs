@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 
@@ -38,6 +39,25 @@ public static class V2JsonDecoder
 
     public static V2Chart DecodeChartFile(string path) => DecodeChartFile(path, requireMainJudgement: true);
 
+    /// <summary>Reads the version envelope without building or adapting an unrelated chart.</summary>
+    public static (int Major, int Minor) ReadChartFileVersion(string path)
+    {
+        using var document = Parse(File.ReadAllBytes(path), path, validateTree: false);
+        var root = RequireObject(document.RootElement, path, "");
+        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var field in root.EnumerateObject())
+        {
+            string name;
+            try { name = field.Name; }
+            catch (InvalidOperationException error) { throw Error(path, "", "invalid Unicode in JSON property name", error); }
+            if (name is "format" or "formatVersion" or "formatMinor" && !properties.TryAdd(name, field.Value))
+                throw Error(path, Child("", name), $"duplicate JSON property name '{name}'");
+        }
+        RequireLiteral(properties, "format", V2Format.ChartFormat, path, "");
+        var major = ReadFormatVersion(properties, path);
+        return (major, ReadFormatMinor(properties, path, major));
+    }
+
     /// <summary>Authoring may round-trip an unfinished chart. All syntax, ID, path, curve and timing checks remain.</summary>
     public static V2Chart DecodeChartFile(string path, bool requireMainJudgement) =>
         DecodeChart(File.ReadAllBytes(path), path, requireMainJudgement);
@@ -58,11 +78,12 @@ public static class V2JsonDecoder
         var root = RequireObject(document.RootElement, sourceName, "");
         var properties = Properties(root, sourceName, "", PackFields);
         RequireLiteral(properties, "format", V2Format.PackFormat, sourceName, "");
-        RequireIntegerLiteral(properties, "formatVersion", V2Format.FormatVersion, sourceName, "");
+        var version = ReadFormatVersion(properties, sourceName);
 
         var pack = new V2Pack
         {
-            FormatMinor = ReadFormatMinor(properties, sourceName),
+            FormatVersion = version,
+            FormatMinor = ReadFormatMinor(properties, sourceName, version),
             Id = ReadId(Required(properties, "id", sourceName, ""), sourceName, "/id"),
             Revision = ReadSafeInteger(Required(properties, "revision", sourceName, ""),
                 sourceName, "/revision", 1),
@@ -94,14 +115,15 @@ public static class V2JsonDecoder
         var root = RequireObject(document.RootElement, sourceName, "");
         var properties = Properties(root, sourceName, "", ChartFields);
         RequireLiteral(properties, "format", V2Format.ChartFormat, sourceName, "");
-        RequireIntegerLiteral(properties, "formatVersion", V2Format.FormatVersion, sourceName, "");
+        var version = ReadFormatVersion(properties, sourceName);
 
         var timingElement = Required(properties, "timing", sourceName, "");
         var timing = Properties(RequireObject(timingElement, sourceName, "/timing"),
             sourceName, "/timing", TimingFields);
         var chart = new V2Chart
         {
-            FormatMinor = ReadFormatMinor(properties, sourceName),
+            FormatVersion = version,
+            FormatMinor = ReadFormatMinor(properties, sourceName, version),
             ChartId = ReadId(Required(properties, "chartId", sourceName, ""),
                 sourceName, "/chartId"),
             AudioOffsetSec = ReadFiniteNumber(
@@ -110,14 +132,14 @@ public static class V2JsonDecoder
             Bpms = ReadBpms(Required(timing, "bpms", sourceName, "/timing"),
                 sourceName, "/timing/bpms"),
             ScrollSpeeds = properties.TryGetValue("scrollSpeeds", out var scroll)
-                ? ReadScrollSpeeds(scroll, sourceName, "/scrollSpeeds")
+                ? ReadScrollSpeeds(scroll, sourceName, "/scrollSpeeds", version)
                 : [],
             NotesLeft = ReadNotes(Required(properties, "notesLeft", sourceName, ""),
-                sourceName, "/notesLeft"),
+                sourceName, "/notesLeft", version),
             NotesCenter = ReadNotes(Required(properties, "notesCenter", sourceName, ""),
-                sourceName, "/notesCenter"),
+                sourceName, "/notesCenter", version),
             NotesRight = ReadNotes(Required(properties, "notesRight", sourceName, ""),
-                sourceName, "/notesRight"),
+                sourceName, "/notesRight", version),
         };
         if (curveCache is not null) curveCache.Attach(chart);
         V2SemanticValidator.ValidateChart(chart, sourceName, requireMainJudgement);
@@ -128,7 +150,7 @@ public static class V2JsonDecoder
         bool requireMainJudgement = true, CustomCurveCache? curveCache = null) =>
         DecodeChart(utf8Json.ToArray(), sourceName, requireMainJudgement, curveCache);
 
-    private static JsonDocument Parse(ReadOnlyMemory<byte> utf8Json, string sourceName)
+    private static JsonDocument Parse(ReadOnlyMemory<byte> utf8Json, string sourceName, bool validateTree = true)
     {
         try
         {
@@ -140,7 +162,7 @@ public static class V2JsonDecoder
             });
             try
             {
-                ValidateJsonTree(document.RootElement, sourceName, "");
+                if (validateTree) ValidateJsonTree(document.RootElement, sourceName, "");
                 return document;
             }
             catch
@@ -316,9 +338,11 @@ public static class V2JsonDecoder
     }
 
     private static IReadOnlyList<V2ScrollEvent> ReadScrollSpeeds(
-        JsonElement element, string source, string pointer)
+        JsonElement element, string source, string pointer, int version)
     {
         var array = RequireArray(element, source, pointer);
+        if (version == V2Format.MotionVersion && array.GetArrayLength() > V2Format.MaxMotionScrollEvents)
+            throw Error(source, pointer, $"v3 chart exceeds {V2Format.MaxMotionScrollEvents} Scroll events");
         var result = new List<V2ScrollEvent>(array.GetArrayLength());
         var index = 0;
         foreach (var item in array.EnumerateArray())
@@ -343,8 +367,9 @@ public static class V2JsonDecoder
     }
 
     private static IReadOnlyList<V2Note> ReadNotes(
-        JsonElement element, string source, string pointer)
+        JsonElement element, string source, string pointer, int version)
     {
+        var v3 = version == V2Format.MotionVersion;
         var array = RequireArray(element, source, pointer);
         var result = new List<V2Note>(array.GetArrayLength());
         var index = 0;
@@ -363,7 +388,7 @@ public static class V2JsonDecoder
 
             var isPath = noteType is V2NoteType.Hold or V2NoteType.Mixer;
             var properties = Properties(obj, source, itemPointer,
-                isPath ? PathNoteFields : BasicNoteFields);
+                isPath ? (v3 ? MotionPathNoteFields : PathNoteFields) : (v3 ? MotionBasicNoteFields : BasicNoteFields));
             var common = new
             {
                 Id = ReadId(Required(properties, "id", source, itemPointer), source,
@@ -377,6 +402,8 @@ public static class V2JsonDecoder
                 ScrollSpeedMultiplier = properties.TryGetValue("scrollSpeedMultiplier", out var multiplier)
                     ? ReadFiniteNumber(multiplier, source, Child(itemPointer, "scrollSpeedMultiplier"))
                     : 1.0,
+                SpeedKeys = ReadMotionKeys(properties, "speedKeys", source, itemPointer),
+                PositionKeys = ReadMotionKeys(properties, "positionKeys", source, itemPointer),
             };
 
             if (!isPath)
@@ -389,12 +416,14 @@ public static class V2JsonDecoder
                     Center = common.Center,
                     Width = common.Width,
                     ScrollSpeedMultiplier = common.ScrollSpeedMultiplier,
+                    SpeedKeys = common.SpeedKeys,
+                    PositionKeys = common.PositionKeys,
                 });
                 continue;
             }
 
             var nodes = ReadPathNodes(Required(properties, "nodes", source, itemPointer),
-                source, Child(itemPointer, "nodes"), noteType == V2NoteType.Hold);
+                source, Child(itemPointer, "nodes"), noteType == V2NoteType.Hold, v3);
             result.Add(new V2PathNote
             {
                 Id = common.Id,
@@ -403,19 +432,22 @@ public static class V2JsonDecoder
                 Center = common.Center,
                 Width = common.Width,
                 ScrollSpeedMultiplier = common.ScrollSpeedMultiplier,
+                SpeedKeys = common.SpeedKeys,
+                PositionKeys = common.PositionKeys,
                 CustomExpr = properties.TryGetValue("customExpr", out var expr)
                     ? ReadString(expr, source, Child(itemPointer, "customExpr")) : null,
                 CurveToNext = properties.TryGetValue("curveToNext", out var curve)
                     ? ReadPathCurve(curve, source, Child(itemPointer, "curveToNext"))
                     : null,
                 Nodes = nodes,
+                HeadPositionKeys = ReadMotionKeys(properties, "headPositionKeys", source, itemPointer),
             });
         }
         return result;
     }
 
     private static IReadOnlyList<V2PathNode> ReadPathNodes(
-        JsonElement element, string source, string pointer, bool hold)
+        JsonElement element, string source, string pointer, bool hold, bool v3)
     {
         var array = RequireArray(element, source, pointer);
         if (array.GetArrayLength() == 0)
@@ -426,7 +458,7 @@ public static class V2JsonDecoder
         {
             var itemPointer = Child(pointer, index++);
             var properties = Properties(RequireObject(item, source, itemPointer), source,
-                itemPointer, hold ? HoldNodeFields : MixerNodeFields);
+                itemPointer, hold ? (v3 ? MotionHoldNodeFields : HoldNodeFields) : (v3 ? MotionMixerNodeFields : MixerNodeFields));
             var hasJudge = properties.TryGetValue("judge", out var judge);
             result.Add(new V2PathNode
             {
@@ -447,9 +479,49 @@ public static class V2JsonDecoder
                     ? hasJudge ? ReadBoolean(judge, source, Child(itemPointer, "judge")) : true
                     : null,
                 JudgeWasExplicit = hold && hasJudge,
+                PositionKeys = ReadMotionKeys(properties, "positionKeys", source, itemPointer),
             });
         }
         return result;
+    }
+
+    private static IReadOnlyList<V3MotionKey> ReadMotionKeys(IReadOnlyDictionary<string, JsonElement> fields,
+        string field, string source, string parentPointer)
+    {
+        if (!fields.TryGetValue(field, out var value)) return [];
+        var pointer = Child(parentPointer, field);
+        var array = RequireArray(value, source, pointer);
+        var count = array.GetArrayLength();
+        if (count > V2Format.MaxMotionKeysPerTrack)
+            throw Error(source, pointer, $"motion track exceeds {V2Format.MaxMotionKeysPerTrack} keys");
+        if (count == 0) return [];
+
+        var keys = new V3MotionKey[count];
+        var i = 0;
+        foreach (var item in array.EnumerateArray())
+        {
+            var keyPointer = Child(pointer, i);
+            var properties = Properties(RequireObject(item, source, keyPointer), source, keyPointer, MotionKeyFields);
+            var offsetPointer = Child(keyPointer, "offset");
+            var offset = Properties(RequireObject(Required(properties, "offset", source, keyPointer), source,
+                offsetPointer), source, offsetPointer, MotionOffsetFields);
+            var numerator = ReadSafeInteger(Required(offset, "numerator", source, offsetPointer), source,
+                Child(offsetPointer, "numerator"), -MaxSafeInteger);
+            var denominator = ReadSafeInteger(Required(offset, "denominator", source, offsetPointer), source,
+                Child(offsetPointer, "denominator"), 1);
+            if (BigInteger.GreatestCommonDivisor(numerator, denominator) != BigInteger.One)
+                throw Error(source, offsetPointer, "offset fraction must be reduced");
+            keys[i++] = new()
+            {
+                Offset = ExactBarTime.FromFraction(numerator, denominator),
+                Value = ReadFiniteNumber(Required(properties, "value", source, keyPointer), source, Child(keyPointer, "value")),
+                CurveToNext = properties.TryGetValue("curveToNext", out var curve)
+                    ? ReadScrollCurve(curve, source, Child(keyPointer, "curveToNext")) : null,
+                CustomExpr = properties.TryGetValue("customExpr", out var expr)
+                    ? ReadString(expr, source, Child(keyPointer, "customExpr")) : null,
+            };
+        }
+        return keys;
     }
 
     private static ExactBarTime ReadBarTime(JsonElement element, string source, string pointer)
@@ -624,23 +696,23 @@ public static class V2JsonDecoder
                 $"expected '{expected}', found '{actual}'");
     }
 
-    private static int ReadFormatMinor(IReadOnlyDictionary<string, JsonElement> properties, string source)
+    private static int ReadFormatMinor(IReadOnlyDictionary<string, JsonElement> properties, string source, int version)
     {
         if (!properties.TryGetValue("formatMinor", out var element)) return 0;
+        if (version == V2Format.MotionVersion)
+            throw Error(source, "/formatMinor", "v3 must omit formatMinor");
         var minor = ReadSafeInteger(element, source, "/formatMinor", 0);
         if (minor != V2Format.CustomCurvesMinor)
             throw Error(source, "/formatMinor", $"unsupported explicit formatMinor {minor}; omit for v2.0 or use 1 for v2.1");
         return (int)minor;
     }
 
-    private static void RequireIntegerLiteral(IReadOnlyDictionary<string, JsonElement> properties,
-        string name, long expected, string source, string pointer)
+    private static int ReadFormatVersion(IReadOnlyDictionary<string, JsonElement> properties, string source)
     {
-        var actual = ReadSafeInteger(Required(properties, name, source, pointer), source,
-            Child(pointer, name), 0);
-        if (actual != expected)
-            throw Error(source, Child(pointer, name),
-                $"unsupported format version {actual}; expected {expected}");
+        var actual = ReadSafeInteger(Required(properties, "formatVersion", source, ""), source, "/formatVersion", 0);
+        if (actual is not (V2Format.FormatVersion or V2Format.MotionVersion))
+            throw Error(source, "/formatVersion", $"unsupported format version {actual}");
+        return (int)actual;
     }
 
     private static JsonElement RequireObject(JsonElement element, string source, string pointer)
@@ -695,6 +767,15 @@ public static class V2JsonDecoder
         ["id", "type", "time", "center", "width", "scrollSpeedMultiplier", "curveToNext", "customExpr", "nodes"];
     private static readonly HashSet<string> HoldNodeFields = ["id", "time", "center", "width", "curveToNext", "customExpr", "judge"];
     private static readonly HashSet<string> MixerNodeFields = ["id", "time", "center", "width", "curveToNext", "customExpr"];
+
+    private static readonly HashSet<string> MotionBasicNoteFields =
+        ["id", "type", "time", "center", "width", "speedKeys", "positionKeys"];
+    private static readonly HashSet<string> MotionPathNoteFields =
+        [..MotionBasicNoteFields, "headPositionKeys", "curveToNext", "customExpr", "nodes"];
+    private static readonly HashSet<string> MotionHoldNodeFields = [..HoldNodeFields, "positionKeys"];
+    private static readonly HashSet<string> MotionMixerNodeFields = [..MixerNodeFields, "positionKeys"];
+    private static readonly HashSet<string> MotionKeyFields = ["offset", "value", "curveToNext", "customExpr"];
+    private static readonly HashSet<string> MotionOffsetFields = ["numerator", "denominator"];
 
     private static readonly Dictionary<string, V2Difficulty> Difficulties = new(StringComparer.Ordinal)
     {

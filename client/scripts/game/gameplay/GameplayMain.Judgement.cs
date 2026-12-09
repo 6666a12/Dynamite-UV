@@ -3,6 +3,7 @@ using DynamiteUniverse.Audio;
 using DynamiteUniverse.Ui;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Chart.V3;
 using DynamiteUniverse.Shared.Judge;
 using DynamiteUniverse.Shared.Score;
 
@@ -16,9 +17,19 @@ public partial class GameplayMain
 	private readonly int[] _trackPressWindowStart = new int[3];
 	private readonly Dictionary<int, double> _runtimeNoteSeconds = new();
 	private int _sweepCursor;
+	private V3MotionMap? _judgeMotion;
+
+	private NoteBounds JudgeBounds(Note note, double seconds)
+	{
+		if (_judgeMotion is null) return InputJudgeRules.Bounds(note.Position, note.Width);
+		var sampleTime = note.Type is NoteType.HoldHead or NoteType.MixerHead
+			? seconds : Math.Min(seconds, note.Second);
+		return InputJudgeRules.Bounds(note.Position + _judgeMotion.PositionOffset(note, sampleTime), note.Width);
+	}
 
 	private void BuildRuntimeJudgeIndex()
 	{
+		_judgeMotion = V3MotionMap.For(_chart.V2Metadata);
 		for (var i = 0; i < 3; i++)
 		{
 			_pressUnitsByTrack[i].Clear();
@@ -75,7 +86,7 @@ public partial class GameplayMain
 				break;
 			if (u.Judged || !PressTimeCanJudge(u, t) ||
 				!_noteById.TryGetValue(u.NoteId, out var note) ||
-				!InputJudgeRules.Overlaps(InputJudgeRules.Bounds(note.Position, note.Width),
+				!InputJudgeRules.Overlaps(JudgeBounds(note, t),
 					touch.Position, CommunityTouchWidth, expandByTouchWidth: u.Kind != UnitKind.Mine))
 				continue;
 			if (u.Kind != UnitKind.Mine && !_v2InputProtection.CanUse(u.Time))
@@ -84,7 +95,7 @@ public partial class GameplayMain
 			{
 				_engine.ApplyMine(touched: true);
 				u.Judged = true;
-				ResolveNoteView(u, JudgeGrade.Miss);
+				ResolveNoteView(u, JudgeGrade.Miss, geometrySecond: t);
 				FlashJudge("MINE!");
 				continue;
 			}
@@ -95,7 +106,7 @@ public partial class GameplayMain
 			ApplyUnit(u, r.Grade, r.Resolution);
 			u.Judged = true;
 			ResolveSustainStart(u, r.Grade, touch, t);
-			ResolveNoteView(u, r.Grade, timing: r.Timing);
+			ResolveNoteView(u, r.Grade, timing: r.Timing, geometrySecond: t);
 			FlashJudge(GradeText(r));
 		}
 	}
@@ -165,7 +176,7 @@ public partial class GameplayMain
 				{
 					ApplyUnit(u, JudgeGrade.Perfect, JudgeResolution.Perfect);
 					u.Judged = true;
-					ResolveNoteView(u, JudgeGrade.Perfect);
+					ResolveNoteView(u, JudgeGrade.Perfect, geometrySecond: u.Time);
 				}
 				break;
 
@@ -188,14 +199,14 @@ public partial class GameplayMain
 					ApplyUnit(u, r.Grade, r.Resolution);
 					u.Judged = true;
 					ResolveSustainStart(u, r.Grade, null, u.Time);
-					ResolveNoteView(u, JudgeGrade.Perfect);
+					ResolveNoteView(u, JudgeGrade.Perfect, geometrySecond: u.Time);
 				}
 				else if (t > u.Time + miss)
 				{
 					ApplyUnit(u, JudgeGrade.Miss, JudgeResolution.AutoMiss);
 					u.Judged = true;
 					ResolveSustainStart(u, JudgeGrade.Miss, null, t);
-					ResolveNoteView(u, JudgeGrade.Miss);
+					ResolveNoteView(u, JudgeGrade.Miss, geometrySecond: t);
 					FlashJudge("MISS");
 				}
 				break;
@@ -219,7 +230,7 @@ public partial class GameplayMain
 
 			ApplyUnit(unit, JudgeGrade.Miss, JudgeResolution.AutoMiss);
 			unit.Judged = true;
-			ResolveNoteView(unit, JudgeGrade.Miss);
+			ResolveNoteView(unit, JudgeGrade.Miss, geometrySecond: t);
 			FlashJudge("MISS");
 			return;
 		}
@@ -227,12 +238,12 @@ public partial class GameplayMain
 			return;
 		if (!_noteById.TryGetValue(unit.NoteId, out var note))
 			return;
-		var bounds = InputJudgeRules.Bounds(note.Position, note.Width);
+		var bounds = JudgeBounds(note, t);
 		if (_auto && t >= unit.Time)
 		{
 			ApplyUnit(unit, JudgeGrade.Perfect, JudgeResolution.Perfect);
 			unit.Judged = true;
-			ResolveNoteView(unit, JudgeGrade.Perfect);
+			ResolveNoteView(unit, JudgeGrade.Perfect, geometrySecond: unit.Time);
 			return;
 		}
 		foreach (var touch in _touchesByTrack[(int)unit.Track])
@@ -245,7 +256,7 @@ public partial class GameplayMain
 			var result = _engine.Judge(unit.Time, t, unit.WindowScale);
 			ApplyUnit(unit, result.Grade, result.Resolution);
 			unit.Judged = true;
-			ResolveNoteView(unit, result.Grade, timing: result.Timing);
+			ResolveNoteView(unit, result.Grade, timing: result.Timing, geometrySecond: t);
 			FlashJudge(GradeText(result));
 			return;
 		}
@@ -256,7 +267,7 @@ public partial class GameplayMain
 		if (!_noteById.TryGetValue(unit.NoteId, out var note))
 			return;
 		var perfect = _engine.Settings.PerfectSec * unit.WindowScale;
-		var bounds = InputJudgeRules.Bounds(note.Position, note.Width);
+		var bounds = JudgeBounds(note, t);
 		foreach (var touch in _touchesByTrack[(int)unit.Track])
 		{
 			if (touch.Track != unit.Track ||
@@ -266,7 +277,7 @@ public partial class GameplayMain
 				continue;
 			_engine.ApplyMine(touched: true);
 			unit.Judged = true;
-			ResolveNoteView(unit, JudgeGrade.Miss);
+			ResolveNoteView(unit, JudgeGrade.Miss, geometrySecond: t);
 			FlashJudge("MINE!");
 			return;
 		}
@@ -326,7 +337,7 @@ public partial class GameplayMain
 		unit.Judged = true;
 		if (state != null)
 			FinishHoldViews(state, settled.Grade);
-		ResolveNoteView(unit, settled.Grade);
+		ResolveNoteView(unit, settled.Grade, geometrySecond: unit.Time);
 		FlashJudge(GradeText(settled.Grade, settled.Timing));
 	}
 

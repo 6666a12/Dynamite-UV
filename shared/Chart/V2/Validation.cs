@@ -9,7 +9,7 @@ public static class V2SemanticValidator
     public static void ValidatePack(V2Pack pack, string sourceName = "meta.json")
     {
         ArgumentNullException.ThrowIfNull(pack);
-        ValidateMinor(pack.FormatMinor, sourceName);
+        ValidateVersion(pack.FormatVersion, pack.FormatMinor, sourceName);
         if (pack.Revision < 1 || pack.Revision > (long)ExactBarTime.MaxSafeInteger)
             throw Error(sourceName, "/revision", "revision must be a JSON-safe integer >= 1");
         ValidateDisplayText(pack.Title, sourceName, "/title", 256);
@@ -84,7 +84,7 @@ public static class V2SemanticValidator
         bool requireMainJudgement)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        ValidateMinor(chart.FormatMinor, sourceName);
+        ValidateVersion(chart.FormatVersion, chart.FormatMinor, sourceName);
         ValidateId(chart.ChartId, sourceName, "/chartId");
         RequireFinite(chart.AudioOffsetSec, sourceName, "/audioOffsetSec", "audioOffsetSec");
 
@@ -103,17 +103,26 @@ public static class V2SemanticValidator
                     "BPM event times must be strictly increasing");
         }
 
+        var v3 = chart.FormatVersion == V2Format.MotionVersion;
         var custom = new CustomCurveValidation(chart.FormatMinor, sourceName, chart.Bpms,
-            chart.FormatMinor == 0 ? null : CustomCurveCache.For(chart));
+            chart.FormatMinor == 0 && !v3 ? null : CustomCurveCache.For(chart), v3);
+        var motion = v3 ? new V3MotionValidation(sourceName, custom) : null;
         ValidateScrollTimeline(chart.ScrollSpeeds, sourceName, custom);
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
         BigInteger judgementCount = BigInteger.Zero;
-        ValidateTrack(chart.NotesLeft, "/notesLeft", sourceName, ids, custom, ref judgementCount);
-        ValidateTrack(chart.NotesCenter, "/notesCenter", sourceName, ids, custom, ref judgementCount);
-        ValidateTrack(chart.NotesRight, "/notesRight", sourceName, ids, custom, ref judgementCount);
+        ValidateTrack(chart.NotesLeft, "/notesLeft", sourceName, ids, custom, motion, ref judgementCount);
+        ValidateTrack(chart.NotesCenter, "/notesCenter", sourceName, ids, custom, motion, ref judgementCount);
+        ValidateTrack(chart.NotesRight, "/notesRight", sourceName, ids, custom, motion, ref judgementCount);
         if (requireMainJudgement && judgementCount.IsZero)
             throw Error(sourceName, "/", "chart must contain at least one main judgement unit");
+        if (motion is not null)
+        {
+            motion.Timing(chart);
+            try { V3.V3MotionMap.ValidateBudget(chart, custom.Resolve); }
+            catch (FormatException error)
+            { throw new V2DiagnosticException(sourceName, "/", error.Message, error); }
+        }
         custom.Publish(); // Only complete, valid source sets may replace the previous one.
         return custom;
     }
@@ -132,8 +141,15 @@ public static class V2SemanticValidator
     public static void ValidateScrollTimeline(IReadOnlyList<V2ScrollEvent> scrolls, int formatMinor,
         string sourceName = "chart.json", CustomCurveCache? curveCache = null)
     {
-        ValidateMinor(formatMinor, sourceName);
-        ValidateScrollTimeline(scrolls, sourceName, new CustomCurveValidation(formatMinor, sourceName, [], curveCache));
+        ValidateScrollTimeline(scrolls, V2Format.FormatVersion, formatMinor, sourceName, curveCache);
+    }
+
+    public static void ValidateScrollTimeline(IReadOnlyList<V2ScrollEvent> scrolls, int formatVersion, int formatMinor,
+        string sourceName = "chart.json", CustomCurveCache? curveCache = null)
+    {
+        ValidateVersion(formatVersion, formatMinor, sourceName);
+        ValidateScrollTimeline(scrolls, sourceName, new CustomCurveValidation(formatMinor, sourceName, [], curveCache,
+            formatVersion == V2Format.MotionVersion));
     }
 
     private static void ValidateScrollTimeline(IReadOnlyList<V2ScrollEvent> scrolls, string sourceName,
@@ -141,6 +157,8 @@ public static class V2SemanticValidator
     {
         if (scrolls is null)
             throw Error(sourceName, "/scrollSpeeds", "scrollSpeeds cannot be null");
+        if (custom.IsMotionVersion && scrolls.Count > V2Format.MaxMotionScrollEvents)
+            throw Error(sourceName, "/scrollSpeeds", $"v3 chart exceeds {V2Format.MaxMotionScrollEvents} Scroll events");
         if (scrolls.Count > 0 && scrolls[0].Time != ExactBarTime.Zero)
             throw Error(sourceName, "/scrollSpeeds/0/time",
                 "first nonempty scroll event must be at BarTime 0");
@@ -148,9 +166,13 @@ public static class V2SemanticValidator
         {
             var scroll = scrolls[i];
             ValidateBarTime(scroll.Time, sourceName, $"/scrollSpeeds/{i}/time");
-            if (!double.IsFinite(scroll.Value) || scroll.Value <= 0.0 || scroll.Value > 64.0)
-                throw Error(sourceName, $"/scrollSpeeds/{i}/value",
-                    "scroll value must be finite and in (0,64]");
+            if (!double.IsFinite(scroll.Value) || scroll.Value > V2Format.MaxMotionSpeed ||
+                (custom.IsMotionVersion
+                    ? scroll.Value < -V2Format.MaxMotionSpeed || !V2Format.IsValidMotionSpeed(scroll.Value)
+                    : scroll.Value <= 0.0))
+                throw Error(sourceName, $"/scrollSpeeds/{i}/value", custom.IsMotionVersion
+                    ? "v3 scroll must be zero or have magnitude at least 0.001, use 0.001 precision, and stay within [-64,64]"
+                    : "scroll value must be finite and in (0,64]");
             if (i > 0 && scroll.Time <= scrolls[i - 1].Time)
                 throw Error(sourceName, $"/scrollSpeeds/{i}/time",
                     "scroll event times must be strictly increasing");
@@ -159,14 +181,18 @@ public static class V2SemanticValidator
             if (i == scrolls.Count - 1 && scroll.CurveToNext is not null)
                 throw Error(sourceName, $"/scrollSpeeds/{i}/curveToNext",
                     "tail scroll event must omit curveToNext");
+            if (custom.IsMotionVersion && i + 1 == scrolls.Count && scroll.CustomExpr is not null)
+                throw Error(sourceName, $"/scrollSpeeds/{i}/customExpr", "tail scroll event must omit customExpr");
             custom.Scroll(scroll, i + 1 < scrolls.Count ? scrolls[i + 1] : null, $"/scrollSpeeds/{i}");
         }
     }
 
-    private static void ValidateMinor(int minor, string sourceName)
+    private static void ValidateVersion(int version, int minor, string sourceName)
     {
-        if (minor is not (0 or V2Format.CustomCurvesMinor))
-            throw Error(sourceName, "/formatMinor", $"unsupported format minor {minor}");
+        if (version is not (V2Format.FormatVersion or V2Format.MotionVersion))
+            throw Error(sourceName, "/formatVersion", $"unsupported format version {version}");
+        if (version == V2Format.MotionVersion ? minor != 0 : minor is not (0 or V2Format.CustomCurvesMinor))
+            throw Error(sourceName, "/formatMinor", $"unsupported format minor {minor} for v{version}");
     }
 
     /// <summary>Returns the exact main-judgement count without allocating runtime units.</summary>
@@ -188,7 +214,8 @@ public static class V2SemanticValidator
     }
 
     private static void ValidateTrack(IReadOnlyList<V2Note>? notes, string pointer,
-        string sourceName, HashSet<string> ids, CustomCurveValidation custom, ref BigInteger judgementCount)
+        string sourceName, HashSet<string> ids, CustomCurveValidation custom, V3MotionValidation? motion,
+        ref BigInteger judgementCount)
     {
         if (notes is null)
             throw Error(sourceName, pointer, "note array cannot be null");
@@ -205,14 +232,25 @@ public static class V2SemanticValidator
                     $"duplicate chart-wide parent/node ID '{note.Id}'");
             ValidateBarTime(note.Time, sourceName, notePointer + "/time");
             ValidatePoint(note.Center, note.Width, sourceName, notePointer);
-            if (!double.IsFinite(note.ScrollSpeedMultiplier) || note.ScrollSpeedMultiplier <= 0.0)
-                throw Error(sourceName, notePointer + "/scrollSpeedMultiplier",
-                    "note scroll speed multiplier must be finite and > 0");
+            if (motion is not null)
+            {
+                if (note.ScrollSpeedMultiplier != 1.0)
+                    throw Error(sourceName, notePointer + "/scrollSpeedMultiplier", "v3 uses speedKeys instead");
+            }
+            else
+            {
+                if (!double.IsFinite(note.ScrollSpeedMultiplier) || note.ScrollSpeedMultiplier <= 0.0)
+                    throw Error(sourceName, notePointer + "/scrollSpeedMultiplier",
+                        "note scroll speed multiplier must be finite and > 0");
+                RequireNoMotion(note.SpeedKeys, sourceName, notePointer + "/speedKeys");
+                RequireNoMotion(note.PositionKeys, sourceName, notePointer + "/positionKeys");
+            }
 
             if (note is not V2PathNote path)
             {
                 if (note.Type is V2NoteType.Hold or V2NoteType.Mixer)
                     throw Error(sourceName, notePointer, "Hold and Mixer must use path-note semantics");
+                motion?.Note(note, notePointer);
                 judgementCount += note.Type == V2NoteType.BarLine ? BigInteger.Zero : BigInteger.One;
                 continue;
             }
@@ -222,6 +260,7 @@ public static class V2SemanticValidator
                 throw Error(sourceName, notePointer + "/nodes",
                     "Hold and Mixer require at least one path node");
 
+            if (motion is null) RequireNoMotion(path.HeadPositionKeys, sourceName, notePointer + "/headPositionKeys");
             if (path.CurveToNext is { } headCurve && !Enum.IsDefined(headCurve))
                 throw Error(sourceName, notePointer + "/curveToNext", "unknown path curve");
             var previousTime = path.Time;
@@ -239,6 +278,7 @@ public static class V2SemanticValidator
                         "path node time must be strictly later than the previous point");
                 previousTime = node.Time;
                 ValidatePoint(node.Center, node.Width, sourceName, nodePointer);
+                if (motion is null) RequireNoMotion(node.PositionKeys, sourceName, nodePointer + "/positionKeys");
                 if (node.CurveToNext is { } nodeCurve && !Enum.IsDefined(nodeCurve))
                     throw Error(sourceName, nodePointer + "/curveToNext", "unknown path curve");
                 if (nodeIndex == path.Nodes.Count - 1 && node.CurveToNext is not null)
@@ -274,10 +314,17 @@ public static class V2SemanticValidator
                     (curve == V2PathCurve.Custom ? "/customExpr" : "/curveToNext"), reason);
             }
 
+            motion?.Note(path, notePointer);
             judgementCount += path.Type == V2NoteType.Hold
                 ? BigInteger.One
                 : BigInteger.One + V2MixerTicks.TickCount(path);
         }
+    }
+
+    private static void RequireNoMotion(IReadOnlyList<V3MotionKey>? keys, string source, string pointer)
+    {
+        if (keys is null || keys.Count != 0)
+            throw Error(source, pointer, "motion key tracks require formatVersion:3");
     }
 
     private static void ValidatePoint(double center, double width,
@@ -400,11 +447,17 @@ public static class V2PackageValidator
         }
     }
 
-    internal static void RequireSupportedChartMinor(V2Pack pack, V2Chart chart, string sourceName)
+    public static void RequireSupportedChartVersion(V2Pack pack, V2Chart chart, string sourceName) =>
+        RequireSupportedChartVersion(pack, chart.FormatVersion, chart.FormatMinor, sourceName);
+
+    public static void RequireSupportedChartVersion(V2Pack pack, int major, int minor, string sourceName)
     {
-        if (chart.FormatMinor > pack.FormatMinor)
+        if (major != pack.FormatVersion)
+            throw new V2DiagnosticException(sourceName, "/formatVersion",
+                $"chart major version {major} must match package major version {pack.FormatVersion}");
+        if (minor > pack.FormatMinor)
             throw new V2DiagnosticException(sourceName, "/formatMinor",
-                $"chart v2.{chart.FormatMinor} requires pack formatMinor:{chart.FormatMinor} or newer");
+                $"chart v2.{minor} requires pack formatMinor:{minor} or newer");
     }
 
     /// <summary>Deep-validates one declared chart, including semantic and resolved-audio checks.</summary>
@@ -420,7 +473,7 @@ public static class V2PackageValidator
         var chart = hooks.LoadChart(entry) ??
             throw new V2DiagnosticException(sourceName, pointer + "/file",
                 "chart loader returned null");
-        RequireSupportedChartMinor(pack, chart, entry.File);
+        RequireSupportedChartVersion(pack, chart, entry.File);
         V2SemanticValidator.ValidateChart(chart, entry.File, requireMainJudgement: !hooks.Editable);
         if (!string.Equals(chart.ChartId, entry.Id, StringComparison.Ordinal))
             throw new V2DiagnosticException(entry.File, "/chartId",

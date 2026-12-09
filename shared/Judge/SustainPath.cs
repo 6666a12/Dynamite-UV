@@ -20,8 +20,11 @@ public sealed class SustainPath
     /// <summary>Exact v2 BPM map used to translate runtime seconds back to path BarTime.</summary>
     public DynamiteUniverse.Shared.Chart.V2.V2BpmTimeline? V2BpmTimeline { get; init; }
 
-    // Legacy, 2.0, and built-in-only Holds keep their established event/frame scoring contract.
-    public bool ReplaysHoldGeometry => Kind == SustainKind.Hold && V2BpmTimeline is not null && V2Evaluator?.HasCustomSegments == true;
+    public Chart.V3.V3SustainMotion? V3Motion { get; init; }
+
+    // Legacy, 2.0, and v2.1 built-in-only Holds keep their established event/frame contract.
+    public bool ReplaysHoldGeometry => Kind == SustainKind.Hold &&
+        (V3Motion is not null || V2BpmTimeline is not null && V2Evaluator?.HasCustomSegments == true);
     public Note Head => Nodes[0];
     public Note End => Nodes[^1];
     public double StartTime => Head.Second;
@@ -36,6 +39,7 @@ public sealed class SustainPath
 
     public NoteBounds BoundsAtRuntime(double time)
     {
+        if (V3Motion is { } motion) return motion.BoundsAtRuntime(time);
         if (V2Evaluator is not null && V2BpmTimeline is not null)
         {
             var sample = V2Evaluator.EvaluateRuntime(V2BpmTimeline.RuntimeBarAt(time));

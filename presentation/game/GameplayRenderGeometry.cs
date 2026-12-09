@@ -61,6 +61,15 @@ public sealed class GameplayRenderGeometry(bool mirrorEnabled = false)
 	public Vector2 PositionAt(Note n, float rem)
 		=> GameplayVisualMapper.PositionAt(n, rem, mirrorEnabled);
 
+    public Vector2 PositionAt(Track track, double center, float remainingPx)
+    {
+        var (displayTrack, displayCenter) = GameplayStageGeometry.MirroredDisplay(track, center, mirrorEnabled);
+        var point = GameplayStageGeometry.PositionAt(displayTrack, displayCenter, remainingPx);
+        return new(point.X, point.Y);
+    }
+
+    internal Track DisplayTrack(Track track) => GameplayStageGeometry.MirroredTrack(track, mirrorEnabled);
+
 	public static float TopFadeAlpha(float y) =>
 		y <= 128f ? 0f : y >= 200f ? 1f : (y - 128f) / 72f;
 

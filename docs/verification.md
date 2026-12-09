@@ -96,7 +96,51 @@ Auto 预览对象回归：`<Godot-Mono> --headless --path editor -- --verify-aut
 - 已完成的实现流水见 [历史实施切片](archive/reports/2026-11-07-editor-ui-implementation.md)。
 - Auto 预览已接游戏共用视觉；`--verify-auto` 验证对象状态，不是 GPU 像素、听感或所有真实窗口输入。
 
-## 最近验证记录
+### 2026-12-09 · 舞台提示、右键菜单与下拉箭头
+
+- 右键菜单默认在指针右下方 24px 打开，边缘翻转后仍留间隔，受限视口保持完整可见；放置时间、候选、错误、待提交及空间风险等整块提示统一移到舞台左上角，顺序不变。
+- 全局 ComboBox 使用真实 `DropDownGlyph` 和 `:dropdownopen` 状态：展开绕中心旋转 180°、收起恢复，TransformOperations 过渡跟随标准 120ms／精简 60ms／最小 0ms。专项验证实际模板、开合目标角度和动态时长资源。
+- Windows 全仓 `python -B tools/verify.py --no-restore` 返回 `VERIFICATION PASS`。Godot 无窗口 `--verify-context` 与 `--verify-gestures` 均退出 0，覆盖四边翻转、受限视口、菜单输入和既有放置手势；未启动可见窗口，位置与动画观感仍需用户复看。
+
+### 2026-12-09 · v3 多匹配放置与零速边界
+
+- 新 Note 放置现在按播放头由近及远列出真实拍点候选，ghost 显示序号，`Tab / Shift+Tab` 正反向循环；Tap、Hold 头／尾都验证提交与当前预览一致，原生 Tab 不会泄漏成 Shell 快捷键。超过 32 个根时回退到时间轴精确锚点，不构造超长候选列表。零速平台保留真实边界候选并显示连续区间提示，平台内其他拍点仍先 seek 再在线上放置；格式和 ingame 零速语义未改。框选及既有 Note retime 继续走唯一分支反查。
+- Windows 全仓 `python -B tools/verify.py --no-restore` 返回 `VERIFICATION PASS`，包含结构、三端构建、核心／编辑器／Shell 等既有非图形门禁。Godot 4.7.1 Mono 无窗口 `--verify-v3-authoring`、`--verify-gestures`、`--verify-auto` 均退出 0；新增覆盖三根默认／循环、提交分支、Hold 头尾阶段、零速边界和控制器按键接线。未启动可见窗口，未验真实 HWND 手感、GPU 像素或出包。
+
+### 2026-12-09 · v3 关键帧列表与 TIMING 对齐
+
+- 右侧 v3「流速／位置」改为与 TIMING 一致的「事件标题＋新增 → 三列只读可选列表 → 选中帧参数区」，不再把每个列表单元格都做成输入框；整条轨一次应用、失败保留草稿和 stale 拦截不变。同步输入继续使用 `PropertyChanged`，专项先复现了延迟 `TextChanged` 在立即切页时丢失最后输入的问题，修正后通过。
+- Windows 源码工作树 `dotnet build editor/shell/DynaMakerUv.Editor.Shell.csproj --no-restore` 为 0 错误、10 项已有警告；`--headless --v3-motion` 17 项通过，完整 `--headless` Shell 无窗口回归 677 项通过。未启动可见窗口，实际宽度、双语换行和手感仍需用户复看。
+
+### 2026-12-09 · DynaMaker 内联关键帧与保存状态
+
+Release 全仓 `python -B tools/verify.py --configuration Release --no-restore` 退出 0（[日志](../.tmp/v3-ui-save-final.log)）。Shell v3 专项验证进度弹层显示和完成后收起；核心及 Editor Release 全套验证取消在暂存/校验阶段不会改变包代次，原子提交开始后会等待完成。
+
+### 2026-12-09 · v3 反向 Hold 条身修正
+
+本体和制谱舞台 Debug 构建均为零警告、零错误；架构、Release 核心全套及制谱 `--v3-authoring` 通过。Godot 无窗口 [本体专项](../.tmp/v3-hold-client.log)验证 4 秒头到线、条长由 1 伸至 2 后收至 0，不画线外折返；[制谱专项](../.tmp/v3-hold-editor.log)验证静态、Auto 的 PATH 拾取对应同一可见条身。未启动可见窗口，请用开发版样谱复看。
+
+### 2026-12-09 · 谱面 v3 本地运动与游玩
+
+- [最终 Release 非图形全仓复验](../.tmp/v3-verify-final.log)：`python -B tools/verify.py --configuration Release --no-restore` 退出 0，游戏、舞台、Shell 均零构建错误；包含服务端拒绝发布 v3、制谱器拒绝会重塑节点运动的 PATH 拆点，以及既有 v2 与发布门禁测试。仓库外临时目录用于测试隔离。
+- [原创样谱](chart-format-v3.md#数值工具与发布边界)的生成器 `--check` 逐字节通过；严格预检发现 1 个差分、34 个主判定并探测了 WAV。v3 Schema 和独立 JCS 摘要向量、冻结 v2.0／v2.1 向量通过。开发曲库 `res://` 走原有空音频字节 Digest 约定，与文件系统包结果不同，规则集 ID 相同。
+- **真实 Godot 本体，无窗口：** [VFS 与渲染对象回归](../client/scripts/game/verification/V3MotionVisualVerification.cs)通过 `--verify-v3-motion-visuals`：验证本地来源限制、反向 Hold 的可见根、线外裁切、反向晚判、结算后不回卷复活、镜像和校准时间。真实游玩场景以 120 Hz 固定拍运行 2,976 帧，Auto 得 **34 Perfect / 0 Miss / 1,000,000**。另用 [Viewport 触点驱动](../tools/verification/v3_motion_game_driver.gd)在 13.025 秒按下右轨反向 Note（Perfect），14.425 秒按在横移 Tap 当时范围内、最终范围外（Great）；未注入其余 Note。日志分别为[对象](../.tmp/v3-native-client.log)、[Auto](../.tmp/v3-native-auto.log)、[触点](../.tmp/v3-native-touch.log)。
+- **制谱器：** 文档 `--v3-authoring`、Shell `--headless --v3-motion`、Godot 舞台 `--headless -- --verify-v3-authoring` 均退出 0。覆盖版本保留、读写与撤销、剪贴板拒绝跨主版、位置轨输入校验、静态／Auto 裁切后的 PATH 拾取、原分支拖动与精确播放头放置。现有 `--verify-gestures` 和 `--verify-auto` 也复跑退出 0。
+- 未启动可见窗口，未验 GPU 实际像素、真实触屏／HWND 手感、密集 v3 谱性能、Android 或生产数据库；未出包。v3 暂不进入 Public、商店、Storyboard 或视频导出。
+
+<a id="editor-place-judgement"></a>
+
+### 2026-12-04 · DynaMaker UV 放置过线回归
+
+- Windows 源码工作树（`afe3874` 加当前未提交修改）。Release `python -B tools/verify.py --configuration Release --no-restore` 返回 `VERIFICATION PASS`；游戏、舞台和 Shell 构建零错误，Shell 仍有 10 项已有警告。没有制作测试包。
+- Godot 4.7.1 Mono 无窗口 `--verify-gestures`、`--verify-context`、`--verify-auto` 均退出 0。[三轨 PLACE 回归](<../editor/scripts/stage/EditorPlacementVerification.cs#L31>)走真实滚轮处理：正向命中、倒滚无特效地恢复并复用原生池、再滚触发、暂停冻结、同代更新不复活本体。另验幽灵端点与条身分别过线、过线候选不提交、8／16 小节 Hold/Mixer、同代快照与放置回执。命令与倍率 tick 在同进程以实际 IPC 编码检查，不等同于实机管道时延测试。
+- [PATH 与窄 Tap](<../editor/scripts/stage/EditorPathAndNarrowTapVerification.cs>)覆盖阶跃曲线、左右／中轨实际条身、裁切、不同 Scroll 的 Auto 投影及 Z 精确插点。[Shell](<../editor/shell/StageBoundaryVerification.cs>)验证选区迟到与多选拖动的成员不串；[seek 队列](<../editor/shell/StageCommandOutboxVerification.cs>)和[倍率](<../editor/shell/PreviewClockVerification.cs>)验证拖动去重、顺序屏障及旧 tick 不回写新倍率。Core 覆盖 PAN 首尾往返，音频模型核对无位移不重启。本轮未验真实 HWND 鼠标手感、GPU 帧率、混音听感或混合 DPI。
+
+### 2026-12-04 · DynaMaker UV 跨屏放置与提交
+
+- Windows 源码工作树（`afe3874` 加本轮改动），不是 11 月 12 日测试包。最初 Debug 整仓检查在 Shell 输出被正在运行的编辑器占用时中止，未强关用户进程；之后两个 Debug 编辑器项目构建均通过。Release `python -B tools/verify.py --configuration Release --no-restore` 返回 `VERIFICATION PASS`，各项目零构建错误，Shell 仍有既有警告。
+- Godot 4.7.1 Mono 无窗口 `--verify-gestures`、`--verify-context` 和 `--verify-auto` 均退出 0。[跨屏手势回归](<../editor/scripts/stage/EditorPlacementVerification.cs>)在三轨各验证 8／16 小节 Hold/Mixer：定头松手后滚轮可用、正反滚动尾点更新、头离屏而条身仍在、相同节点复用、非法点击不丢头、尚未确认的预览不消失、拒绝后恢复草稿。另验定头后改变 Z 状态不改头拍。
+- [Shell 无窗口用例](<../editor/shell/StageBoundaryVerification.cs#L116-L138>)用新版消息提交 `3/8` 到 `16+1/3`，核对 Shell 网格不二次吸附、重复消息不加历史、非法尾不改文档、一次撤销恢复整条。回归是对象/文档层证据；未运行真实嵌入窗口压测，未测鼠标输入到出画的延迟、实机滚轮手感或混合 DPI，不出包。
 
 <a id="storyboard-wiring-verification"></a>
 

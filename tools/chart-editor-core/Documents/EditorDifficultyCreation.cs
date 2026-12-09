@@ -98,7 +98,7 @@ internal static class EditorDifficultyCreation
         if (!Enum.IsDefined((V2Difficulty)form.DifficultyIndex)) throw new ArgumentException("未知难度 / Invalid difficulty");
         var kind = (V2Difficulty)form.DifficultyIndex;
         var id = form.ChartId;
-        var chart = new EditableChart { Id = id, Difficulty = kind,
+        var chart = new EditableChart { Id = id, Difficulty = kind, FormatVersion = document.FormatVersion,
             DifficultyKey = kind == V2Difficulty.Custom ? form.CustomKey : null,
             Level = form.Unrated ? null : form.Level, Unrated = form.Unrated, File = $"charts/{id}.json",
             AudioOffsetSec = request.CopyTiming ? reference.AudioOffsetSec : form.OffsetSec,

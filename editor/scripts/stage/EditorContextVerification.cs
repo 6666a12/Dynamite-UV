@@ -56,8 +56,9 @@ internal static class EditorContextVerification
         }
 
         VerifyPopupPlacement();
-        Check(menu.IsOpen && menu.MenuRect.Position.IsEqualApprox(pointer) && menu.MenuRect.Size.IsEqualApprox(new(352, 496)),
-            "normal menu opens down-right with the cursor at its top-left corner");
+        Check(menu.IsOpen && menu.MenuRect.Position.IsEqualApprox(pointer + new Vector2(24, 24)) &&
+            menu.MenuRect.Size.IsEqualApprox(new(352, 496)),
+            "normal menu opens down-right with a 24px pointer gap");
         Check(menu.GetViewport().GuiGetFocusOwner() is null, "opening does not preselect a GUI button");
         Check(menu.IsCurrent("track", "Right") && !menu.IsCurrent("track", "Left") && menu.IsCurrent("tool", "PATH") &&
             !menu.IsCurrent("type", "Hold") && menu.IsCurrent("effects", "Reduced"), "authoritative state independent of focus");
@@ -147,17 +148,17 @@ internal static class EditorContextVerification
     internal static void VerifyPopupPlacement()
     {
         var stage = new Vector2(1920, 1080);
-        foreach (var (point, tip) in new (Vector2, Vector2)[]
+        foreach (var (point, expected) in new (Vector2, Vector2)[]
         {
-            (new(500, 500), new(0, 0)), (new(1870, 200), new(352, 0)),
-            (new(200, 1050), new(0, 496)), (new(1900, 1050), new(352, 496)),
-            (new(1568, 584), new(0, 0)), // Exact fit: do not flip early.
+            (new(500, 500), new(524, 524)), (new(1870, 200), new(1494, 224)),
+            (new(200, 1050), new(224, 530)), (new(1900, 1050), new(1524, 530)),
+            (new(1544, 560), new(1568, 584)), // Exact fit including the gap: do not flip early.
         })
         {
             var bounds = EditorContextMenu.PopupRect(point, stage);
-            Check((bounds.Position + tip).IsEqualApprox(point), "cursor meets the correct menu corner");
-            var outline = EditorContextMenu.PlateAt(tip);
-            Check(outline.Length == 7 && outline.Contains(tip), "visible plate reaches the cursor, free corners stay bevelled");
+            Check(bounds.Position.IsEqualApprox(expected), "menu leaves a 24px gap on the available side of the pointer");
+            var outline = EditorContextMenu.PlateAt((point - bounds.Position));
+            Check(outline.Length == 8, "all corners stay bevelled while the pointer is outside the plate");
         }
         foreach (var viewport in new[] { new Vector2(510, 640), new Vector2(300, 220) })
         {

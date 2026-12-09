@@ -55,17 +55,19 @@ public static class GameplayVisualMapper
     public static Color ColorFor(Note note) => NoteVisualSpec.BaseColor(note.Type);
     public static Color LinkColorFor(Note note) => NoteVisualSpec.LinkColor(note.Type);
 
-    public static float LinkHalfFor(Note note)
+    public static float LinkHalfFor(Note note) => LinkHalfFor(note.Type, note.Track, note.Width);
+
+    internal static float LinkHalfFor(NoteType type, Track track, double width)
     {
-        if (note.Type is NoteType.HoldHead or NoteType.HoldNode)
-            return note.Track == Track.Center
-                ? Mathf.Max(4f, (float)note.Width * GameplayStageGeometry.CenterUnitPx * .4f)
-                : Mathf.Max(6f, (float)note.Width * GameplayStageGeometry.SideNoteLengthUnitPx * .5f *
+        if (type is NoteType.HoldHead or NoteType.HoldNode)
+            return track == Track.Center
+                ? Mathf.Max(4f, (float)width * GameplayStageGeometry.CenterUnitPx * .4f)
+                : Mathf.Max(6f, (float)width * GameplayStageGeometry.SideNoteLengthUnitPx * .5f *
                     GameplayStageGeometry.NoteVisualScale);
-        if (note.Type is NoteType.MixerHead or NoteType.MixerNode)
+        if (type is NoteType.MixerHead or NoteType.MixerNode)
             return 5f;
-        return note.Track == Track.Center
-            ? Mathf.Max(4f, (float)note.Width * GameplayStageGeometry.CenterUnitPx * .4f)
+        return track == Track.Center
+            ? Mathf.Max(4f, (float)width * GameplayStageGeometry.CenterUnitPx * .4f)
             : 4f;
     }
 

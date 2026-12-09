@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
+using DynamiteUniverse.ChartEditor.Core;
+using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.Editor.Shell;
 
@@ -81,20 +83,23 @@ public sealed class GodotStageService : IDisposable
         return Enqueue(() => line);
     }
 
-    private bool Enqueue(Func<string> line, StageDocumentTarget? replaceable = null, bool graph = false)
+    private bool Enqueue(Func<string> line, StageDocumentTarget? replaceable = null, bool graph = false) =>
+        Enqueue(outbox => outbox.Post(line, replaceable, graph), false);
+
+    private T Enqueue<T>(Func<StageCommandOutbox, T> post, T unavailable)
     {
         Process? process = null;
         try
         {
             lock (_writeLock)
             {
-                if (_disposed || _process is not { HasExited: false } current || _outbox is null) return false;
+                if (_disposed || _process is not { HasExited: false } current || _outbox is null) return unavailable;
                 process = current;
-                try { return _outbox.Post(line, replaceable, graph); }
+                try { return post(_outbox); }
                 catch (IOException) { _outbox.Stop(false); throw; }
             }
         }
-        catch (IOException ex) { if (process is not null) StageWriteFailed(process, ex); return false; }
+        catch (IOException ex) { if (process is not null) StageWriteFailed(process, ex); return unavailable; }
     }
 
     private void StageWriteFailed(Process process, Exception error)
@@ -119,27 +124,40 @@ public sealed class GodotStageService : IDisposable
 
     internal void SendDocument(bool incremental, StageDocumentTarget target, StageMediaSource media,
         DynamiteUniverse.Shared.Chart.V2.V2Chart snapshot, string title, string artist, double bar, long revision, IReadOnlyList<string> selection,
-        string difficulty, int? level)
+        string difficulty, int? level, long appliedPlacementThrough, DynamiteUniverse.ChartEditor.Core.EditorSelectionClock selectionClock)
     {
         var ids = selection.ToArray();
-        Enqueue(() => EncodeDocument(incremental, target, media, snapshot, title, artist, bar, revision, ids, difficulty, level),
+        Enqueue(() => EncodeDocument(incremental, target, media, snapshot, title, artist, bar, revision, ids, difficulty, level,
+            appliedPlacementThrough, selectionClock),
             incremental ? target : null, graph: true);
     }
 
     internal static string EncodeDocument(bool incremental, StageDocumentTarget target, StageMediaSource media,
         DynamiteUniverse.Shared.Chart.V2.V2Chart snapshot, string title, string artist, double bar, long revision,
-        string[] selection, string difficulty, int? level) => JsonSerializer.Serialize(new
+        string[] selection, string difficulty, int? level, long appliedPlacementThrough = 0,
+        DynamiteUniverse.ChartEditor.Core.EditorSelectionClock selectionClock = default) => JsonSerializer.Serialize(new
         {
             command = incremental ? "update" : "load", target = target.Wire,
             chart = System.Text.Encoding.UTF8.GetString(DynamiteUniverse.Shared.Chart.V2.V2JsonEncoder.EncodeChart(snapshot, false)),
             title, artist, audioPath = media.Path, audioSha256 = media.CommittedSha256, bar, revision, selection,
-            difficulty, level, curveOwner = target.ChartKey,
+            difficulty, level, curveOwner = target.ChartKey, appliedPlacementThrough,
+            shellSelection = selectionClock.Shell, stageSelection = selectionClock.Stage,
         });
 
     public bool TogglePlayback(bool playing, long clockRequest = 0) => TrySend(new { command = "play", playing, clockRequest });
-    public bool Seek(double bar, long clockRequest = 0) => TrySend(new { command = "seek", bar, clockRequest });
-    public void SetPlayerSpeed(double multiplier) => Send(new { command = "playerSpeed", multiplier });
-    public void SetPlaybackRate(double multiplier) => Send(new { command = "playbackRate", multiplier });
+    public bool Seek(double bar, long clockRequest = 0) => Seek(bar, clockRequest, null);
+    internal bool Seek(double bar, long clockRequest, ExactBarTime? anchor)
+    {
+        var line = EncodeSeek(bar, clockRequest, anchor);
+        return Enqueue(() => line);
+    }
+    internal StageSeekResult SeekTimeline(TimelineSeekSample sample, TimelineSeekTarget target, long clockRequest) =>
+        Enqueue(outbox => outbox.PostTimelineSeek(sample, target, () => EncodeSeek(target.Bar, clockRequest, target.Anchor)), StageSeekResult.Unavailable);
+    internal static string EncodeSeek(double bar, long clockRequest, ExactBarTime? anchor = null) => anchor is { } exact
+        ? JsonSerializer.Serialize(new { command = "seek", bar, clockRequest, anchor = ExactBarTimeText.Format(exact) })
+        : JsonSerializer.Serialize(new { command = "seek", bar, clockRequest });
+    public bool SetPlayerSpeed(double multiplier, long rateRequest = 0) => TrySend(new { command = "playerSpeed", multiplier, rateRequest });
+    public bool SetPlaybackRate(double multiplier, long rateRequest = 0) => TrySend(new { command = "playbackRate", multiplier, rateRequest });
     public void SetAuthoring(string tool, string type, string track, double width, int grid, bool positionSnap = true) =>
         Send(new { command = "authoring", tool, type, track, width, grid, positionSnap });
     public void Capture(string path) => Send(new { command = "capture", path });

@@ -1,6 +1,7 @@
 using Godot;
 using DynamiteUniverse.Ui;
 using DynamiteUniverse.Shared.Chart;
+using DynamiteUniverse.Shared.Chart.V3;
 using DynamiteUniverse.Shared.Judge;
 using static DynamiteUniverse.Game.GameplayRenderGeometry;
 
@@ -47,13 +48,16 @@ public sealed partial class GameplayNoteRenderer
         _runtimeNoteSeconds = runtimeNoteSeconds;
         _paths = paths;
         _readSustain = readSustain;
+        _v3Motion = V3MotionMap.For(chart.V2Metadata);
+        if (_v3Motion is not null)
+            _v3Visuals = new V3GameplayVisuals(noteRoot, _v3Motion, _geometry, paths);
         _effects = new(noteRoot, settings, deterministicCapture, retainBloomFrames);
         foreach (var path in paths.Values)
             if (path.Kind == SustainKind.Hold) _holdTailIds.Add(path.End.Id);
         _fallSpeedMultiplier = (float)settings.FallSpeedMultiplier;
         PrepareVisualPools(peaks);
         _dropSpeedMap = new DropSpeedMap(_chart.DropSpeeds);
-        _usesDifferentialScroll = _notesByTime.Any(note =>
+        _usesDifferentialScroll = _v3Motion is not null || _notesByTime.Any(note =>
             note.V2Metadata?.ScrollSpeedMultiplier is { } multiplier && multiplier != 1.0);
         if (_usesDifferentialScroll)
             _differentialSpawnNotes.AddRange(_notesByTime);
@@ -68,6 +72,7 @@ public sealed partial class GameplayNoteRenderer
 
     public NoteView? FindBody(int noteId) => _mixerHeadViews.GetValueOrDefault(noteId) ?? _viewByNoteId.GetValueOrDefault(noteId);
     public IReadOnlyList<NoteView> ActiveViews => _active;
+    public IEnumerable<NoteView> LiveBodies => _active.Concat(_mixerHeadViews.Values);
     public void SetFallSpeed(double multiplier) => _fallSpeedMultiplier = (float)multiplier;
     private int _nextSpawn;
     private double _latestSpawnSeconds = double.NegativeInfinity;
@@ -111,6 +116,7 @@ public sealed partial class GameplayNoteRenderer
         public Vector2 RetainedA;
         public Vector2 RetainedB;
         public Vector2 GeometryTranslation;
+        public float UnclippedStart;
     }
     private readonly List<NoteLink> _links = new();
 
@@ -172,6 +178,26 @@ public sealed partial class GameplayNoteRenderer
     public void SpawnNotes(double t, double currentBar)
     {
         _latestSpawnSeconds = Math.Max(_latestSpawnSeconds, t);
+        if (_v3Visuals is not null)
+        {
+            // Signed motion is not monotonic by hit time. Retain not-yet-visible candidates,
+            // compact in place, and let each source edge keep an independent lifetime.
+            var pending = 0;
+            for (var i = 0; i < _differentialSpawnNotes.Count; i++)
+            {
+                var note = _differentialSpawnNotes[i];
+                if (!ShouldRenderStaticNote(note) || _failedHoldNoteIds.Contains(note.Id)) continue;
+                var distance = VisualDistanceFor(note, t, currentBar);
+                var threshold = note.Track == Track.Center ? TravelPx : SideLeadPx;
+                // Admit partially visible caps; the v3 clip layer clips pixels at the rail.
+                if (t < RuntimeSecondFor(note) && (distance < -24f || distance > threshold))
+                    _differentialSpawnNotes[pending++] = note;
+                else
+                    SpawnNote(note, t, currentBar);
+            }
+            _differentialSpawnNotes.RemoveRange(pending, _differentialSpawnNotes.Count - pending);
+            return;
+        }
         if (_usesDifferentialScroll)
         {
             for (var index = 0; index < _differentialSpawnNotes.Count;)
@@ -200,6 +226,63 @@ public sealed partial class GameplayNoteRenderer
         }
     }
 
+    /// <summary>Restore a v2 authoring preview at a discontinuity, without replaying hits or
+    /// rebuilding native pools. Ordinary gameplay does not use this clock-reset entry.</summary>
+    public void ResetPreviewFrame(double second, double currentBar)
+    {
+        foreach (var view in _active) ReturnNoteView(view);
+        foreach (var view in _activeResiduals) ReturnNoteView(view);
+        _reusePreviewReceivers = true;
+        foreach (var view in _mixerHeadViews.Values) ReturnMixerReceiver(view);
+        _active.Clear();
+        _activeResiduals.Clear();
+        _viewByNoteId.Clear();
+        _mixerHeadViews.Clear();
+        foreach (var link in _links) ReleaseLink(link);
+        _links.Clear();
+        foreach (var fade in _fadingHoldViews)
+        {
+            foreach (var view in fade.Notes) ReturnNoteView(view);
+            foreach (var link in fade.Links) ReleaseLink(link);
+            fade.Root.QueueFree();
+        }
+        _fadingHoldViews.Clear();
+        _failedHoldNoteIds.Clear();
+        _resolvedBeforeVisualSpawn.Clear();
+        _effects.ClearPreviewFrame();
+        _latestSpawnSeconds = second;
+        _nextSpawn = After(_notesByTime, second);
+        if (_usesDifferentialScroll)
+        {
+            _differentialSpawnNotes.Clear();
+            for (var i = _nextSpawn; i < _notesByTime.Count; i++) _differentialSpawnNotes.Add(_notesByTime[i]);
+        }
+        // Earlier ordinary bodies are consumed. Only the actual SubNoteId edge that
+        // straddles this time can still draw on each already-started path.
+        _v3Visuals?.Reset(second);
+        foreach (var path in _paths.Values)
+        {
+            if (_v3Visuals is not null || second < path.StartTime || second >= path.EndTime) continue;
+            var next = After(path.Nodes, second);
+            if (next > 0 && next < path.Nodes.Count) SpawnLink(path.Nodes[next - 1], path.Nodes[next]);
+        }
+        SpawnNotes(second, currentBar);
+        UpdateViews(second, currentBar, 0);
+    }
+
+    private static int After(IReadOnlyList<Note> notes, double second)
+    {
+        var lo = 0;
+        var hi = notes.Count;
+        while (lo < hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (notes[mid].Second <= second) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
     private void SpawnNote(Note n, double t, double currentBar)
     {
         var resolved = _resolvedBeforeVisualSpawn.Remove(n.Id);
@@ -212,41 +295,44 @@ public sealed partial class GameplayNoteRenderer
             // TakeNoteView 已负责把视图挂到 _noteRoot（新建/归位），这里不再 AddChild。
             var view = TakeNoteView(n);
 
+            _v3Visuals?.Attach(view);
             view.Position = PositionFor(n, t, currentBar);
             view.SetDepthAlpha(n.Track == Track.Center ? TopFadeAlpha(view.Position.Y) : 1f);
             _viewByNoteId[n.Id] = view;
             _active.Add(view);
         }
-        if (n.SubNoteId != -1 && _noteById.TryGetValue(n.SubNoteId, out var toNote))
+        if (_v3Visuals is null && n.SubNoteId != -1 && _noteById.TryGetValue(n.SubNoteId, out var toNote))
+            SpawnLink(n, toNote);
+    }
+
+    private void SpawnLink(Note from, Note to)
+    {
+        var isHold = from.Type is NoteType.HoldHead or NoteType.HoldNode;
+        var pool = _linkPools[isHold];
+        // Defend against invalid nodes left in an old fade pool.
+        NoteLink? link = null;
+        while (pool.Count > 0)
         {
-            var isHold = n.Type is NoteType.HoldHead or NoteType.HoldNode;
-            var pool = _linkPools[isHold];
-            // 防御：历史版本曾把挂在 fadeRoot 上的连接体入池后被 QueueFree；
-            // 弹到死节点时丢弃换新，不让坏视图进场。
-            NoteLink? link = null;
-            while (pool.Count > 0)
+            var candidate = pool.Pop();
+            if (GodotObject.IsInstanceValid(candidate.Poly))
             {
-                var candidate = pool.Pop();
-                if (GodotObject.IsInstanceValid(candidate.Poly))
-                {
-                    link = candidate;
-                    break;
-                }
+                link = candidate;
+                break;
             }
-            link ??= CreateLink(isHold);
-            link.FromId = n.Id;
-            link.ToId = n.SubNoteId;
-            link.Track = n.Track;
-            link.Frame?.Configure(n, toNote);
-            link.Wa = LinkHalfFor(n);
-            link.Wb = LinkHalfFor(toNote);
-            link.CanRetainGeometry = RetainLinkGeometry && IsRetainableLink(n, toNote);
-            link.BaseColor = LinkColorFor(n);
-            link.Poly.Color = link.BaseColor;
-            if (link.Frame != null) _noteRoot.MoveChild(link.Frame, -1);
-            _noteRoot.MoveChild(link.Poly, -1);
-            _links.Add(link);
         }
+        link ??= CreateLink(isHold);
+        link.FromId = from.Id;
+        link.ToId = to.Id;
+        link.Track = from.Track;
+        link.Frame?.Configure(from, to);
+        link.Wa = LinkHalfFor(from);
+        link.Wb = LinkHalfFor(to);
+        link.CanRetainGeometry = RetainLinkGeometry && IsRetainableLink(from, to);
+        link.BaseColor = LinkColorFor(from);
+        link.Poly.Color = link.BaseColor;
+        if (link.Frame != null) _noteRoot.MoveChild(link.Frame, -1);
+        _noteRoot.MoveChild(link.Poly, -1);
+        _links.Add(link);
     }
 
     private NoteLink CreateLink(bool isHold)
@@ -305,6 +391,7 @@ public sealed partial class GameplayNoteRenderer
 
     public void UpdateViews(double t, double currentBar, double delta)
     {
+        _lastVisualSecond = t;
         _effects.RecycleExpired();
         UpdateResiduals(delta);
         UpdateHoldMissFades(t, currentBar, delta);
@@ -314,7 +401,7 @@ public sealed partial class GameplayNoteRenderer
             var recycle = v.TickTtl(delta) ||
                 (v.Model.Type == NoteType.BarLine && t >= v.Model.Second);
             var startedFallthrough = false;
-            if (!v.IsResolved && !v.IsMissFalling &&
+            if (_v3Motion is null && !v.IsResolved && !v.IsMissFalling &&
                 UsesOrdinaryMissFallthrough(v.Model.Type))
             {
                 var remaining = VisualDistanceFor(v.Model, t, currentBar);
@@ -334,7 +421,7 @@ public sealed partial class GameplayNoteRenderer
                     recycle |= v.AdvanceMissFallthrough(step);
                 }
             }
-            else if (!(v.IsLineAnchored && v.Model.Type == NoteType.HoldHead))
+            else if (_v3Motion is null && !(v.IsLineAnchored && v.Model.Type == NoteType.HoldHead))
                 recycle |= t - v.Model.Second > PostHitViewLifetimeSec;
 
             if (recycle)
@@ -346,16 +433,25 @@ public sealed partial class GameplayNoteRenderer
             }
             // 不按屏幕边界回收：变速期间 note 可能先退出画面，随后再次进入。
             // 已接起的 Hold 由当前路径更新位置和宽度，结束后保留尾端位置淡出。
-            if (v.Model.Type != NoteType.HoldHead || !v.IsResolved ||
-                !_paths.ContainsKey(v.Model.Id))
+            if (!v.IsSettledFading && v.Model.Type == NoteType.HoldHead && _v3Motion is not null &&
+                _paths.TryGetValue(v.Model.Id, out var visualHold) && (!v.IsResolved || t < visualHold.StartTime))
+                UpdateV3HoldHeadGeometry(v, visualHold.BoundsAtRuntime(Math.Min(t, visualHold.EndTime)), t);
+            else if (!v.IsSettledFading && (v.Model.Type != NoteType.HoldHead || !v.IsResolved ||
+                !_paths.ContainsKey(v.Model.Id)))
                 v.Position = v.IsMissFalling || v.IsRecoverableHoldFalling
                     ? _geometry.PositionPastLine(v.Model, v.MissDistancePx)
                     : v.IsLineAnchored
-                        ? _geometry.PositionAt(v.Model, 0f)
+                        ? (_v3Motion is null ? _geometry.PositionAt(v.Model, 0f) : v.Position)
                         : PositionForActiveView(v.Model, t, currentBar);
             v.SetDepthAlpha(v.IsMissFalling || v.IsRecoverableHoldFalling ||
                 v.Model.Track != Track.Center
                 ? 1f : TopFadeAlpha(v.Position.Y));
+        }
+
+        if (_v3Visuals is not null)
+        {
+            _v3Visuals.Update(t, BaseFallSpeedPx * _fallSpeedMultiplier);
+            return;
         }
 
         // 更新链/长条连接体：Hold/Chain 是**刚性形状**整体对着判定线下落
@@ -386,6 +482,7 @@ public sealed partial class GameplayNoteRenderer
         var anchoredEarlyHold = IsEarlyHoldAnchored(link, rA);
         if (anchoredEarlyHold)
             a = _geometry.PositionAt(from, 0f);
+        link.UnclippedStart = link.Track == Track.Center ? a.Y : a.X;
         if (!_geometry.ClipToLine(link.Track, ref a, ref b, ref wa, ref wb))
             return false;
         // Keep clipping authoritative; anything at/past the line, anchored, or fading uses
@@ -499,6 +596,39 @@ public sealed partial class GameplayNoteRenderer
         }
     }
 
+    public delegate bool VisibleSustainBodyVisitor(Note from, Note to, ReadOnlySpan<Vector2> polygon,
+        Vector2 translation, float unclippedStart);
+
+    public delegate bool VisibleV3SustainFaceVisitor(Note from, Note to, ReadOnlySpan<Vector2> polygon,
+        double sourceStart, double sourceEnd);
+
+    /// <summary>Each clipped face supplies its actual monotone source interval for pointer inversion.</summary>
+    public void VisitVisibleV3SustainFaces(VisibleV3SustainFaceVisitor visit) => _v3Visuals?.VisitVisible(visit);
+
+    /// <summary>Body pixels selectable by the authoring stage, excluding the clipped side of the rail.</summary>
+    public Rect2? VisibleBodyBounds(NoteView view)
+    {
+        var body = new Rect2(view.Position - view.BodySize * .5f, view.BodySize);
+        return _v3Visuals is null ? body : _v3Visuals.ClipBodyBounds(view.Model.Track, body);
+    }
+
+    /// <summary>Read normal, visible sustain fills front-to-back, stopping at the first accepted face.
+    /// Vertices are the submitted draw geometry; the caller owns outer viewport clipping.</summary>
+    public void VisitVisibleSustainBodies(VisibleSustainBodyVisitor visit)
+    {
+        if (_v3Visuals is not null)
+        {
+            _v3Visuals.VisitVisible(visit);
+            return;
+        }
+        for (var i = _links.Count - 1; i >= 0; --i)
+        {
+            var link = _links[i];
+            if (link.Poly.Visible && link.Poly.Color.A > 0f && visit(_noteById[link.FromId], _noteById[link.ToId],
+                    link.PolyScratch, link.GeometryTranslation, link.UnclippedStart)) return;
+        }
+    }
+
     private void UpdateHoldMissFades(double t, double currentBar, double delta)
     {
         // 跟随 gameplay 帧推进，因此暂停时也冻结退场动画。
@@ -551,7 +681,11 @@ public sealed partial class GameplayNoteRenderer
         state.Holding && !state.Broken && !state.EndResolved;
 
     public void ResolveNoteView(int noteId, ScoreCategory category, JudgeGrade grade,
-        bool emitEffect = true, HitTiming timing = HitTiming.Exact)
+        bool emitEffect = true, HitTiming timing = HitTiming.Exact) =>
+        ResolveNoteView(noteId, category, grade, emitEffect, timing, null);
+
+    public void ResolveNoteView(int noteId, ScoreCategory category, JudgeGrade grade,
+        bool emitEffect, HitTiming timing, double? geometrySecond)
     {
         if (_failedHoldNoteIds.Contains(noteId) ||
             !_noteById.TryGetValue(noteId, out var note))
@@ -580,32 +714,35 @@ public sealed partial class GameplayNoteRenderer
         {
             // 极早时本体未入场；极晚时本体可能已回收。两者都复用同一在线头部。
             view = TakeNoteView(note);
-            view.Position = _geometry.PositionAt(note, 0f);
+            _v3Visuals?.Attach(view);
+            view.Position = EffectAnchorAt(note, geometrySecond);
             view.SetDepthAlpha(1f);
             _viewByNoteId[note.Id] = view;
             _active.Add(view);
         }
         if (view != null)
         {
-            if (missFallthrough)
-                view.BeginMissFallthrough(
-                    _geometry.DistancePastJudgeLine(note.Track, view.Position));
+            if (missFallthrough && _v3Motion is not null)
+                view.BeginSettledFade(HoldMissFadeDurationSec);
+            else if (missFallthrough)
+                view.BeginMissFallthrough(_geometry.DistancePastJudgeLine(note.Track, view.Position));
             else if (keepsLineHead)
             {
                 view.AnchorToJudgeLine();
                 view.MarkJudged(accent,
                     category == ScoreCategory.HoldStart ? -1f : 0.25f);
-                view.Position = _geometry.PositionAt(note, 0f);
+                view.Position = EffectAnchorAt(note, geometrySecond);
                 if (category == ScoreCategory.HoldStart &&
                     _readSustain(note.Id) is { } state)
                 {
                     var bounds = state.Path.BoundsAt(state.LastContactUpdateTime);
-                    _geometry.UpdateSustainHeadGeometry(view, bounds, bounds.Center);
+                    if (_v3Motion is not null) UpdateV3HoldHeadGeometry(view, bounds, _lastVisualSecond);
+                    else _geometry.UpdateSustainHeadGeometry(view, bounds, bounds.Center);
                 }
             }
             else if (!isMiss && !view.IsResolved && _settings.HitResidualMs > 0 &&
                 note.Type is NoteType.Tap or NoteType.ExTap or NoteType.Drag)
-                EmitHitResidual(view, note);
+                EmitHitResidual(view, note, geometrySecond);
             else
                 RecycleNoteViewImmediately(note.Id);
         }
@@ -617,7 +754,7 @@ public sealed partial class GameplayNoteRenderer
 
         var size = SizeFor(note);
         var effectKind = HitEffectKindFor(note.Type);
-        var effectPosition = _geometry.PositionAt(note, 0f);
+        var effectPosition = EffectAnchorAt(note, geometrySecond);
         var effectRotation = note.Track == Track.Center ? 0f : Mathf.Pi * 0.5f;
         var effectStrength = isMine || fixedPerfectEffect ? 1f : grade switch
         {
@@ -692,11 +829,11 @@ public sealed partial class GameplayNoteRenderer
     /// 命中残影固定在判定线上：early/late 时本体并不在线上，而 bloom/粒子已经用
     /// _geometry.PositionAt(note, 0f) 作为锚点，残影跟随同一位置才不会错位。
     /// </summary>
-    private void EmitHitResidual(NoteView view, Note note)
+    private void EmitHitResidual(NoteView view, Note note, double? geometrySecond)
     {
         _viewByNoteId.Remove(note.Id);
         _active.Remove(view);
-        view.Position = _geometry.PositionAt(note, 0f);
+        view.Position = EffectAnchorAt(note, geometrySecond);
         view.SetDepthAlpha(1f);
         view.BeginResidual(_settings.HitResidualSeconds);
         view.ZIndex = 2;

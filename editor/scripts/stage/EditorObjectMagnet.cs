@@ -3,6 +3,7 @@ using DynamiteUniverse.ChartEditor.Core;
 using DynamiteUniverse.Game;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Chart.V3;
 
 namespace DynamiteUniverse.Editor;
 
@@ -32,11 +33,13 @@ internal sealed class EditorObjectMagnet
             foreach (var note in notes)
                 if (excluded.Contains(note.Id) && note.V2Metadata is { } excludedSource)
                     _excludedParents.Add(excludedSource.ParentSourceId);
+        var motion = V3MotionMap.For(metadata);
+        var movingOffset = motion?.PositionOffset(moving, time) ?? 0;
         var middle = GameplayVisualMapper.PositionAt(moving, (float)remaining);
         var original = moving.Position + moving.Width / 2;
         var unit = moving.Track == Track.Center ? GameplayStageGeometry.CenterUnitPx : GameplayStageGeometry.SideUnitPx;
-        middle += moving.Track == Track.Center ? new Vector2((float)((center - original) * unit), 0)
-            : new Vector2(0, (float)(-(center - original) * unit));
+        middle += moving.Track == Track.Center ? new Vector2((float)((center + movingOffset - original) * unit), 0)
+            : new Vector2(0, (float)(-(center + movingOffset - original) * unit));
         var size = GameplayVisualMapper.SizeFor(moving.Type, moving.Track, width);
         var half = (moving.Track == Track.Center ? size.X : size.Y) / 2;
         var widthSize = GameplayVisualMapper.SizeFor(moving.Type, moving.Track, 1);
@@ -49,10 +52,12 @@ internal sealed class EditorObjectMagnet
                 excludedParent is not null && note.V2Metadata?.ParentSourceId == excludedParent ||
                 note.V2Metadata is not { } source || _excludedParents.Contains(source.ParentSourceId) || !metadata.RuntimeIdsBySourceId.ContainsKey(source.SourceId) ||
                 note.Type == NoteType.BarLine) continue;
-            var distance = VisualScrollMath.DistancePixels(note.Second, time, GameplayStageGeometry.BaseFallSpeedPx,
-                metadata.ScrollMap.RuntimeSpeedAt(note.BarTime), speed, source.ScrollSpeedMultiplier);
-            if (distance < -60 || distance > GameplayStageGeometry.PreviewTravelPx(note.Track) + 60) continue;
-            var target = GameplayVisualMapper.PositionAt(note, (float)distance);
+            var distance = motion is null ? VisualScrollMath.DistancePixels(note.Second, time, GameplayStageGeometry.BaseFallSpeedPx,
+                metadata.ScrollMap.RuntimeSpeedAt(note.BarTime), speed, source.ScrollSpeedMultiplier) :
+                V3EditorStageProjection.Distance(motion, note, note.Second, time, speed);
+            if (distance < (motion is null ? -60 : 0) || distance > GameplayStageGeometry.PreviewTravelPx(note.Track) + 60 ||
+                motion is not null && note.Second < time) continue;
+            var target = GameplayVisualMapper.PositionAt(motion is null ? note : V3EditorStageProjection.DisplayAt(note, motion, time), (float)distance);
             if (!VisibleDesignRect.HasPoint(target)) continue;
             var cross = moving.Track == Track.Center ? Math.Abs(target.Y - middle.Y) : Math.Abs(target.X - middle.X);
             if (cross * Scale > 96) continue;

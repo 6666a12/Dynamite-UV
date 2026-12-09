@@ -1,5 +1,6 @@
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Chart.V3;
 using G = DynamiteUniverse.Shared.Chart.GameplayStageGeometry;
 
 namespace DynamiteUniverse.ChartEditor.Core;
@@ -55,6 +56,8 @@ public sealed class EditorStaticStagePlan
     private IReadOnlyList<Note> _notes = [];
     private V2RuntimeChartMetadata? _metadata;
     private Index? _index;
+    private V3MotionMap? _motion;
+    private readonly V3EditorStaticSustain _v3Sustain = new();
     private (EditorStaticViewport View, double Second, double Player) _last;
     private readonly List<EditorStaticPoint> _bodies = [];
     private readonly List<EditorStaticSegment> _links = [];
@@ -69,6 +72,7 @@ public sealed class EditorStaticStagePlan
         _notes = notes;
         _metadata = metadata;
         _index = null;
+        _motion = V3MotionMap.For(metadata);
     }
 
     /// <returns>True only when the host needs to reconcile its retained visuals.</returns>
@@ -83,11 +87,22 @@ public sealed class EditorStaticStagePlan
         EntriesTested = 0;
         foreach (var block in _index.Blocks)
         {
-            if (!block.MightDraw(view, second, player)) continue;
+            if (_motion is null && !block.MightDraw(view, second, player)) continue;
             for (int i = block.Start; i < block.End; i++)
             {
                 EntriesTested++;
                 ref readonly var e = ref _index.Points[i];
+                if (_motion is { } motion)
+                {
+                    if (e.Body && e.Note.Second >= second)
+                    {
+                        var remaining = (float)V3EditorStageProjection.Distance(motion, e.Note, e.Note.Second, second, player);
+                        if (remaining >= -e.Reach && view.MightDraw(e.Note.Track, remaining, remaining, e.Reach, false))
+                            _bodies.Add(new(V3EditorStageProjection.DisplayAt(e.Note, motion, second), remaining));
+                    }
+                    if (e.Next >= 0) _v3Sustain.Add(e.Note, _index.Points[e.Next].Note, motion, _metadata, view, second, player, _links);
+                    continue;
+                }
                 var from = e.Project(second, player);
                 if (e.Body && view.MightDraw(e.Note.Track, from.Remaining, from.Remaining, e.Reach, false))
                     _bodies.Add(from);

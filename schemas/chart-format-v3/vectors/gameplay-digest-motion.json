@@ -1,0 +1,208 @@
+{
+  "package": "examples/motion-pack",
+  "algorithm": "gameplay-v1",
+  "packId": "motion.fixture",
+  "chartId": "motion",
+  "rulesetId": "dynamite-uv-ruleset-3.0",
+  "audioSha256": "c445f452f82fe49f42255d38b2535a5eddafa9355464e2d4a6f2fa41f4579a0d",
+  "gameplayDigest": "197259d3a94b5835bd4c372bfcb2007b671d4c7185e9587757c669a2fd953a6a",
+  "projection": {
+    "rulesetId": "dynamite-uv-ruleset-3.0",
+    "judgePreset": "hard",
+    "audio": {
+      "sha256": "c445f452f82fe49f42255d38b2535a5eddafa9355464e2d4a6f2fa41f4579a0d"
+    },
+    "timing": {
+      "bpms": [
+        {
+          "time": {
+            "bar": 0,
+            "numerator": 0,
+            "denominator": 1
+          },
+          "bpm": 120
+        },
+        {
+          "time": {
+            "bar": 1,
+            "numerator": 1,
+            "denominator": 2
+          },
+          "bpm": 150
+        }
+      ],
+      "audioOffsetSec": 0
+    },
+    "scrollSpeeds": [
+      {
+        "time": {
+          "bar": 0,
+          "numerator": 0,
+          "denominator": 1
+        },
+        "value": -1,
+        "curveToNext": "hold"
+      },
+      {
+        "time": {
+          "bar": 1,
+          "numerator": 0,
+          "denominator": 1
+        },
+        "value": 0,
+        "curveToNext": "hold"
+      },
+      {
+        "time": {
+          "bar": 1,
+          "numerator": 1,
+          "denominator": 2
+        },
+        "value": 1
+      }
+    ],
+    "notes": {
+      "left": [],
+      "center": [
+        {
+          "type": "tap",
+          "time": {
+            "bar": 1,
+            "numerator": 1,
+            "denominator": 2
+          },
+          "center": 2,
+          "width": 1,
+          "speedKeys": [
+            {
+              "offset": {
+                "numerator": -1,
+                "denominator": 2
+              },
+              "value": -1,
+              "curveToNext": "custom",
+              "customExpr": "(t*t)"
+            },
+            {
+              "offset": {
+                "numerator": 1,
+                "denominator": 4
+              },
+              "value": 1
+            }
+          ],
+          "positionKeys": [
+            {
+              "offset": {
+                "numerator": -1,
+                "denominator": 4
+              },
+              "value": -1,
+              "curveToNext": "easeInOutSine"
+            },
+            {
+              "offset": {
+                "numerator": 0,
+                "denominator": 1
+              },
+              "value": 0
+            }
+          ]
+        },
+        {
+          "type": "hold",
+          "time": {
+            "bar": 2,
+            "numerator": 0,
+            "denominator": 1
+          },
+          "center": 2.5,
+          "width": 1.25,
+          "speedKeys": [
+            {
+              "offset": {
+                "numerator": -1,
+                "denominator": 4
+              },
+              "value": -1,
+              "curveToNext": "hold"
+            },
+            {
+              "offset": {
+                "numerator": 1,
+                "denominator": 8
+              },
+              "value": 1
+            }
+          ],
+          "positionKeys": [
+            {
+              "offset": {
+                "numerator": 0,
+                "denominator": 1
+              },
+              "value": 0,
+              "curveToNext": "linear"
+            },
+            {
+              "offset": {
+                "numerator": 1,
+                "denominator": 2
+              },
+              "value": 0.5
+            }
+          ],
+          "headPositionKeys": [
+            {
+              "offset": {
+                "numerator": -1,
+                "denominator": 8
+              },
+              "value": -0.25,
+              "curveToNext": "linear"
+            },
+            {
+              "offset": {
+                "numerator": 0,
+                "denominator": 1
+              },
+              "value": 0
+            }
+          ],
+          "nodes": [
+            {
+              "time": {
+                "bar": 2,
+                "numerator": 1,
+                "denominator": 2
+              },
+              "center": 3,
+              "width": 1,
+              "judge": true,
+              "positionKeys": [
+                {
+                  "offset": {
+                    "numerator": -1,
+                    "denominator": 4
+                  },
+                  "value": 0.5,
+                  "curveToNext": "linear"
+                },
+                {
+                  "offset": {
+                    "numerator": 0,
+                    "denominator": 1
+                  },
+                  "value": 0
+                }
+              ]
+            }
+          ],
+          "curveToNext": "linear"
+        }
+      ],
+      "right": []
+    }
+  },
+  "canonicalJson": "{\"audio\":{\"sha256\":\"c445f452f82fe49f42255d38b2535a5eddafa9355464e2d4a6f2fa41f4579a0d\"},\"judgePreset\":\"hard\",\"notes\":{\"center\":[{\"center\":2,\"positionKeys\":[{\"curveToNext\":\"easeInOutSine\",\"offset\":{\"denominator\":4,\"numerator\":-1},\"value\":-1},{\"offset\":{\"denominator\":1,\"numerator\":0},\"value\":0}],\"speedKeys\":[{\"curveToNext\":\"custom\",\"customExpr\":\"(t*t)\",\"offset\":{\"denominator\":2,\"numerator\":-1},\"value\":-1},{\"offset\":{\"denominator\":4,\"numerator\":1},\"value\":1}],\"time\":{\"bar\":1,\"denominator\":2,\"numerator\":1},\"type\":\"tap\",\"width\":1},{\"center\":2.5,\"curveToNext\":\"linear\",\"headPositionKeys\":[{\"curveToNext\":\"linear\",\"offset\":{\"denominator\":8,\"numerator\":-1},\"value\":-0.25},{\"offset\":{\"denominator\":1,\"numerator\":0},\"value\":0}],\"nodes\":[{\"center\":3,\"judge\":true,\"positionKeys\":[{\"curveToNext\":\"linear\",\"offset\":{\"denominator\":4,\"numerator\":-1},\"value\":0.5},{\"offset\":{\"denominator\":1,\"numerator\":0},\"value\":0}],\"time\":{\"bar\":2,\"denominator\":2,\"numerator\":1},\"width\":1}],\"positionKeys\":[{\"curveToNext\":\"linear\",\"offset\":{\"denominator\":1,\"numerator\":0},\"value\":0},{\"offset\":{\"denominator\":2,\"numerator\":1},\"value\":0.5}],\"speedKeys\":[{\"curveToNext\":\"hold\",\"offset\":{\"denominator\":4,\"numerator\":-1},\"value\":-1},{\"offset\":{\"denominator\":8,\"numerator\":1},\"value\":1}],\"time\":{\"bar\":2,\"denominator\":1,\"numerator\":0},\"type\":\"hold\",\"width\":1.25}],\"left\":[],\"right\":[]},\"rulesetId\":\"dynamite-uv-ruleset-3.0\",\"scrollSpeeds\":[{\"curveToNext\":\"hold\",\"time\":{\"bar\":0,\"denominator\":1,\"numerator\":0},\"value\":-1},{\"curveToNext\":\"hold\",\"time\":{\"bar\":1,\"denominator\":1,\"numerator\":0},\"value\":0},{\"time\":{\"bar\":1,\"denominator\":2,\"numerator\":1},\"value\":1}],\"timing\":{\"audioOffsetSec\":0,\"bpms\":[{\"bpm\":120,\"time\":{\"bar\":0,\"denominator\":1,\"numerator\":0}},{\"bpm\":150,\"time\":{\"bar\":1,\"denominator\":2,\"numerator\":1}}]}}"
+}

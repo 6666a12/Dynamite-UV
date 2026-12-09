@@ -17,13 +17,19 @@ internal static class V2Integration
     {
         if (mode == ChartLoadMode.LegacyDirect)
         {
-            if (pack.IsV2)
-                throw new InvalidOperationException("legacy-direct cannot decode an explicit v2 package");
+            if (pack.HasStrictFormat)
+                throw new InvalidOperationException("legacy-direct cannot decode an explicit v2/v3 package");
             return LoadLegacyDirect(pack, diff);
         }
-        if (pack.IsV2)
+        if (pack.HasStrictFormat)
         {
-            var snapshot = LoadStrictV2(pack, diff);
+            if (pack.IsV3)
+            {
+                if (mode == ChartLoadMode.V2)
+                    throw new InvalidDataException("The v2-only loading mode cannot open a v3 package.");
+                pack.RequireV3LocalApproval();
+            }
+            var snapshot = LoadStrictPackage(pack, diff);
             return AdaptShared(snapshot.Chart, PresetFor(diff.Difficulty), snapshot.Audio);
         }
 
@@ -43,12 +49,11 @@ internal static class V2Integration
 
     private sealed record LoadedAudioSnapshot(V2LoadedPackageChart Chart, AudioStream? Audio);
 
-    private static LoadedAudioSnapshot LoadStrictV2(ChartPack pack, ChartDiff diff)
+    private static LoadedAudioSnapshot LoadStrictPackage(ChartPack pack, ChartDiff diff)
     {
-        // res:// 是 Godot 虚拟文件系统：Android 导出里它在 PCK 内，System.IO 完全不可见
-        // （GlobalizePath 给出的 OS 路径不存在），必须走 FileAccess/ResourceLoader 的虚拟分支。
+        // res:// is a Godot VFS; exported audio may exist only as a ResourceLoader remap.
         if (pack.DirPath.StartsWith("res://", StringComparison.Ordinal))
-            return LoadStrictV2Virtual(pack, diff);
+            return LoadStrictVirtual(pack, diff);
 
         AudioStream? audio = null;
         var loaded = SharedV2Integration.LoadStrict(ProjectSettings.GlobalizePath(pack.DirPath),
@@ -57,10 +62,12 @@ internal static class V2Integration
                 audio = Res.DecodeAudioSnapshot(path, bytes, sha256);
                 var duration = audio.GetLength();
                 return duration > 0.0 ? duration : null;
-            });
+            }, expectedFormatVersion: ExpectedVersion(pack));
         return new LoadedAudioSnapshot(loaded, audio ??
-            throw new InvalidDataException("Strict v2 loading did not prepare an audio stream."));
+            throw new InvalidDataException("Strict package loading did not prepare an audio stream."));
     }
+
+    private static int ExpectedVersion(ChartPack pack) => pack.IsV3 ? V2Format.MotionVersion : V2Format.FormatVersion;
 
     /// <summary>
     /// res:// 包的 v2 加载：全程 Godot FileAccess/ResourceLoader，不碰 System.IO。
@@ -68,23 +75,31 @@ internal static class V2Integration
     /// digest 按空音频计算。desktop 的 res:// 也走这条路，两端身份一致；
     /// 正式分发的谱面包永远从 user:// 加载（文件系统版），digest 含完整音频。
     /// </summary>
-    private static LoadedAudioSnapshot LoadStrictV2Virtual(ChartPack pack, ChartDiff diff)
+    private static LoadedAudioSnapshot LoadStrictVirtual(ChartPack pack, ChartDiff diff)
     {
         string Join(string relative) => $"{pack.DirPath}/{relative}";
         string ReadText(string relative)
         {
             var path = Join(relative);
-            if (!Res.WithVirtualFileAccess(() => Godot.FileAccess.FileExists(path)))
+            if (!Res.WithVirtualFileAccess(() => (!pack.IsV3 || ChartPack.IsUnlinkedV3Resource(path)) &&
+                Godot.FileAccess.FileExists(path)))
                 throw new InvalidDataException($"v2 package file '{path}' does not exist");
             return Res.WithVirtualFileAccess(() => Godot.FileAccess.GetFileAsString(path));
         }
 
         var metaJson = ReadText("meta.json");
         var semanticPack = V2JsonDecoder.DecodePack(metaJson, Join("meta.json"));
+        if (semanticPack.FormatVersion != ExpectedVersion(pack))
+            throw new InvalidDataException("The scanned package format changed; rescan the library before playing.");
         var entry = semanticPack.Charts.FirstOrDefault(item =>
             string.Equals(item.Id, diff.ChartId, StringComparison.Ordinal)) ??
             throw new InvalidDataException(
                 $"chart ID '{diff.ChartId}' is not declared by the pack");
+        if (pack.IsV3)
+            foreach (var declaration in semanticPack.Charts)
+                if (!ReferenceEquals(entry, declaration))
+                    V2PackageValidator.RequireSupportedChartVersion(semanticPack,
+                        V2JsonDecoder.DecodeChart(ReadText(declaration.File), Join(declaration.File)), Join(declaration.File));
         var audio = semanticPack.ResolveAudio(entry);
         var audioPath = Join(audio);
         var loaded = SharedV2Integration.LoadStrict(metaJson, ReadText(entry.File), diff.ChartId,
@@ -97,7 +112,8 @@ internal static class V2Integration
         {
             LoadChart = _ => loaded.SemanticChart,
             FileExists = relative => Res.WithVirtualFileAccess(() =>
-                Godot.FileAccess.FileExists(Join(relative)) || ResourceLoader.Exists(Join(relative))),
+                (!pack.IsV3 || ChartPack.IsUnlinkedV3Resource(Join(relative))) &&
+                (Godot.FileAccess.FileExists(Join(relative)) || ResourceLoader.Exists(Join(relative)))),
             ValidateResolvedAudio = (_, relative) => stream = Res.LoadAudio(Join(relative)) ??
                 throw new InvalidDataException($"Unsupported or undecodable v2 audio '{relative}'."),
             AudioDurationSeconds = _ => stream!.GetLength() is > 0.0 and var duration ? duration : null,

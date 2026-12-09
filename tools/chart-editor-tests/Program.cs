@@ -14,6 +14,7 @@ internal static class Program
             if (args.SequenceEqual(["--editable-save"])) { EditorConflictTests.Run(); return 0; }
             if (args.SequenceEqual(["--preview-audio"])) { EditorPreviewAudioTests.Run(); return 0; }
             if (args.SequenceEqual(["--stage-static-tests"])) { EditorStaticStageTests.Run(); return 0; }
+            if (args.SequenceEqual(["--v3-authoring"])) { V3EditorAuthoringTests.Run(); return 0; }
             if (args.SequenceEqual(["--stage-static-benchmark"])) { EditorStaticStageBenchmark.Run(); return 0; }
             if (args.Length == 3 && args[0] == "--verify-persistence-child")
             {
@@ -58,6 +59,7 @@ internal static class Program
             EditorPathTests.TestPathEditingCommands();
             EditorPathTests.TestPathProjection();
             EditorPathTests.TestPathNodeInsertion();
+            StagePathAddRequestTests.Run();
             EditorCommandTests.TestScrollEditingCommands();
             ChartOffsetNudgeTests.Run();
             EditorDocumentTests.TestUndoFollowsOwningChart();
@@ -87,6 +89,7 @@ internal static class Program
             EditorAutoTimelineTests.Run();
             StagePlacementDraftTests.Run();
             EditorCreateRequestTests.Run();
+            V3EditorAuthoringTests.Run();
             Console.WriteLine("EDITOR TESTS PASS");
             return 0;
         }

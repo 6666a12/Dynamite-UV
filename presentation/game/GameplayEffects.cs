@@ -107,6 +107,27 @@ internal sealed class GameplayEffects(Node2D noteRoot, IGameplayVisualSettings s
         }
     }
 
+    // An editor seek clears transients silently. Unlike ordinary release this does not let old
+    // particles linger at the new clock, and it keeps native objects for the next wheel step.
+    internal void ClearPreviewFrame()
+    {
+        foreach (var bloom in _activeBlooms) { bloom.ResetForPool(); _bloomPool.Push(bloom); }
+        _activeBlooms.Clear();
+        foreach (var particles in _activeHitParticles) { particles.ResetForPool(); _hitParticlePool.Push(particles); }
+        _activeHitParticles.Clear();
+        while (_effectOwners.Count > 0) ReleaseContactEffect(_effectOwners[^1]);
+        foreach (var owner in _particleOwners)
+        {
+            var particles = owner.ContactParticles!;
+            owner.ContactParticles = null;
+            particles.ResetForPool();
+            _sustainParticlePool.Push(particles);
+        }
+        _particleOwners.Clear();
+        foreach (var particles in _drainingParticles) { particles.ResetForPool(); _sustainParticlePool.Push(particles); }
+        _drainingParticles.Clear();
+    }
+
     internal void UpdateSustainEffect(SustainPath path, bool connected,
         NoteBounds bounds, double position)
     {

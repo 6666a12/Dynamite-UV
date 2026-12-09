@@ -19,7 +19,7 @@ public sealed class StagePlacementDraft
         Time = time;
         Center = center;
         Width = width;
-        TailTime = time;
+        TailTime = MinimumTailTime = time;
         _baseWidth = width;
         _anchorPointerCenter = pointerCenter;
     }
@@ -35,8 +35,10 @@ public sealed class StagePlacementDraft
 
     /// <summary>Candidate Hold tail time; meaningful once <see cref="TailStage"/> is true.</summary>
     public ExactBarTime TailTime { get; private set; }
+    public ExactBarTime MinimumTailTime { get; private set; }
 
     public bool TailStage { get; private set; }
+    public bool CanCommitTail => TailStage && TailTime >= MinimumTailTime;
 
     /// <summary>
     /// Signed quadratic width response: delta is measured against the initial pointer centre, so
@@ -58,20 +60,17 @@ public sealed class StagePlacementDraft
     {
         ValidateGrid(gridDivisor);
         TailStage = true;
-        TailTime = MinimumTail(gridDivisor);
+        TailTime = MinimumTailTime = MinimumTail(gridDivisor);
     }
 
-    /// <summary>
-    /// Re-targets the Hold tail. The candidate is clamped so the tail never lands on or before the
-    /// head: the minimum legal tail is Time + 1/gridDivisor, strictly greater than the head.
-    /// No-op until <see cref="BeginTail"/> has run.
-    /// </summary>
+    /// <summary>Keeps the actual candidate for feedback. An earlier target is not a commit
+    /// at the minimum; wait for a valid target while preserving the fixed head and width.</summary>
     public void UpdateTail(ExactBarTime candidate, int gridDivisor)
     {
         ValidateGrid(gridDivisor);
         if (!TailStage) return;
-        var minimum = MinimumTail(gridDivisor);
-        TailTime = candidate > minimum ? candidate : minimum;
+        MinimumTailTime = MinimumTail(gridDivisor);
+        TailTime = candidate;
     }
 
     public void AlignWidth(double width)

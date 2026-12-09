@@ -85,7 +85,7 @@ public static class GameSession
     // and legacy-direct charts retain the normal preload policy.
     private static bool NeedsFreshRecording(ChartPack pack, LoadedChart? loaded = null) =>
         !Video.VideoCaptureInvocation.Active && !pack.DirPath.StartsWith("res://", StringComparison.Ordinal) &&
-        (pack.IsV2 || loaded?.V2Pack is not null);
+        (pack.HasStrictFormat || loaded?.V2Pack is not null);
 
     internal static LoadedChart? GetPreloadForNewSelection(ChartPack pack, ChartDiff diff) =>
         NeedsFreshRecording(pack) ? null : GetPreload(pack, diff);

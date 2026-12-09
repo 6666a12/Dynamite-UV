@@ -10,27 +10,26 @@ internal sealed class ShellChartEditor(
     Action documentChanged,
     Action<string> report)
 {
-    public void PlaceNote(EditorDocument? document, JsonElement data)
+    // The caller publishes the receipt and chart snapshot in order after the command commits.
+    public (StagePlacementIntent? Intent, string? Error) PlaceNote(EditorDocument document, JsonElement data)
     {
-        if (document is null) return;
         try
         {
-            var type = (V2NoteType)data.GetProperty("type").GetInt32();
-            var track = (EditorTrack)data.GetProperty("track").GetInt32();
-            if (!Enum.IsDefined(type) || !Enum.IsDefined(track))
-                throw new InvalidOperationException("Invalid Note type or track.");
-            var rawTime = ExactTime(data.GetProperty("bar").GetDouble());
-            var rawTail = ExactTime(data.GetProperty("tailBar").GetDouble());
-            var snap = !data.TryGetProperty("snap", out var snapValue) || snapValue.GetBoolean();
-            var time = snap ? document.Snap(rawTime) : rawTime;
-            var tail = snap ? document.Snap(rawTail) : rawTail;
-            var id = new CanvasAuthoringController(document).AddNote(type, track, time,
-                data.GetProperty("center").GetDouble(), data.GetProperty("width").GetDouble(),
-                type is V2NoteType.Hold or V2NoteType.Mixer ? tail : null);
-            documentChanged();
-            report(text.Format("Message.NotePlaced", id, ExactBarTimeText.Format(time)));
+            var intent = StagePlacementIntent.Read(data);
+            var type = (V2NoteType)intent.Type;
+            var track = (EditorTrack)intent.Track;
+            if (intent.RequestId <= 0 || !Enum.IsDefined(type) || !Enum.IsDefined(track))
+                throw new InvalidOperationException("Invalid placement request, Note type or track.");
+            var id = new CanvasAuthoringController(document).AddNote(type, track, intent.Time,
+                intent.Center, intent.Width, type is V2NoteType.Hold or V2NoteType.Mixer ? intent.TailTime : null);
+            report(text.Format("Message.NotePlaced", id, ExactBarTimeText.Format(intent.Time)));
+            return (intent, null);
         }
-        catch (Exception ex) { report(ex.Message); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            report(ex.Message);
+            return (null, ex.Message);
+        }
     }
 
     public void AddPathNode(EditorDocument? document, JsonElement data)
@@ -38,14 +37,20 @@ internal sealed class ShellChartEditor(
         if (document is null) return;
         try
         {
-            var noteId = data.GetProperty("noteId").GetString()!;
+            var (noteId, time) = StagePathAddRequest.Read(data);
             var note = document.SelectedChart.Notes.Single(item => item.Id == noteId);
-            var time = document.Snap(ExactTime(data.GetProperty("bar").GetDouble()));
+            var next = note.Nodes.FindIndex(node => node.Time >= time);
+            // Double-click inserts in a body, never on an existing point or past the tail.
+            // In particular, an unlucky grid hit must not extend a path silently.
+            if (time <= note.Time || next < 0 || note.Nodes[next].Time == time)
+                throw new InvalidOperationException("Choose a time strictly between two existing path points.");
+            if (document.FormatVersion == V2Format.MotionVersion && (note.Nodes[next].PositionKeys.Count != 0 ||
+                (next == 0 ? note.HeadPositionKeys : note.Nodes[next - 1].PositionKeys).Count != 0))
+            { report(text["Placement.V3PathInsert"]); return; }
+            var curve = next == 0 ? note.CurveToNext : note.Nodes[next - 1].CurveToNext;
+            if (curve == V2PathCurve.Custom) { report(text["Curve.Insert"]); return; }
             var shape = EditorPathProjection.ShapeOf(note);
             var (center, width) = EditorPathProjection.Sample(shape, time, document.SelectedChart.CurveCache);
-            var previous = note.Nodes.LastOrDefault(node => node.Time < time);
-            var curve = previous?.CurveToNext ?? (previous is null && note.Time < time ? note.CurveToNext : null);
-            if (curve == V2PathCurve.Custom) { report(text["Curve.Insert"]); return; }
             var id = new CanvasAuthoringController(document).AddPathNode(noteId, time, center, width,
                 curve, note.Type == V2NoteType.Hold ? true : null);
             documentChanged();
@@ -217,9 +222,14 @@ internal sealed class ShellChartEditor(
                 ExactTime(data.GetProperty("startBar").GetDouble());
             var centerDelta = data.GetProperty("endCenter").GetDouble() -
                 data.GetProperty("startCenter").GetDouble();
-            var ids = selectedIds.Contains(noteId) ? selectedIds.Distinct().ToArray() : new[] { noteId };
-            var notes = ids.Select(id => document.SelectedChart.Notes.Single(note => note.Id == id)).ToArray();
-            var anchor = notes.Single(note => note.Id == noteId);
+            var ids = data.TryGetProperty("noteIds", out var members)
+                ? members.EnumerateArray().Select(item => item.GetString() ?? throw new InvalidDataException("Missing move member ID."))
+                    .Distinct(StringComparer.Ordinal).ToArray()
+                : selectedIds.Contains(noteId) ? selectedIds.Distinct().ToArray() : [noteId];
+            if (!ids.Contains(noteId, StringComparer.Ordinal)) throw new InvalidDataException("Move anchor is not a member of its preview.");
+            var lookup = document.SelectedChart.Notes.ToDictionary(note => note.Id, StringComparer.Ordinal);
+            var notes = ids.Select(id => lookup[id]).ToArray();
+            var anchor = lookup[noteId];
             var positionStep = data.TryGetProperty("positionStep", out var step) ? step.GetDouble() : 0d;
             centerDelta = EditorStagePlacement.ResolvePositionDelta(anchor.Center, centerDelta, positionStep);
             var snap = !data.TryGetProperty("snap", out var snapValue) || snapValue.GetBoolean();

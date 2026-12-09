@@ -5,11 +5,12 @@ namespace DynamiteUniverse.Game;
 /// <summary>Converts strict shared v2 metadata into stable client directory models.</summary>
 internal static class V2ChartMetadataAdapter
 {
-    public static ChartPack ToChartPack(string dirPath, V2Pack pack) => new()
+    public static ChartPack ToChartPack(string dirPath, V2Pack pack, string? approvedV3ScanRoot) => new()
     {
-        PackageFormat = ChartPackageFormat.V2,
-        Format = V2Format.PackFormat,
-        FormatVersion = V2Format.FormatVersion,
+        PackageFormat = pack.FormatVersion == V2Format.MotionVersion ? ChartPackageFormat.V3 : ChartPackageFormat.V2,
+        ApprovedV3ScanRoot = approvedV3ScanRoot,
+        Format = pack.Format,
+        FormatVersion = pack.FormatVersion,
         Revision = pack.Revision,
         Id = pack.Id,
         Title = pack.Title,

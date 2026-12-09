@@ -24,7 +24,7 @@ public static class V2JsonEncoder
         {
             writer.WriteStartObject();
             writer.WriteString("format", V2Format.PackFormat);
-            writer.WriteNumber("formatVersion", V2Format.FormatVersion);
+            writer.WriteNumber("formatVersion", pack.FormatVersion);
             if (pack.FormatMinor != 0) writer.WriteNumber("formatMinor", pack.FormatMinor);
             writer.WriteString("id", pack.Id);
             writer.WriteNumber("revision", pack.Revision);
@@ -57,7 +57,7 @@ public static class V2JsonEncoder
         {
             writer.WriteStartObject();
             writer.WriteString("format", V2Format.ChartFormat);
-            writer.WriteNumber("formatVersion", V2Format.FormatVersion);
+            writer.WriteNumber("formatVersion", chart.FormatVersion);
             if (chart.FormatMinor != 0) writer.WriteNumber("formatMinor", chart.FormatMinor);
             writer.WriteString("chartId", chart.ChartId);
             writer.WriteNumber("audioOffsetSec", CanonicalZero(chart.AudioOffsetSec));
@@ -168,11 +168,14 @@ public static class V2JsonEncoder
         writer.WriteNumber("width", CanonicalZero(note.Width));
         if (note.ScrollSpeedMultiplier != 1.0)
             writer.WriteNumber("scrollSpeedMultiplier", CanonicalZero(note.ScrollSpeedMultiplier));
+        WriteMotionKeys(writer, "speedKeys", note.SpeedKeys);
+        WriteMotionKeys(writer, "positionKeys", note.PositionKeys);
         if (note is V2PathNote path)
         {
             if (path.Nodes.Count == 0)
                 throw new InvalidOperationException($"Path note '{path.Id}' requires nodes.");
             WriteCurve(writer, V2GameplayDigest.PathCurveName(path.CurveToNext ?? V2PathCurve.Linear), path.CustomExpr);
+            WriteMotionKeys(writer, "headPositionKeys", path.HeadPositionKeys);
             writer.WritePropertyName("nodes");
             writer.WriteStartArray();
             for (var index = 0; index < path.Nodes.Count; index++)
@@ -190,6 +193,7 @@ public static class V2JsonEncoder
         WriteTime(writer, node.Time);
         writer.WriteNumber("center", CanonicalZero(node.Center));
         writer.WriteNumber("width", CanonicalZero(node.Width));
+        WriteMotionKeys(writer, "positionKeys", node.PositionKeys);
         if (!isTail)
             WriteCurve(writer, V2GameplayDigest.PathCurveName(node.CurveToNext ?? V2PathCurve.Linear), node.CustomExpr);
         if (type == V2NoteType.Hold)
@@ -199,6 +203,28 @@ public static class V2JsonEncoder
             writer.WriteBoolean("judge", isTail ? true : node.Judge.Value);
         }
         writer.WriteEndObject();
+    }
+
+    private static void WriteMotionKeys(Utf8JsonWriter writer, string name, IReadOnlyList<V3MotionKey> keys)
+    {
+        if (keys.Count == 0) return;
+        writer.WritePropertyName(name);
+        writer.WriteStartArray();
+        for (var i = 0; i < keys.Count; i++)
+        {
+            var key = keys[i];
+            writer.WriteStartObject();
+            writer.WritePropertyName("offset");
+            writer.WriteStartObject();
+            writer.WriteNumber("numerator", (long)key.Offset.ImproperNumerator);
+            writer.WriteNumber("denominator", (long)key.Offset.Denominator);
+            writer.WriteEndObject();
+            writer.WriteNumber("value", CanonicalZero(key.Value));
+            if (i + 1 < keys.Count)
+                WriteCurve(writer, V2GameplayDigest.ScrollCurveName(key.CurveToNext ?? V2ScrollCurve.Linear), key.CustomExpr);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
     }
 
     private static void WriteCurve(Utf8JsonWriter writer, string name, string? expression)

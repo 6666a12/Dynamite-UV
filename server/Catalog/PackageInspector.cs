@@ -18,6 +18,8 @@ internal static class PackageInspector
         SafePackageArchive.Extract(zipPath, expandedRoot, ct);
         using var zip = ZipFile.OpenRead(zipPath);
         var pack = V2JsonDecoder.DecodePackFile(Path.Combine(expandedRoot, "meta.json"));
+        if (pack.FormatVersion != V2Format.FormatVersion)
+            throw new InvalidDataException("The catalogue accepts only v2 packages; v3 is for local development and internal play.");
         string Resolve(string relative) { ct.ThrowIfCancellationRequested(); return V2PackageWriter.ResolveRegularFile(expandedRoot, relative); }
         var durations = new Dictionary<string, double>();
         var resolved = V2PackageValidator.Validate(pack, new V2PackageValidationHooks

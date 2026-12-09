@@ -8,6 +8,8 @@ public sealed record EditorExportSnapshot(string Directory, string ChartId, doub
         string destination, CancellationToken cancellationToken, Action<int>? beforeMediaWrite)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (document.FormatVersion != V2Format.FormatVersion)
+            throw new InvalidOperationException("v3 video export is not available.");
         var chartId = document.SelectedChartId;
         var chart = document.BuildChartSnapshot(chartId);
         var original = document.BuildPackSnapshot();

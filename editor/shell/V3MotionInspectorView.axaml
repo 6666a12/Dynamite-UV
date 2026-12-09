@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:DynamiteUniverse.Editor.Shell"
+             x:Class="DynamiteUniverse.Editor.Shell.V3MotionInspectorView">
+  <UserControl.Styles>
+    <Style Selector="TabStripItem.motion-tab">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Padding="8,4"
+                            Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1,1,1,2" CornerRadius="2" HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TabStripItem.motion-tab:pointerover"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+    <Style Selector="TabStripItem.motion-tab:selected">
+      <Setter Property="Background" Value="#142D43" />
+      <Setter Property="BorderBrush" Value="#5694B0" />
+      <Setter Property="Foreground" Value="{DynamicResource Cyan}" />
+    </Style>
+    <Style Selector="TabStripItem.motion-tab:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
+    <Style Selector="ListBox.motion-events"><Setter Property="Padding" Value="0" /></Style>
+    <Style Selector="ListBox.motion-events ListBoxItem">
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.motion-events ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1C3955" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="10">
+    <TabStrip x:Name="ModeTabs" SelectedIndex="0" SelectionChanged="ModeChanged">
+      <TabStrip.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" ColumnSpacing="6" /></ItemsPanelTemplate></TabStrip.ItemsPanel>
+      <TabStripItem Classes="motion-tab" Content="{local:Tr V3.Motion.SpeedTab}" />
+      <TabStripItem Classes="motion-tab" Content="{local:Tr V3.Motion.PositionTab}" />
+    </TabStrip>
+
+    <StackPanel Spacing="4">
+      <ComboBox x:Name="TargetChoice" Classes="workbench-field" HorizontalAlignment="Stretch"
+                SelectionChanged="TargetChanged" />
+      <TextBlock x:Name="AnchorHint" Classes="caption" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <TextBlock x:Name="EventTitle" Classes="section" VerticalAlignment="Center" />
+      <Button x:Name="AddKeyButton" Grid.Column="1" Content="{local:Tr Timing.Add}" Classes="secondary"
+              Click="AddKey" ToolTip.Tip="{local:Tr V3.Motion.AddKey}" />
+    </Grid>
+
+    <StackPanel Spacing="4">
+      <Grid ColumnDefinitions="*,0.75*,1.2*" ColumnSpacing="6" Margin="9,0">
+        <TextBlock Classes="eyebrow" Text="{local:Tr V3.Motion.Offset}" />
+        <TextBlock Grid.Column="1" Classes="eyebrow" Text="{local:Tr V3.Motion.Value}" TextAlignment="Right" />
+        <TextBlock Grid.Column="2" Classes="eyebrow" Text="{local:Tr V3.Motion.Curve}" />
+      </Grid>
+      <TextBlock x:Name="EmptyHint" Classes="caption" TextWrapping="Wrap" IsVisible="False" />
+      <ListBox x:Name="KeyList" Classes="motion-events" MaxHeight="152"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="KeySelectionChanged">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="local:MotionEventRow">
+            <Grid ColumnDefinitions="*,0.75*,1.2*" ColumnSpacing="6">
+              <TextBlock Text="{Binding Offset}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Offset}" />
+              <TextBlock Grid.Column="1" Text="{Binding Value}" TextAlignment="Right"
+                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Value}" />
+              <TextBlock Grid.Column="2" Text="{Binding Curve}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Curve}" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </StackPanel>
+
+    <TextBlock Classes="section" Text="{local:Tr Timing.EventInputs}" />
+    <StackPanel Spacing="4">
+      <TextBlock Classes="eyebrow" Text="{local:Tr V3.Motion.Offset}" />
+      <TextBox x:Name="OffsetInput" Classes="workbench-field" PlaceholderText="-1/4"
+               AutomationProperties.Name="{local:Tr V3.Motion.Offset}" />
+    </StackPanel>
+    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+      <TextBlock Classes="eyebrow" Text="{local:Tr V3.Motion.Value}" />
+      <TextBlock Grid.Column="1" Classes="eyebrow" Text="{local:Tr V3.Motion.Curve}" />
+      <TextBox Grid.Row="1" x:Name="ValueInput" Classes="workbench-field" PlaceholderText="0"
+               AutomationProperties.Name="{local:Tr V3.Motion.Value}" />
+      <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CurveChoice" Classes="localized workbench-field"
+                HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                AutomationProperties.Name="{local:Tr V3.Motion.Curve}" SelectionChanged="CurveChanged" />
+    </Grid>
+    <TextBox x:Name="ExpressionInput" Classes="workbench-field" PlaceholderText="t*t*(3-2*t)"
+             AutomationProperties.Name="{local:Tr Curve.Custom}" IsVisible="False" />
+    <TextBlock x:Name="DraftError" Classes="pink" FontSize="12" AutomationProperties.LiveSetting="Polite"
+               TextWrapping="Wrap" IsVisible="False" />
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+      <Button x:Name="DeleteKeyButton" Content="{local:Tr Timing.Delete}" Classes="danger" Click="RemoveKey" />
+      <Button x:Name="ResetButton" Grid.Column="2" Content="{local:Tr V3.Motion.Reset}" Classes="secondary" Click="Reset" />
+      <Button x:Name="ApplyButton" Grid.Column="3" Content="{local:Tr Timing.Apply}" Classes="primary" Click="Apply" />
+    </Grid>
+  </StackPanel>
+</UserControl>

@@ -12,12 +12,15 @@ public static class MixerContactGeometry
         double receiver, List<double> output) => AddBoundaries(path, from, to, receiver, output, []);
 
     internal static void AddBoundaries(SustainPath path, double from, double to,
-        double receiver, List<double> output, List<double> bars)
+        double receiver, List<double> output, List<double> bars, List<double>? motionCuts = null)
     {
         if (path.V2Evaluator is { } evaluator && path.V2BpmTimeline is { } bpm)
         {
             bars.Clear();
-            evaluator.AddReceiverBoundaries(bpm.RuntimeBarAt(from), bpm.RuntimeBarAt(to), receiver, bars, ContactTolerance);
+            if (path.V3Motion is { } motion)
+                motion.AddReceiverBoundaries(bpm.RuntimeBarAt(from), bpm.RuntimeBarAt(to), receiver, ContactTolerance, bars, motionCuts ?? []);
+            else
+                evaluator.AddReceiverBoundaries(bpm.RuntimeBarAt(from), bpm.RuntimeBarAt(to), receiver, bars, ContactTolerance);
             foreach (var bar in bars)
             {
                 var second = bpm.RuntimeSecondsAt(bar);

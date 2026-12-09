@@ -106,11 +106,25 @@ internal static class WriterFiles
         };
     }
 
-    internal static string? Fingerprint(string path)
+    internal static string? Fingerprint(string path, CancellationToken cancellationToken = default)
     {
         if (!Regular(path)) return null;
         using var input = File.OpenRead(path);
-        return Convert.ToHexStringLower(SHA256.HashData(input));
+        if (!cancellationToken.CanBeCanceled) return Convert.ToHexStringLower(SHA256.HashData(input));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
+        {
+            int count;
+            while ((count = input.Read(buffer)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                hash.AppendData(buffer.AsSpan(0, count));
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     internal static byte[] ReadBounded(string path, int max)
@@ -163,7 +177,7 @@ internal sealed class WriterTree
     internal Dictionary<string, string> Files { get; } = new(StringComparer.Ordinal);
     internal HashSet<string> Dirs { get; } = new(StringComparer.Ordinal);
 
-    internal static WriterTree Capture(string root, bool hashFiles = true)
+    internal static WriterTree Capture(string root, bool hashFiles = true, CancellationToken cancellationToken = default)
     {
         WriterFiles.RequireDirectory(root);
         var tree = new WriterTree();
@@ -173,12 +187,13 @@ internal sealed class WriterTree
             WriterFiles.RequireDirectory(path);
             foreach (var entry in Directory.EnumerateFileSystemEntries(path))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var name = prefix + Path.GetFileName(entry);
                 WriterFiles.ValidateRelative(name);
                 if (!names.Add(name)) throw new IOException($"Package has a case-insensitive path collision: {name}");
                 var attr = WriterFiles.Attributes(entry) ?? throw WriterFiles.Conflict(entry);
                 if (attr.HasFlag(FileAttributes.Directory)) { tree.Dirs.Add(name); Visit(entry, name + "/"); }
-                else tree.Files.Add(name, hashFiles ? WriterFiles.Fingerprint(entry) ?? throw WriterFiles.Conflict(entry) : "");
+                else tree.Files.Add(name, hashFiles ? WriterFiles.Fingerprint(entry, cancellationToken) ?? throw WriterFiles.Conflict(entry) : "");
             }
         }
         Visit(root, "");

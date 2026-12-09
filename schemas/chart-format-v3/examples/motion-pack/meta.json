@@ -1,0 +1,20 @@
+{
+  "format": "dynamite-uv-pack",
+  "formatVersion": 3,
+  "id": "motion.fixture",
+  "revision": 1,
+  "title": "Motion fixture",
+  "artist": "Dynamite Universe",
+  "audio": "silence.wav",
+  "charts": [
+    {
+      "id": "motion",
+      "difficulty": "hard",
+      "unrated": true,
+      "charters": [
+        "Dynamite Universe"
+      ],
+      "file": "motion.json"
+    }
+  ]
+}

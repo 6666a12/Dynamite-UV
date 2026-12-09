@@ -18,6 +18,7 @@ public partial class Main : Node2D
 	{
 		if (Video.VideoCaptureInvocation.IsDedicatedBuild)
 			return; // The capture autoload checks isolation before loading any profile.
+		if (Verification.V3MotionVisualVerification.TryRun(this)) return;
 		GameSession.EnsureInit();
 		GD.Print($"Dynamite Universe running on Godot {Engine.GetVersionInfo()["string"]}");
 

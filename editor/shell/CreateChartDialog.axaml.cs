@@ -3,6 +3,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform.Storage;
 using DynamiteUniverse.ChartEditor.Core;
+using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.Editor.Shell;
 
@@ -35,6 +36,7 @@ public sealed partial class CreateChartDialog : Window
 
     internal void SetFormForVerification(EditorCreateForm form)
     {
+        this.FindControl<ComboBox>("FormatChoice")!.SelectedIndex = form.FormatVersion == V2Format.MotionVersion ? 1 : 0;
         this.FindControl<TextBox>("PackIdValue")!.Text = form.PackId;
         this.FindControl<TextBox>("TitleValue")!.Text = form.Title;
         this.FindControl<TextBox>("ArtistValue")!.Text = form.Artist;
@@ -67,7 +69,8 @@ public sealed partial class CreateChartDialog : Window
             this.FindControl<TextBox>("CharterValue")!.Text?.Trim() ?? "",
             (double)(this.FindControl<NumericUpDown>("BpmValue")!.Value ?? 150),
             (double)(this.FindControl<NumericUpDown>("OffsetValue")!.Value ?? 0),
-            this.FindControl<TextBox>("CoverPathValue")!.Text?.Trim() is { Length: > 0 } cover ? cover : null);
+            this.FindControl<TextBox>("CoverPathValue")!.Text?.Trim() is { Length: > 0 } cover ? cover : null,
+            this.FindControl<ComboBox>("FormatChoice")!.SelectedIndex == 1 ? V2Format.MotionVersion : V2Format.FormatVersion);
     }
 
     private EditorCreateResult? BuildResult()

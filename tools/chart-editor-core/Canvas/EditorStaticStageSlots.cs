@@ -8,6 +8,10 @@ public sealed class EditorStaticStageSlots<T>
     private readonly List<T> _slots = [];
     private int _used, _lastUsed;
 
+    /// <summary>Read the slots published by the most recent Finish in painter order.</summary>
+    public T ActiveAt(int index) => (uint)index < (uint)_lastUsed ? _slots[index]
+        : throw new ArgumentOutOfRangeException(nameof(index));
+
     public T Take<TInput>(TInput input, Func<TInput, T> create)
     {
         if (_used == _slots.Count) _slots.Add(create(input));

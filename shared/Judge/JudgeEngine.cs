@@ -669,7 +669,9 @@ public static class JudgePlan
         var next = head.SubNoteId;
         // v2.1 is bounded at validation and may legitimately exceed the old flattened-link cap
         // once hidden render samples are included. Preserve the old ruleset for older charts.
-        var limit = chart.V2Metadata?.SourceChart.FormatMinor > 0 ? byId.Count : 10000;
+        var source = chart.V2Metadata?.SourceChart;
+        var limit = source is { FormatVersion: Chart.V2.V2Format.MotionVersion } or { FormatMinor: > 0 }
+            ? byId.Count : 10000;
         var seen = new HashSet<int> { head.Id };
         while (next != -1 && byId.TryGetValue(next, out var target) && seen.Count <= limit)
         {
@@ -688,6 +690,7 @@ public static class JudgePlan
             Nodes = nodes,
             V2Evaluator = chart.V2Metadata?.PathsByRuntimeHeadId.GetValueOrDefault(head.Id),
             V2BpmTimeline = chart.V2Metadata?.BpmTimeline,
+            V3Motion = Chart.V3.V3MotionMap.For(chart.V2Metadata)?.SustainFor(head.Id),
         };
     }
 

@@ -3,6 +3,7 @@ using DynamiteUniverse.Game;
 using DynamiteUniverse.ChartEditor.Core;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Chart.V3;
 
 namespace DynamiteUniverse.Editor;
 
@@ -28,6 +29,7 @@ public partial class EditorStagePreview : Control
     private readonly Control _selectionOverlay;
     private readonly EditorStageAuthoring _authoring = new();
     private readonly EditorMarqueeSelection _marquee = new();
+    private bool _marqueeTimeValid = true;
     private EditorTrack _selectionTrack = EditorTrack.Center;
     private EditorMarqueeSelection.Candidate[] _marqueeCandidates = Array.Empty<EditorMarqueeSelection.Candidate>();
     internal IReadOnlySet<int> MarqueePreview => _marquee.Preview;
@@ -46,14 +48,31 @@ public partial class EditorStagePreview : Control
     public event Action<int, bool>? NotePicked;
     public event Action<int, bool>? NotePressed;
     public event Action<int>? PathNotePicked;
-    public event Action<StagePlacementRequest>? PlaceRequested;
+    public event Action<StagePlacementIntent>? PlaceRequested;
+    private readonly Dictionary<long, (EditorPlacementVisual Visual, long Context)> _pendingPlacements = [];
+    private Vector2? _placementPointer;
+    private (bool FreeTime, double PositionStep, double WidthStep) _placementModifiers;
+    internal int PendingPlacementCount => _pendingPlacements.Count;
+    internal EditorPlacementVisual? PlacementPreview => _authoring.PlacementPreview;
+    internal void SetPlacementText(IReadOnlyDictionary<string, string> text) => _placementOverlay.SetText(text);
+
+    internal void RejectPlacement(long id, string reason)
+    {
+        if (!_pendingPlacements.Remove(id, out var placement)) return;
+        _placementOverlay.RemovePending(id);
+        _authoring.RestoreRejectedTail(placement.Visual, placement.Context);
+        _placementOverlay.SetFailure(reason);
+        RefreshPlacementPreview(resolvePointer: false);
+    }
     public event Action<StagePathAddRequest>? PathAddRequested;
     public event Action<StagePathMoveRequest>? PathMoveRequested;
     public event Action<StageNoteMoveRequest>? NoteMoveRequested;
     public event Action<StageNoteResizeRequest>? NoteResizeRequested;
     public event Action? PanStarted;
     public event Action<double>? PanTimeDelta;
+    public event Action? PanCanceled;
     public event Action? PanEnded;
+    private Vector2? _panOrigin;
     public event Action<double>? WheelSteps;
     public bool WheelReversed { get; set; }
     public event Action<Vector2>? ContextRequested;
@@ -61,8 +80,16 @@ public partial class EditorStagePreview : Control
     public void CancelGesture()
     {
         _marquee.Cancel();
+        if (_panOrigin is { } start)
+        {
+            (_panOffsetX, _panOffsetY) = (start.X, start.Y);
+            PanCanceled?.Invoke();
+            LayoutStage();
+        }
         _authoring.Cancel();
-        RefreshPlacementPreview();
+        _placementPointer = null;
+        _placementOverlay.SetFailure(null);
+        RefreshPlacementPreview(resolvePointer: false);
         _selectionOverlay.QueueRedraw();
     }
 
@@ -83,20 +110,29 @@ public partial class EditorStagePreview : Control
     }
 
     public bool HasActiveDrag => _authoring.HasActiveDrag || _marquee.Active;
+    internal bool CapturesPointer => _authoring.CapturesPointer || _marquee.Active;
 
     public EditorStagePreview()
     {
         ClipContents = true;
         _authoring.PathNotePicked += id => PathNotePicked?.Invoke(id);
-        _authoring.PlaceRequested += request => PlaceRequested?.Invoke(request);
+        _authoring.PlaceRequested += SendPlacement;
         _authoring.PathAddRequested += request => PathAddRequested?.Invoke(request);
         _authoring.PathMoveRequested += request => PathMoveRequested?.Invoke(request);
         _authoring.NotePressed += (id, additive) => NotePressed?.Invoke(id, additive);
         _authoring.NoteMoveRequested += request => NoteMoveRequested?.Invoke(request);
         _authoring.NoteResizeRequested += request => NoteResizeRequested?.Invoke(request);
-        _authoring.PanStarted += () => PanStarted?.Invoke();
+        _authoring.PanStarted += () =>
+        {
+            _panOrigin = new Vector2(_panOffsetX, _panOffsetY);
+            PanStarted?.Invoke();
+        };
         _authoring.PanDelta += OnPanDelta;
-        _authoring.PanEnded += () => PanEnded?.Invoke();
+        _authoring.PanEnded += () =>
+        {
+            _panOrigin = null;
+            PanEnded?.Invoke();
+        };
         MouseFilter = MouseFilterEnum.Stop;
         _stageRoot = new Node2D { Name = "GameplayStage" };
         AddChild(_stageRoot);
@@ -113,12 +149,16 @@ public partial class EditorStagePreview : Control
         _playbackRoot = new Node2D { Name = "AutoPlayback", Position = new Vector2(0, 40), Visible = false };
         _stageRoot.AddChild(_playbackRoot);
         _autoPreview = new(_playbackRoot);
+        _authoring.VisibleNoteCandidates = SelectableBodies;
+        _authoring.VisibleNoteBounds = SelectableBounds;
         _placementOverlay = new EditorPlacementOverlay
         {
             Position = new Vector2(0f, 40f), Size = new Vector2(1920f, 1080f),
             MouseFilter = MouseFilterEnum.Ignore, ZIndex = 5,
         };
         _stageRoot.AddChild(_placementOverlay);
+        _authoring.InvalidTimeDrag += () => _placementOverlay.ShowV3DragError();
+        _authoring.InvalidPathInsert += () => _placementOverlay.ShowV3InsertError();
         _selectionOverlay = new Control { MouseFilter = MouseFilterEnum.Ignore, ZIndex = 10 };
         AddChild(_selectionOverlay);
         _selectionOverlay.Draw += DrawSelection;
@@ -126,7 +166,21 @@ public partial class EditorStagePreview : Control
         AddChild(_hudRoot);
         Resized += LayoutStage;
         VisibilityChanged += RefreshStaticDisplay;
+        MouseExited += () =>
+        {
+            if (CapturesPointer) return;
+            _placementPointer = null;
+            RefreshPlacementPreview();
+        };
         GuiInput += input => HandlePointerInput(input);
+    }
+
+    private void SendPlacement(StagePlacementIntent intent, EditorPlacementVisual visual)
+    {
+        if (PlaceRequested is not { } send) return;
+        _pendingPlacements.Add(intent.RequestId, (visual, _authoring.PlacementContext));
+        _placementOverlay.AddPending(intent.RequestId, visual);
+        send(intent);
     }
 
     public override void _Ready()
@@ -154,6 +208,15 @@ public partial class EditorStagePreview : Control
         }
         else if (!_playing) SetPlaybackVisible(false);
         LayoutStage();
+    }
+
+    public void SetPlacementAnchor(ExactBarTime? anchor) => _authoring.PlacementAnchor = anchor;
+
+    internal bool CyclePlacementCandidate(int direction)
+    {
+        if (!_authoring.CyclePlacementCandidate(direction)) return false;
+        RefreshPlacementPreview(resolvePointer: false);
+        return true;
     }
 
     public double CurrentBar
@@ -186,12 +249,29 @@ public partial class EditorStagePreview : Control
         _selectionTrack = track;
         _authoring.Configure(tool, type, track, width, gridDivisor, positionSnap);
         RefreshPlacementPreview();
+        _selectionOverlay.QueueRedraw();
     }
 
-    public void SetChart(V2RuntimeAdapterResult adapted, bool preserveCurrentBar = false, double? second = null)
+    public void SetChart(V2RuntimeAdapterResult adapted, bool preserveCurrentBar = false, double? second = null,
+        long appliedPlacementThrough = 0)
     {
         _marquee.Cancel();
-        _authoring.Cancel();
+        _authoring.Cancel(keepPlacement: preserveCurrentBar);
+        _authoring.ObserveAppliedPlacements(appliedPlacementThrough);
+        if (!preserveCurrentBar)
+        {
+            _pendingPlacements.Clear();
+            _placementOverlay.ClearPending();
+            _placementPointer = null;
+        }
+        else if (_pendingPlacements.Count > 0 && appliedPlacementThrough > 0)
+        {
+            foreach (var id in _pendingPlacements.Keys.Where(id => id <= appliedPlacementThrough).ToArray())
+            {
+                _pendingPlacements.Remove(id);
+                _placementOverlay.RemovePending(id);
+            }
+        }
         _adapted = adapted;
         _metadata = adapted.Metadata;
         // Authoring, marquee, queries and playback always retain the complete adapted graph.
@@ -204,8 +284,20 @@ public partial class EditorStagePreview : Control
             _panOffsetY = 0;
             LayoutStage(refreshStatic: false); // CurrentBar below publishes the final clock and mode.
         }
-        CurrentBar = second is { } time ? adapted.Metadata.BpmTimeline.RuntimeBarAt(time)
+        var bar = second is { } time ? adapted.Metadata.BpmTimeline.RuntimeBarAt(time)
             : preserveCurrentBar ? _currentBar : 0;
+        if (preserveCurrentBar && _playbackVisible && !_playing && _authoring.Tool == "PLACE")
+        {
+            // A placement receipt can arrive between wheel detents. Install silently at the
+            // current clock without swapping the judged view for an unrelated unjudged picture.
+            _currentBar = bar;
+            _currentTime = second ?? adapted.Metadata.BpmTimeline.RuntimeSecondsAt(bar);
+            _autoPreview.Reset(adapted, _currentTime, _playerSpeed);
+            _autoPreview.SetPaused(!_scrubbing);
+            RefreshPlacementPreview();
+            _selectionOverlay.QueueRedraw();
+        }
+        else CurrentBar = bar;
     }
 
     public void SetPlayerSpeed(double multiplier)
@@ -226,8 +318,9 @@ public partial class EditorStagePreview : Control
         }
         _scrubbing = false;
         _playing = playing;
-        // Freeze the Auto frame on pause; an explicit seek restores the editable static view.
         _autoPreview.SetPaused(!playing);
+        // Pause freezes the same judged frame regardless of the current authoring tool.
+        RefreshPlacementPreview();
     }
 
     public void AdvancePlayback(double second, double delta)
@@ -257,6 +350,11 @@ public partial class EditorStagePreview : Control
 
     public override void _Process(double delta)
     {
+        if (!_gamePreview && _authoring.Tool == "PLACE")
+        {
+            var modifiers = (Input.IsKeyPressed(Key.Z), _authoring.PositionStep, _authoring.WidthStep);
+            if (modifiers != _placementModifiers) RefreshPlacementPreview();
+        }
         if (_hud is not null)
         {
             _hud.Playing = _playing;
@@ -283,14 +381,28 @@ public partial class EditorStagePreview : Control
         _selectionOverlay.QueueRedraw();
     }
 
-    private void RefreshPlacementPreview()
+    private bool IsPointerInside(Vector2 point) => new Rect2(Vector2.Zero, Size).HasPoint(point);
+    private Vector2 RailPoint(Vector2 point) => (point - _stageRect.Position) / _stageScale -
+        new Vector2(_panOffsetX, 40 + _panOffsetY);
+
+    private void RefreshPlacementPreview(bool resolvePointer = true)
     {
         _barGuides.SetClock(_metadata, _currentTime, _playerSpeed);
-        _placementOverlay.SetPlacement(_authoring.PlacementPreview, _metadata, _currentTime, _playerSpeed, _notes);
+        _authoring.PlacementUsesPlaybackProjection = _playbackVisible;
+        if (!_gamePreview && _authoring.Tool == "PLACE" && _metadata is { } metadata)
+        {
+            _placementModifiers = (Input.IsKeyPressed(Key.Z), _authoring.PositionStep, _authoring.WidthStep);
+            if (resolvePointer)
+                _authoring.RefreshPlacementTarget(_placementPointer is { } local && _stageScale > 0 ? RailPoint(local) : null,
+                    _notes, metadata, _currentTime, _playerSpeed, _selection);
+        }
+        _placementOverlay.SetPlacement(_authoring.PlacementPreview, _metadata, _currentTime, _playerSpeed,
+            _playbackVisible ? null : _staticDisplay.VisibleBodies, playbackProjection: _playbackVisible);
         if (_marquee.Active) UpdateMarquee(_marquee.Pointer);
     }
 
     private double DistancePixels(Note note, double time) => _metadata is null ? 0 :
+        V3MotionMap.For(_metadata) is { } motion ? V3EditorStageProjection.Distance(motion, note, note.Second, time, _playerSpeed) :
         VisualScrollMath.DistancePixels(note.Second, time, GameplayStageGeometry.BaseFallSpeedPx,
             _metadata.ScrollMap.RuntimeSpeedAt(note.BarTime), _playerSpeed,
             note.V2Metadata?.ScrollSpeedMultiplier ?? 1.0);
@@ -326,12 +438,15 @@ public partial class EditorStagePreview : Control
         _hudRoot.Scale = Vector2.One * scale;
         _stageRoot.Position = _stageRect.Position + (_gamePreview ? Vector2.Zero : new Vector2(_panOffsetX * scale, _panOffsetY * scale));
         _stageRoot.Scale = Vector2.One * scale;
-        var visibleStage = new Rect2(-new Vector2(_panOffsetX, _panOffsetY) - _renderer.Position,
-            new Vector2(GameplayStageGeometry.DesignWidth, GameplayStageGeometry.DesignHeight));
+        var visibleStage = scale > 0 ? new Rect2(-_stageRoot.Position / scale - _renderer.Position, Size / scale) : default;
         _barGuides.SetViewport(visibleStage);
         _placementOverlay.SetVisibleStage(visibleStage);
         _selectionOverlay.Size = Size;
-        if (refreshStatic) RefreshStaticDisplay();
+        if (refreshStatic)
+        {
+            RefreshStaticDisplay();
+            RefreshPlacementPreview();
+        }
         _selectionOverlay.QueueRedraw();
     }
 
@@ -343,20 +458,24 @@ public partial class EditorStagePreview : Control
         if (!Input.IsKeyPressed(Key.Shift)) PanTimeDelta?.Invoke(designDelta.Y);
     }
 
-    internal Rect2? SelectionBounds(Note note)
+    private IEnumerable<Note> SelectableBodies() => _playbackVisible
+        ? _autoPreview.SelectableBodies : _staticDisplay.VisibleBodies.Select(point => point.Note);
+
+    private Rect2? SelectableBounds(Note note)
     {
-        // Selection IDs belong to the document; only the frame follows the live visual body.
-        // Paused Auto retains its frame, while paused seek returns to editable static notes.
-        if (_playbackVisible) return _autoPreview.SelectionBounds(note.Id);
-        var remaining = DistancePixels(note, _currentTime);
-        return remaining < -100f || remaining > GameplayStageGeometry.PreviewTravelPx(note.Track) + 100f
-            ? null : GameplayVisualMapper.BoundsAt(note, (float)remaining, grow: 10f);
+        if (_stageScale <= 0 || note.V2Metadata?.IsShapeSample == true) return null;
+        var bounds = _playbackVisible ? _autoPreview.BodyBounds(note.Id) : _staticDisplay.BoundsOf(note.Id);
+        var clip = new Rect2(RailPoint(Vector2.Zero), Size / _stageScale);
+        return bounds is { } rect && clip.Intersects(rect) ? rect : null;
     }
+
+    internal Rect2? SelectionBounds(Note note) => SelectableBounds(note)?.Grow(10);
 
     private void DrawSelection()
     {
         DrawDragGhost();
         DrawPathGhost();
+        if (_authoring.DragTimeInvalid) _placementOverlay.ShowV3DragError();
         if (_authoring.MagnetGuide is { } guide)
         {
             var offset = _stageRect.Position + new Vector2(_panOffsetX, 40 + _panOffsetY) * _stageScale;
@@ -367,7 +486,7 @@ public partial class EditorStagePreview : Control
             _selectionOverlay.DrawString(ThemeDB.FallbackFont, from + new Vector2(10, -10),
                 guide.Feature == 0 ? "CENTER" : guide.Feature < 0 ? "START EDGE" : "END EDGE", fontSize: 14, modulate: new Color("35e0ff"));
         }
-        if (_marquee.Active && _marquee.Moved)
+        if (_marquee.Active && _marquee.Moved && _marqueeTimeValid)
         {
             var start = MarqueeScreenPoint(_marquee.Start);
             var end = MarqueeScreenPoint(_marquee.End);
@@ -380,8 +499,8 @@ public partial class EditorStagePreview : Control
             _selectionOverlay.DrawString(ThemeDB.FallbackFont, _marquee.Pointer + new Vector2(12, -12),
                 $"{_marquee.Preview.Count}", fontSize: 18, modulate: new Color("35e0ff"));
         }
-        var selected = _marquee.Active && _marquee.Moved ? _marquee.Preview : _selection;
-        foreach (var note in _notes)
+        var selected = _marquee.Active && _marquee.Moved && _marqueeTimeValid ? _marquee.Preview : _selection;
+        foreach (var note in SelectableBodies())
         {
             if (!selected.Contains(note.Id)) continue;
             if (SelectionBounds(note) is not { } rect) continue;
@@ -403,8 +522,7 @@ public partial class EditorStagePreview : Control
     {
         if (_metadata is not { } metadata ||
             !_authoring.TryGetSelectPreview(metadata, _currentTime, _playerSpeed,
-                out var runtimeId, out var groupRuntimeIds, out var request, out var resize))
-            return;
+                out var runtimeId, out var groupRuntimeIds, out var request, out var resize)) return;
         var members = _notes.Where(note => groupRuntimeIds.Contains(note.Id)).ToArray();
         // Only parent heads change position. MovePathNoteCommand shifts node times, not their
         // centers/widths, so only heads constrain the shared center delta.
@@ -475,9 +593,16 @@ public partial class EditorStagePreview : Control
         double bar, double center, double width)
     {
         var second = metadata.BpmTimeline.RuntimeSecondsAt(bar);
-        var remaining = VisualScrollMath.DistancePixels(second, _currentTime,
+        var motion = V3MotionMap.For(metadata);
+        var remaining = motion is null ? VisualScrollMath.DistancePixels(second, _currentTime,
             GameplayStageGeometry.BaseFallSpeedPx, metadata.ScrollMap.RuntimeSpeedAt(bar), _playerSpeed,
-            note.V2Metadata?.ScrollSpeedMultiplier ?? 1d);
+            note.V2Metadata?.ScrollSpeedMultiplier ?? 1d) :
+            V3EditorStageProjection.Distance(motion, note, second, _currentTime, _playerSpeed);
+        if (motion is not null)
+        {
+            if (remaining < 0 || second < _currentTime) return null;
+            center += motion.PositionOffset(note, _currentTime);
+        }
         if (remaining < -100f || remaining > GameplayStageGeometry.PreviewTravelPx(note.Track) + 100f)
             return null;
         var ghost = new Note
@@ -497,22 +622,42 @@ public partial class EditorStagePreview : Control
         return rect;
     }
 
-    private EditorMarqueeSelection.Point MarqueePoint(Vector2 pointer)
+    private EditorMarqueeSelection.Point? MarqueePoint(Vector2 pointer)
     {
         var point = (pointer - _stageRect.Position) / _stageScale - new Vector2(_panOffsetX, 40 + _panOffsetY);
-        var time = EditorStagePlacement.BarTimeAt(_marquee.Active ? _marquee.Track : _selectionTrack,
-            point.X, point.Y, _metadata!, _currentTime, _playerSpeed, _authoring.GridDivisor, snap: false);
-        var center = EditorStagePlacement.CenterAt(_marquee.Active ? _marquee.Track : _selectionTrack, point.X, point.Y);
-        return new(time, center);
+        var face = _marquee.Active ? _marquee.Track : _selectionTrack;
+        ExactBarTime time;
+        if (_metadata!.SourceChart.FormatVersion == V2Format.MotionVersion)
+        {
+            if (!V3EditorStageProjection.TryPlace(_metadata, EditorStagePlacement.ToRuntimeTrack(face),
+                EditorStagePlacement.LogicalRemainingPx(face, point.X, point.Y), _currentTime, _playerSpeed,
+                _authoring.GridDivisor, snap: false, out time)) return null;
+        }
+        else time = EditorStagePlacement.BarTimeAt(face, point.X, point.Y, _metadata, _currentTime, _playerSpeed,
+            _authoring.GridDivisor, snap: false);
+        var center = EditorStagePlacement.CenterAt(face, point.X, point.Y);
+        return new EditorMarqueeSelection.Point(time, center);
     }
 
-    private void UpdateMarquee(Vector2 pointer) => _marquee.Update(pointer, MarqueePoint(pointer), _marqueeCandidates);
+    private void UpdateMarquee(Vector2 pointer)
+    {
+        if (MarqueePoint(pointer) is { } candidate)
+        {
+            if (!_marqueeTimeValid) _placementOverlay.SetFailure(null);
+            _marqueeTimeValid = true;
+            _marquee.Update(pointer, candidate, _marqueeCandidates);
+        }
+        else { _marqueeTimeValid = false; _placementOverlay.ShowV3DragError(); }
+    }
 
     private Vector2 MarqueeScreenPoint(EditorMarqueeSelection.Point point)
     {
         var bar = point.Time.ToDouble();
-        var remaining = VisualScrollMath.DistancePixels(_metadata!.BpmTimeline.RuntimeSecondsAt(bar), _currentTime,
-            GameplayStageGeometry.BaseFallSpeedPx, _metadata.ScrollMap.RuntimeSpeedAt(bar), _playerSpeed);
+        var second = _metadata!.BpmTimeline.RuntimeSecondsAt(bar);
+        var remaining = V3MotionMap.For(_metadata) is { } motion
+            ? V3EditorStageProjection.Distance(motion, null, second, _currentTime, _playerSpeed)
+            : VisualScrollMath.DistancePixels(second, _currentTime,
+                GameplayStageGeometry.BaseFallSpeedPx, _metadata.ScrollMap.RuntimeSpeedAt(bar), _playerSpeed);
         var design = GameplayStageGeometry.PositionAt(EditorStagePlacement.ToRuntimeTrack(_marquee.Track), point.Center, (float)remaining);
         return _stageRect.Position + (new Vector2(design.X, design.Y) + new Vector2(_panOffsetX, 40 + _panOffsetY)) * _stageScale;
     }
@@ -528,7 +673,8 @@ public partial class EditorStagePreview : Control
         };
         _marqueeCandidates = source.Select(note => new EditorMarqueeSelection.Candidate(
             _metadata!.RuntimeIdsBySourceId[note.Id], note.Time, note.Center)).ToArray();
-        var start = MarqueePoint(pointer);
+        if (MarqueePoint(pointer) is not { } start) { _placementOverlay.ShowV3DragError(); return; }
+        _marqueeTimeValid = true;
         _marquee.Begin(_selectionTrack, pointer, start, _selection, additive);
     }
 
@@ -538,8 +684,13 @@ public partial class EditorStagePreview : Control
         if (input is InputEventMouseButton { Pressed: true } wheel &&
             wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
-            WheelSteps?.Invoke((wheel.ButtonIndex == MouseButton.WheelDown ? 1d : -1d) * wheel.Factor *
-                (WheelReversed ? -1d : 1d));
+            if (!CapturesPointer)
+            {
+                if (_authoring.Tool == "PLACE") _placementPointer = viewportCoordinates
+                    ? GetGlobalTransformWithCanvas().AffineInverse() * wheel.Position : wheel.Position;
+                WheelSteps?.Invoke((wheel.ButtonIndex == MouseButton.WheelDown ? 1d : -1d) * wheel.Factor *
+                    (WheelReversed ? -1d : 1d));
+            }
             AcceptEvent();
             return;
         }
@@ -556,14 +707,19 @@ public partial class EditorStagePreview : Control
                 : button.Position,
             _ => null,
         };
-        if (localPosition is not { } position) return;
+        if (localPosition is not { } position || _stageScale <= 0) return;
+        if (input is InputEventMouseMotion or InputEventMouseButton { ButtonIndex: MouseButton.Left })
+        {
+            _placementPointer = IsPointerInside(position) ? position : null;
+            if (input is InputEventMouseButton { Pressed: true }) _placementOverlay.SetFailure(null);
+        }
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
         {
             if (HasActiveDrag) CancelGesture();
             else
             {
                 var hitPoint = (position - _stageRect.Position) / _stageScale - new Vector2(_panOffsetX, 40 + _panOffsetY);
-                if (!_notes.Any(note => SelectionBounds(note)?.HasPoint(hitPoint) == true))
+                if (_authoring.HitNote(hitPoint, _notes, _metadata, _currentTime, _playerSpeed) < 0)
                 {
                     CancelGesture();
                     ContextRequested?.Invoke(position);
@@ -578,9 +734,13 @@ public partial class EditorStagePreview : Control
             UpdateMarquee(position);
             if (input is InputEventMouseButton)
             {
-                var selected = _marquee.Finish();
-                SetSelection(selected);
-                NotesBoxSelected?.Invoke(selected);
+                if (_marqueeTimeValid)
+                {
+                    var selected = _marquee.Finish();
+                    SetSelection(selected);
+                    NotesBoxSelected?.Invoke(selected);
+                }
+                else _marquee.Cancel();
             }
             _selectionOverlay.QueueRedraw();
             AcceptEvent();
@@ -598,10 +758,13 @@ public partial class EditorStagePreview : Control
             AcceptEvent();
             return;
         }
+        var pathBody = _authoring.Tool == "PATH" && IsPointerInside(position) &&
+            input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true }
+            ? (_playbackVisible ? _autoPreview.PickPathBody(designPoint) : _staticDisplay.PickPathBody(designPoint)) : null;
         if (_authoring.HandleInput(input, designPoint, _notes, _metadata, _currentTime,
-                _playerSpeed, _selection))
+                _playerSpeed, _selection, pathBody))
         {
-            RefreshPlacementPreview();
+            RefreshPlacementPreview(resolvePointer: false);
             _selectionOverlay.QueueRedraw();
             AcceptEvent();
             return;

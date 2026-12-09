@@ -329,7 +329,7 @@ public readonly record struct V2PathSample(double Center, double Width)
 /// Evaluates linear, hold, easing, and the frozen pchip-v1 smooth path using exact BarTime interval
 /// selection and binary64 curve arithmetic.
 /// </summary>
-public sealed class V2PathEvaluator
+public sealed partial class V2PathEvaluator
 {
     private readonly Point[] _points;
     private readonly V2PathCurve[] _curves;

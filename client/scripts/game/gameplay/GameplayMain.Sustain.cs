@@ -139,7 +139,7 @@ public partial class GameplayMain
 		FinishHoldViews(state, tail?.Grade ?? JudgeGrade.Miss);
 		if (tail is { } settledTail)
 		{
-			ResolveNoteView(settledTail.Unit, settledTail.Grade);
+			ResolveNoteView(settledTail.Unit, settledTail.Grade, geometrySecond: settledTail.Unit.Time);
 			FlashJudge(GradeText(settledTail.Grade, settledTail.Timing));
 		}
 	}

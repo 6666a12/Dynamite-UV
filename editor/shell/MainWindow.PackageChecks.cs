@@ -7,6 +7,72 @@ namespace DynamiteUniverse.Editor.Shell;
 
 public sealed partial class MainWindow
 {
+    private async Task<EditorSaveResult?> SaveWithProgress(EditorDocument document, string directory,
+        EditorMediaRemovalReview? review)
+    {
+        using var cancellation = new CancellationTokenSource();
+        TextBlock? status = null;
+        Button? cancel = null;
+        var publicationState = 0; // 0 preparing, 1 non-cancelable publication, 2 canceled before publication.
+        _modal.SetCloseAllowed(false);
+        _modal.Show((_, _) =>
+        {
+            status = new TextBlock { Text = _text["Save.Progress.Preparing"], TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            cancel = new Button { Content = _text["Save.Progress.Cancel"], Classes = { "ghost" },
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+            cancel!.Click += (_, _) =>
+            {
+                if (Interlocked.CompareExchange(ref publicationState, 2, 0) == 0)
+                {
+                    cancellation.Cancel();
+                    cancel!.IsEnabled = false;
+                    status!.Text = _text["Save.Progress.Canceling"];
+                    return;
+                }
+                cancel!.IsEnabled = false;
+                status!.Text = _text["Save.Progress.Publishing"];
+            };
+            return new Border
+            {
+                Width = 360, Padding = new Avalonia.Thickness(20),
+                Background = (Avalonia.Media.IBrush)Resources["Surface"]!,
+                BorderBrush = (Avalonia.Media.IBrush)Resources["Line"]!, BorderThickness = new Avalonia.Thickness(1),
+                Child = new StackPanel { Spacing = 14, Children =
+                {
+                    new TextBlock { Text = _text["Save.Progress.Title"], Classes = { "section" } },
+                    status,
+                    new ProgressBar { IsIndeterminate = true, Height = 3 },
+                    cancel,
+                } },
+            };
+        });
+
+        void BeginPublication()
+        {
+            if (Interlocked.CompareExchange(ref publicationState, 1, 0) != 0)
+                cancellation.Token.ThrowIfCancellationRequested();
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                cancel?.SetCurrentValue(Avalonia.Controls.Primitives.ToggleButton.IsEnabledProperty, false);
+                if (status is not null) status.Text = _text["Save.Progress.Publishing"];
+            });
+        }
+
+        try
+        {
+            return await _session.SaveAsync(directory, review, cancellation.Token, BeginPublication);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return null;
+        }
+        finally
+        {
+            _modal.SetCloseAllowed(true);
+            _modal.Close();
+        }
+    }
+
     internal Func<EditorDiskReview, Task<DiskChoice>>? DiskPromptForVerification { get; set; }
 
     private async Task<EditorSaveResult?> SaveReviewed(EditorDocument document, string directory)
@@ -14,7 +80,7 @@ public sealed partial class MainWindow
         var review = await document.PrepareMediaRemovalReviewAsync(directory);
         if (!ReferenceEquals(document, CurrentDocument) || _curves.BlockPending()) return null;
         if (review is not null && (!await ChartAuthorImpactDialog.ConfirmPermanentRemovalAsync(_modal, review) || _curves.BlockPending())) return null;
-        try { return await _session.SaveAsync(directory, review); }
+        try { return await SaveWithProgress(document, directory, review); }
         catch (EditorDiskChangedException change)
         {
             var choice = await (DiskPromptForVerification?.Invoke(change.Review) ?? SaveConflictDialog.Show(_modal, _text, change.Review));

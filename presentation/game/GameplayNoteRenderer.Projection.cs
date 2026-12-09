@@ -1,6 +1,7 @@
 using Godot;
 using DynamiteUniverse.Ui;
 using DynamiteUniverse.Shared.Chart;
+using DynamiteUniverse.Shared.Chart.V3;
 using DynamiteUniverse.Shared.Judge;
 using static DynamiteUniverse.Game.GameplayRenderGeometry;
 
@@ -14,8 +15,26 @@ public sealed partial class GameplayNoteRenderer
             ? _chart.V2Metadata!.BpmTimeline.RuntimeBarAt(ChartAudioSecond(second))
             : _chart.Sections.Count > 0 ? _chart.SecondsToBarTime(second) : second;
 
-    private double ChartAudioSecond(double songClockSecond) =>
-        songClockSecond - _settings.TimingOffsetMs / 1000.0;
+    private readonly V3MotionMap? _v3Motion;
+    private readonly V3GameplayVisuals? _v3Visuals;
+    private double _lastVisualSecond;
+
+    private double ChartAudioSecond(double songClockSecond) => _v3Motion is not null
+        ? songClockSecond : songClockSecond - _settings.TimingOffsetMs / 1000.0;
+
+    private Vector2 V3PositionAt(Note note, double time, float remaining)
+    {
+        var sampleTime = note.Type is NoteType.HoldHead or NoteType.HoldNode or NoteType.MixerHead or NoteType.MixerNode
+            ? time : Math.Min(time, RuntimeSecondFor(note));
+        return _geometry.PositionAt(note.Track, note.Position + note.Width * .5 +
+            _v3Motion!.PositionOffset(note, sampleTime), remaining);
+    }
+
+    private Vector2 EffectAnchorAt(Note note, double? time) => _v3Motion is null
+        ? _geometry.PositionAt(note, 0f) : V3PositionAt(note, time ?? _lastVisualSecond, 0f);
+
+    private double RuntimeSecondFor(Note note) =>
+        _runtimeNoteSeconds.TryGetValue(note.Id, out var exact) ? exact : note.Second;
 
     private readonly record struct ProjectionInputs(double Time, double Bar, int TimingOffsetMs,
         double Second, double Scroll, bool V2);
@@ -46,6 +65,9 @@ public sealed partial class GameplayNoteRenderer
 
     private float VisualDistanceFor(Note n, double t, double currentBar)
     {
+        if (_v3Motion is { } motion)
+            return (float)((motion.HoldProjection(n, t)?.DistanceAt(n.Second) ??
+                motion.Travel(n, t, RuntimeSecondFor(n))) * BaseFallSpeedPx * _fallSpeedMultiplier);
         var projection = ReadProjectionInputs(t, currentBar);
         if (projection.V2)
         {
@@ -62,6 +84,7 @@ public sealed partial class GameplayNoteRenderer
 
     private Vector2 PositionFor(Note n, double t, double currentBar)
     {
+        if (_v3Motion is not null) return V3PositionAt(n, t, VisualDistanceFor(n, t, currentBar));
         // 生成时尚未到线；保留钳制只防止跳转启动时把新视图放到线外。
         var rem = Mathf.Max(0f, VisualDistanceFor(n, t, currentBar));
         return _geometry.PositionAt(n, rem);
@@ -70,6 +93,7 @@ public sealed partial class GameplayNoteRenderer
     private Vector2 PositionForActiveView(Note n, double t, double currentBar)
     {
         var rem = VisualDistanceFor(n, t, currentBar);
+        if (_v3Motion is not null) return V3PositionAt(n, t, rem);
         if (!MovesPastJudgeLineContinuously(n.Type))
             rem = Mathf.Max(0f, rem);
         return _geometry.PositionAt(n, rem);

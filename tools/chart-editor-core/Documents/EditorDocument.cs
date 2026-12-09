@@ -63,7 +63,12 @@ public sealed class EditablePathNode
     public V2PathCurve? CurveToNext { get; set; }
     public string? CustomExpr { get; set; }
     public bool? Judge { get; set; }
-    internal EditablePathNode Clone() => (EditablePathNode)MemberwiseClone();
+    public IReadOnlyList<V3MotionKey> PositionKeys { get; set; } = [];
+    internal EditablePathNode Clone() => new()
+    {
+        Key = Key, Id = Id, Time = Time, Center = Center, Width = Width, CurveToNext = CurveToNext,
+        CustomExpr = CustomExpr, Judge = Judge, PositionKeys = PositionKeys.ToArray(),
+    };
 }
 
 public sealed class EditableNote
@@ -78,6 +83,9 @@ public sealed class EditableNote
     public double ScrollSpeedMultiplier { get; set; } = 1.0;
     public V2PathCurve? CurveToNext { get; set; }
     public string? CustomExpr { get; set; }
+    public IReadOnlyList<V3MotionKey> SpeedKeys { get; set; } = [];
+    public IReadOnlyList<V3MotionKey> PositionKeys { get; set; } = [];
+    public IReadOnlyList<V3MotionKey> HeadPositionKeys { get; set; } = [];
     public List<EditablePathNode> Nodes { get; } = [];
 
     public EditableNote Clone()
@@ -92,6 +100,7 @@ public sealed class EditableNote
             Center = Center,
             Width = Width,
             ScrollSpeedMultiplier = ScrollSpeedMultiplier,
+            SpeedKeys = SpeedKeys.ToArray(), PositionKeys = PositionKeys.ToArray(), HeadPositionKeys = HeadPositionKeys.ToArray(),
             CurveToNext = CurveToNext,
             CustomExpr = CustomExpr,
         };
@@ -125,8 +134,9 @@ public sealed class EditableChart
     public CustomCurveCache CurveCache { get; internal set; } = new();
 
     // An explicitly v2.1 source without Custom is legal and its existing ruleset is part of its identity.
+    public int FormatVersion { get; init; } = V2Format.FormatVersion;
     internal int DeclaredMinorFloor { get; set; }
-    public int FormatMinor => DeclaredMinorFloor != 0 || ScrollSpeeds.Exists(s => s.CurveToNext == V2ScrollCurve.Custom) ||
+    public int FormatMinor => FormatVersion != V2Format.FormatVersion ? 0 : DeclaredMinorFloor != 0 || ScrollSpeeds.Exists(s => s.CurveToNext == V2ScrollCurve.Custom) ||
         Notes.Exists(n => n.CurveToNext == V2PathCurve.Custom || n.Nodes.Exists(p => p.CurveToNext == V2PathCurve.Custom))
             ? V2Format.CustomCurvesMinor : 0;
 
@@ -134,7 +144,7 @@ public sealed class EditableChart
     {
         var clone = new EditableChart
         {
-            Key = Key, DeclaredMinorFloor = DeclaredMinorFloor, CurveCache = CurveCache.Fork(),
+            Key = Key, FormatVersion = FormatVersion, DeclaredMinorFloor = DeclaredMinorFloor, CurveCache = CurveCache.Fork(),
             Id = Id, Difficulty = Difficulty, DifficultyKey = DifficultyKey, Level = Level,
             Unrated = Unrated, File = File, Audio = Audio, Preview = Preview,
             AudioOffsetSec = AudioOffsetSec, OffsetPosition = OffsetPosition,
@@ -167,8 +177,9 @@ public sealed partial class EditorDocument
     public string? PackageDirectory { get; private set; }
     /// <summary>Minor version of the last opened or successfully written package, not the live edits.</summary>
     public int SourceFormatMinor { get; private set; }
+    public int FormatVersion { get; private init; } = V2Format.FormatVersion;
     private int _declaredPackMinorFloor;
-    public int FormatMinor => _declaredPackMinorFloor != 0 || Charts.Exists(chart => chart.FormatMinor != 0)
+    public int FormatMinor => FormatVersion != V2Format.FormatVersion ? 0 : _declaredPackMinorFloor != 0 || Charts.Exists(chart => chart.FormatMinor != 0)
         ? V2Format.CustomCurvesMinor : 0;
     public required string PackId { get; set; }
     public required long Revision { get; set; }
@@ -202,6 +213,7 @@ public sealed partial class EditorDocument
         var document = new EditorDocument
         {
             PackageDirectory = packageDirectory,
+            FormatVersion = pack.FormatVersion,
             SourceFormatMinor = packageDirectory is null ? 0 : persistedMinor ?? pack.FormatMinor,
             PackId = pack.Id,
             Revision = pack.Revision,
@@ -215,8 +227,11 @@ public sealed partial class EditorDocument
         {
             if (!charts.TryGetValue(entry.Id, out var chart))
                 throw new InvalidOperationException($"Chart '{entry.Id}' is missing from editor load data.");
+            if (chart.FormatVersion != pack.FormatVersion)
+                throw new InvalidOperationException($"Chart '{entry.Id}' must use the same major format version as its package.");
             var editable = new EditableChart
             {
+                FormatVersion = chart.FormatVersion,
                 CurveCache = CustomCurveCache.For(chart).Fork(),
                 Id = entry.Id,
                 Difficulty = entry.Difficulty,
@@ -333,6 +348,8 @@ public sealed partial class EditorDocument
     internal void InsertChart(int index, EditableChart chart)
     {
         ArgumentNullException.ThrowIfNull(chart);
+        if (chart.FormatVersion != FormatVersion)
+            throw new InvalidOperationException("A difficulty must use the package's format version.");
         if (index < 0 || index > Charts.Count)
             throw new ArgumentOutOfRangeException(nameof(index));
         if (Charts.Any(item => string.Equals(item.Id, chart.Id, StringComparison.Ordinal)))
@@ -443,7 +460,7 @@ public sealed partial class EditorDocument
             try
             {
                 ValidateReservedMediaReferences();
-                if (minor != 0) V2SemanticValidator.ValidateChart(BuildChartSnapshot(SelectedChartId), requireMainJudgement: false);
+                if (current.FormatVersion != V2Format.FormatVersion || minor != 0) V2SemanticValidator.ValidateChart(BuildChartSnapshot(SelectedChartId), requireMainJudgement: false);
             }
             catch
             {
@@ -453,7 +470,7 @@ public sealed partial class EditorDocument
                 throw;
             }
             // Drop stale tables on downgrade; keep only validated entries on success.
-            previous = ReferenceEquals(current, owner) && minor == 0 ? new() : candidates.Fork();
+            previous = ReferenceEquals(current, owner) && current.FormatVersion == V2Format.FormatVersion && minor == 0 ? new() : candidates.Fork();
         }
         finally
         {
@@ -570,6 +587,7 @@ public sealed partial class EditorDocument
     public V2Pack BuildPackSnapshot() => new()
     {
         Id = PackId,
+        FormatVersion = FormatVersion,
         FormatMinor = FormatMinor,
         Revision = Revision,
         Title = Title,
@@ -601,6 +619,7 @@ public sealed partial class EditorDocument
         return (isolateCache ? chart.CurveCache.Fork() : chart.CurveCache).Attach(new V2Chart
         {
             ChartId = chart.Id,
+            FormatVersion = chart.FormatVersion,
             FormatMinor = chart.FormatMinor,
             AudioOffsetSec = chart.AudioOffsetSec,
             Bpms = chart.Bpms.OrderBy(item => item.Time)
@@ -629,7 +648,7 @@ public sealed partial class EditorDocument
     {
         if (note.Type is not (V2NoteType.Hold or V2NoteType.Mixer))
         {
-            if (note.CustomExpr is not null || note.CurveToNext is not null || note.Nodes.Count != 0)
+            if (note.CustomExpr is not null || note.CurveToNext is not null || note.Nodes.Count != 0 || note.HeadPositionKeys.Count != 0)
                 throw new InvalidOperationException($"Non-path note '{note.Id}' has path data.");
             return new V2BasicNote
             {
@@ -638,7 +657,7 @@ public sealed partial class EditorDocument
                 Time = note.Time,
                 Center = note.Center,
                 Width = note.Width,
-                ScrollSpeedMultiplier = note.ScrollSpeedMultiplier,
+                ScrollSpeedMultiplier = note.ScrollSpeedMultiplier, SpeedKeys = note.SpeedKeys.ToArray(), PositionKeys = note.PositionKeys.ToArray(),
             };
         }
         var nodes = note.Nodes.Select((node, index) => new V2PathNode
@@ -648,6 +667,7 @@ public sealed partial class EditorDocument
             Center = node.Center,
             Width = node.Width,
             CurveToNext = node.CurveToNext, CustomExpr = node.CustomExpr,
+            PositionKeys = node.PositionKeys.ToArray(),
             Judge = note.Type == V2NoteType.Hold ? node.Judge : null,
             JudgeWasExplicit = note.Type == V2NoteType.Hold &&
                 (node.Judge is not null || index + 1 == note.Nodes.Count),
@@ -659,8 +679,9 @@ public sealed partial class EditorDocument
             Time = note.Time,
             Center = note.Center,
             Width = note.Width,
-            ScrollSpeedMultiplier = note.ScrollSpeedMultiplier,
+            ScrollSpeedMultiplier = note.ScrollSpeedMultiplier, SpeedKeys = note.SpeedKeys.ToArray(), PositionKeys = note.PositionKeys.ToArray(),
             CurveToNext = note.CurveToNext, CustomExpr = note.CustomExpr,
+            HeadPositionKeys = note.HeadPositionKeys.ToArray(),
             Nodes = nodes,
         };
     }
@@ -677,7 +698,8 @@ public sealed partial class EditorDocument
                 Time = note.Time,
                 Center = note.Center,
                 Width = note.Width,
-                ScrollSpeedMultiplier = note.ScrollSpeedMultiplier,
+                ScrollSpeedMultiplier = note.ScrollSpeedMultiplier, SpeedKeys = note.SpeedKeys.ToArray(), PositionKeys = note.PositionKeys.ToArray(),
+                HeadPositionKeys = (note as V2PathNote)?.HeadPositionKeys.ToArray() ?? [],
                 CurveToNext = (note as V2PathNote)?.CurveToNext,
                 CustomExpr = (note as V2PathNote)?.CustomExpr,
             };
@@ -692,6 +714,7 @@ public sealed partial class EditorDocument
                         Center = node.Center,
                         Width = node.Width,
                         CurveToNext = node.CurveToNext, CustomExpr = node.CustomExpr,
+                        PositionKeys = node.PositionKeys.ToArray(),
                         Judge = node.Judge,
                     });
                 }

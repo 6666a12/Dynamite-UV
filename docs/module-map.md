@@ -91,7 +91,8 @@ presentation 不引用 client/editor，不读取两端全局会话或设置；na
 | `HomeActionTile` / `HomeActions` | V3 纵向菜单的行样式、焦点/鼠标状态与路由装配；只有可用行连接母线 | 游玩和设置直接进入，谱面商店保留登录续回；段位模式和联机大厅显示“未开放”，不绑定路由 |
 | `HomeBrandBlock` / `HomeUtilityRow` / `HomePalette` | 品牌块、顶部 LOGIN/ACCOUNT → 账号页与版本串、Home v2 颜色与字距 token | 入场登记、`Main.BuildDescription()` 构建身份串 |
 | `StandaloneEditorMain` / `EditorPreviewController` / `EditorStageAuthoring` | 装配 Godot 舞台 / 预览时钟、音频与 IPC / SELECT、PLACE、PATH、PAN 的手势状态 | Avalonia Shell 的文件、文档命令、布局、i18n 与快捷键；舞台不另写时间反查公式 |
-| `EditorStagePlacement` / `StagePlacementDraft` / `EditorPlacementOverlay` | 三轨转换、侧轨尺度与精确 BarTime 反查 / 中心坐标放置、宽度与尾点草稿 / 真实 NoteView ghost、导引读数和对齐标记 | 文档命令与保存仍由 ShellChartEditor/Core 拥有 |
+| `EditorStagePlacement` / `StagePlacementDraft` / `StagePlacementIntent` | 三轨转换与当前投影的时间反查 / 固定头、宽度及尾点合法性 / 两端共用的精确放置载荷 | 舞台持有指针、草稿与待确认状态；Shell 验证并一次提交，加载代内的成功水位随可合并快照回传 |
+| `EditorPlacementOverlay` / `EditorPlacementGhost` | 只读放置状态、引导线及可见对象对齐 / 复用端点与条身节点，两者独立裁切 | 舞台提供已解析意图、时钟、实际视口和静态候选；展示不吸附、不改文档 |
 | `EditorSpatialMath` | 十进制空间交互算术：规范网格值、相对位移加减与范围回退；不统一舍入文档或文件 | 舞台负责坐标投影，Shell/Core 命令负责提交；自由模式、精确输入与未修改字段保留原值，shared 保持严格格式/Digest |
 | `TrackHandoffPresentation` / `TrackHandoffState` | relay UI、front/fx、相位推进与独立放电尾巴 | Signal Lock、路由、ready timeout、输入锁和转场完成时机 |
 | `CatalogueDrum` / `SongListViewport` / `SongListScrollState` | 菜单浅弧的绘制与逆投影、列表指针捕获与原生点击重放 / 滚动条适配 / 滚轮与触摸板惯性 | 各页面保留布局、列表数据、选择、展开/收起、搜索、详情试听及导航 |
@@ -141,8 +142,8 @@ Godot 场景绑定继续使用原入口文件及类名。以下分部文件用�
 | `editor/shell/ShellChartEditor.cs` | 把舞台、Inspector 和 Timing 的 BPM/Scroll 请求转换为原子文档命令，窗口不堆编辑规则 |
 | `WorkbenchTimingKeys` / `TimingView` / `ChartOffsetNudge` | Shell 统一路由两端的按下、重复和释放；Timing 展示当前差分的毫秒值，文档拥有偏移手势和撤销边界。舞台复用录音时间与增量更新，不自行修改差分 |
 | `WorkbenchTimeline` / `TimelineRhythmData` / `TimelineTrackLayout` / `TimelineView` | 当前差分录音时长与小节换算；按轨投影真实起音、长条及判定刻痕；布局索引、可见区几何；Avalonia 绘制及冻结拖动。控件只请求导航，预览时钟仍由 Godot 持有。 |
-| `StageDocumentBinding` / `StageCommandOutbox` / `EditorStaticStagePlan` | 工作台受理输入前比对已加载目标；后台写端仅合并相邻同代显示快照。静态图形计划保留完整输入、按可视范围选择点和段，原生舞台用显示槽复用节点；这些对象都不持有作者命令历史。 |
-| `StageFrameDispatch` / `WorkbenchPreviewClock` | 有序投递原生输入与播放边界，同一段待显示帧只保留最后一帧；显示舞台确认的秒数/小节，并区分暂停和主动向后跳转。两者都不启动计时器或控制音频资源。 |
+| `StageDocumentBinding` / `StageCommandOutbox` / `EditorStaticStagePlan` | 工作台按已加载目标验证输入，`EditorSelectionClock` 区分同一加载代内舞台选择和工作台的主动选择；后台写端只合并相邻同代图快照，或同一捕获中相邻的时间轴拖动请求。静态图形计划按可视范围选择点和段；这些对象不持有作者命令历史。 |
+| `StageFrameDispatch` / `WorkbenchPreviewClock` / `WorkbenchPreviewRates` | 有序投递原生输入与播放边界，对连续待显示帧只投递最新一帧；Shell 显示确认的秒数/小节、区分暂停及跳转，两个速率各自保留未获确认的本地意图。不启动计时器或控制音频资源。 |
 | `EditorBarGuideGrid` / `EditorBarGuides` | 在已有 BPM/Scroll 映射上采样固定分度，再在编辑态按轨裁剪、分层绘制和标注。各轨显示档位由 Shell 会话保存，既不生成 Note，也不改变吸附 |
 | `tools/chart-editor-core/Documents/` | 作者文档、命令历史、媒体删除授权和差分绑定；会话负责显式保存及内存版本采用。`EditorDiskBaseline` / `EditorPackageMerge` 保留读到的磁盘代并核对两边改动；`Documents/Recovery/` 保护未保存工作，不回写谱包。底层文件归属、受影响文件的提交日志与恢复由 shared 的 `V2PackageWriter` 拥有，Shell 只展示选择 |
 | `tools/chart-editor-core/Canvas/` | 现行舞台使用的坐标和时间换算、放置草稿、路径投影与文档命令适配。手势接线以 `editor/scripts/stage/EditorStageAuthoring.cs` 与 Shell 命令入口为准 |
@@ -157,6 +158,7 @@ Godot 场景绑定继续使用原入口文件及类名。以下分部文件用�
 ## 后续功能放哪里
 
 - 判定、Hold/Mixer 规则和精确时间进入 shared，并先用现有行为用例说明边界；不要加到页面或绘制方法。v2.1 的数学表达式由 [Chart/Curves](../shared/Chart/Curves/) 编译成不可变折线；[Chart/V2](../shared/Chart/V2/) 负责谱面版本、上下文范围、运行时求值和 Digest。Shell 的 [Curves](../editor/shell/Curves/) 只管草稿、小图、错误提示和首次升级确认。回归分别检查已知折点、粗细帧接触、编辑撤销和原文件保护。
+- [v3 运动图](../shared/Chart/V3/)拥有带符号积分、当前位置和接触分段；[长条展示](../presentation/game/V3GameplayVisuals.cs)只管理投影、可见片段和对象回收。客户端保留输入时间与判定状态，制谱器保留放置意图、歧义提示和文档提交。v2 的原投影独立保留。
 - 选曲加载策略进入 loader/加载服务；列表筛选、排序的纯状态可进一步提成独立模型。
 - 编辑器数据修改通过命令进入文档；新命令放在对应 Commands 组。持久化规则继续以 shared 写包器为准。
 - 两端共用的 Godot 视觉进入 presentation；通过参数传外观，不在此读取应用级会话或设置。

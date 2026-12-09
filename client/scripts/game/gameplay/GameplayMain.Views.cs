@@ -11,8 +11,8 @@ public partial class GameplayMain
     private GameplayNoteRenderer _noteRenderer = null!;
 
     private void ResolveNoteView(JudgeUnit unit, JudgeGrade grade,
-        bool emitEffect = true, HitTiming timing = HitTiming.Exact) =>
-        _noteRenderer.ResolveNoteView(unit.NoteId, unit.Category, grade, emitEffect, timing);
+        bool emitEffect = true, HitTiming timing = HitTiming.Exact, double? geometrySecond = null) =>
+        _noteRenderer.ResolveNoteView(unit.NoteId, unit.Category, grade, emitEffect, timing, geometrySecond);
 
 	private static string GradeText(JudgeResult r) => GradeText(r.Grade, r.Timing);
 

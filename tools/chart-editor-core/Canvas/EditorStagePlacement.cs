@@ -84,7 +84,7 @@ public static class EditorStagePlacement
     /// </summary>
     public static ExactBarTime BarTimeAt(EditorTrack track, double stageX, double stageY,
         V2RuntimeChartMetadata metadata, double currentSecond, double playerSpeed,
-        int gridDivisor, bool snap, double noteSpeedMultiplier = 1d)
+        int gridDivisor, bool snap, double noteSpeedMultiplier = 1d, bool playbackProjection = false)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         var remaining = LogicalRemainingPx(track, stageX, stageY);
@@ -94,6 +94,13 @@ public static class EditorStagePlacement
             throw new ArgumentOutOfRangeException(nameof(stageX), "Stage time inputs must be finite and speeds positive.");
 
         var currentBar = metadata.BpmTimeline.RuntimeBarAt(currentSecond);
+        if (playbackProjection)
+        {
+            // The shared Auto renderer freezes Scroll at the playback head for this frame.
+            var velocity = VisualScrollMath.SpeedPixelsPerSecond(GameplayStageGeometry.BaseFallSpeedPx,
+                metadata.ScrollMap.RuntimeSpeedAt(currentBar), playerSpeed, noteSpeedMultiplier);
+            return ResolveTarget(metadata.BpmTimeline.RuntimeBarAt(currentSecond + remaining / velocity), gridDivisor, snap);
+        }
         double Residual(double bar)
         {
             var second = metadata.BpmTimeline.RuntimeSecondsAt(bar);
@@ -130,16 +137,27 @@ public static class EditorStagePlacement
             for (var iteration = 0; iteration < 80; iteration++)
             {
                 var middle = lower + (upper - lower) / 2d;
+                if (middle == lower || middle == upper) break;
                 if (Residual(middle) >= 0d) upper = middle;
                 else lower = middle;
             }
             resolved = lower + (upper - lower) / 2d;
         }
 
+        return ResolveTarget(resolved, gridDivisor, snap);
+    }
+
+    /// <summary>Resolve a continuous stage-time target once, with the mouse precision budget and optional beat grid.</summary>
+    public static ExactBarTime ResolveTarget(double bar, int gridDivisor, bool snap)
+    {
         var exact = ExactBarTime.FromFraction(
-            (long)Math.Round(Math.Max(0d, resolved) * 1_000_000d), 1_000_000);
+            (long)Math.Round(Math.Max(0d, bar) * 1_000_000d), 1_000_000);
         return snap ? EditorGeometry.Snap(exact, gridDivisor) : exact;
     }
+
+    /// <summary>A resolved placement target may sit on the judgement rail, but not behind it.
+    /// Tolerate the sub-pixel error from converting an exact bar back to runtime seconds.</summary>
+    public static bool IsPastJudgeLine(double targetSecond, double currentSecond) => targetSecond < currentSecond - 1e-6;
 
     public static double CenterAt(EditorTrack track, double stageX, double stageY) =>
         GameplayStageGeometry.CenterAtStagePoint(ToRuntimeTrack(track),

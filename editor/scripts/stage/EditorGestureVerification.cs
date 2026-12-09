@@ -9,7 +9,7 @@ namespace DynamiteUniverse.Editor;
 /// <summary>Runs actual Godot authoring and view construction, not injected shell events.</summary>
 internal static class EditorGestureVerification
 {
-    public static void Run()
+    public static void Run(Node host)
     {
         VerifyTimeGuideSpans();
         EditorMagnetVerification.Run();
@@ -20,8 +20,10 @@ internal static class EditorGestureVerification
             NotesLeft = [], NotesCenter = [], NotesRight = [],
         };
         StageSelectionVerification.Run(chart);
+        EditorPathAndNarrowTapVerification.Run(host, chart);
         var empty = V2RuntimeAdapter.Adapt(chart, requireMainJudgement: false);
         VerifyPlacementTypeChange(empty.Metadata);
+        EditorPlacementVerification.Run(host, empty);
         using (var stage = new EditorStagePreview())
         {
             stage.SetChart(empty);
@@ -85,8 +87,8 @@ internal static class EditorGestureVerification
             author.HandleInput(move, point, [], empty.Metadata, 0, 1);
             Check(Math.Abs(author.PlacementPreview!.Center + .5) < 1e-6 && author.PlacementPreview.Width == 8,
                 "overscan hover preserves wide geometry");
-            StagePlacementRequest? result = null;
-            author.PlaceRequested += value => result = value;
+            StagePlacementIntent? result = null;
+            author.PlaceRequested += (intent, _) => result = intent;
             author.HandleInput(press, point, [], empty.Metadata, 0, 1);
             author.HandleInput(release, point, [], empty.Metadata, 0, 1);
             Check(result is not null && Math.Abs(result.Center + .5) < 1e-6 && result.Width == 8,
@@ -108,17 +110,19 @@ internal static class EditorGestureVerification
             Check(visual.Time == time && visual.HeadTimeText == ExactBarTimeText.Format(time), "exact hover label");
             using var overlay = new EditorPlacementOverlay();
             overlay.SetPlacement(visual, empty.Metadata, 0, 1, []);
-            Check(overlay.GetNode<Node2D>("PlacementGhost").GetChildCount() > 0, "real fractional ghost views");
+            Check(overlay.GetNode<Node2D>("PlacementGhost").GetChildren().OfType<NoteView>().Any(view => view.Visible),
+                "real fractional ghost views");
             author.HandleInput(press, point, [], empty.Metadata, 0, 1);
             author.HandleInput(release, point, [], empty.Metadata, 0, 1);
             author.HandleInput(motion, Point(track, 2d / divisor), [], empty.Metadata, 0, 1);
             visual = author.PlacementPreview!;
             Check(visual.Time == time && visual.TailTime == time + time &&
                 visual.TailTimeText == ExactBarTimeText.Format(time + time), "exact head/tail draft labels");
-            StagePlacementRequest? committed = null;
-            author.PlaceRequested += request => committed = request;
+            StagePlacementIntent? committed = null;
+            author.PlaceRequested += (intent, _) => committed = intent;
             author.HandleInput(press, Point(track, 2d / divisor), [], empty.Metadata, 0, 1);
-            Check(committed is not null && committed.Bar == time.ToDouble(), "fractional placement commit");
+            Check(committed is not null && committed.Time == time && committed.TailTime == time + time,
+                "fractional placement commit preserves head and tail without a double roundtrip");
             overlay.Free();
             GD.Print($"PASS Godot placement ghost / exact labels / Hold draft / commit grid={divisor} track={track}");
         }
@@ -213,8 +217,8 @@ internal static class EditorGestureVerification
         using var motion = new InputEventMouseMotion();
         using var press = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true };
         using var release = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false };
-        var placements = new List<StagePlacementRequest>();
-        author.PlaceRequested += placements.Add;
+        var placements = new List<StagePlacementIntent>();
+        author.PlaceRequested += (intent, _) => placements.Add(intent);
         bool InputAt(InputEvent input) => author.HandleInput(input, point, [], metadata, 0, 1);
         void Type(V2NoteType type) => author.Configure("PLACE", type, track, 1, 16);
         Type(V2NoteType.Tap);
@@ -227,7 +231,7 @@ internal static class EditorGestureVerification
         Check(author.PlacementPreview is { Type: (int)V2NoteType.Drag } drag && drag.Time == time && drag.TailTime == time,
             "no-motion short hover drops the old Hold tail");
         InputAt(press); InputAt(release);
-        Check(placements is [{ Type: (int)V2NoteType.Drag, Bar: 3d / 16, Center: 2.5 }],
+        Check(placements is [{ Type: (int)V2NoteType.Drag, Center: 2.5 }] && placements[0].Time == time,
             "stationary click places the new type at the previewed time and center");
 
         Type(V2NoteType.Hold);

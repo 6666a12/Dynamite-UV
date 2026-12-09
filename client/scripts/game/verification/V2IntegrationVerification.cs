@@ -11,6 +11,7 @@ internal sealed class V2IntegrationVerification
     public string PackPath { get; }
     public string ChartId { get; }
     public ChartLoadMode Mode { get; }
+    private bool RequireV3 { get; }
     public bool Auto { get; }
     public int FixedFps { get; }
     public string? TracePath { get; }
@@ -26,12 +27,13 @@ internal sealed class V2IntegrationVerification
         (FrameCount <= 0 || _completedFrames < FrameCount);
 
     private V2IntegrationVerification(string packPath, string chartId,
-        ChartLoadMode mode, bool auto, int fixedFps, string? tracePath,
+        ChartLoadMode mode, bool requireV3, bool auto, int fixedFps, string? tracePath,
         string? startGatePath, string? readyPath, int frameCount)
     {
         PackPath = packPath;
         ChartId = chartId;
         Mode = mode;
+        RequireV3 = requireV3;
         Auto = auto;
         FixedFps = fixedFps;
         TracePath = tracePath;
@@ -56,8 +58,9 @@ internal sealed class V2IntegrationVerification
         {
             "legacy-direct" => ChartLoadMode.LegacyDirect,
             "v2" => ChartLoadMode.V2,
+            "v3" => ChartLoadMode.Default,
             _ => throw new InvalidOperationException(
-                "DUV_VERIFY_MODE must be legacy-direct or v2"),
+                "DUV_VERIFY_MODE must be legacy-direct, v2 or v3"),
         };
         var fixedFps = int.TryParse(System.Environment.GetEnvironmentVariable("DUV_VERIFY_FIXED_FPS"),
             out var parsedFps) && parsedFps > 0 ? parsedFps : 0;
@@ -67,7 +70,7 @@ internal sealed class V2IntegrationVerification
         var frameCount = int.TryParse(
             System.Environment.GetEnvironmentVariable("DUV_VERIFY_FRAME_COUNT"),
             out var parsedFrameCount) && parsedFrameCount > 0 ? parsedFrameCount : 0;
-        return new V2IntegrationVerification(pack, chartId, mode,
+        return new V2IntegrationVerification(pack, chartId, mode, modeText == "v3",
             ParseBool(System.Environment.GetEnvironmentVariable("DUV_VERIFY_AUTO")), fixedFps,
             tracePath, startGatePath, readyPath, frameCount);
     }
@@ -75,8 +78,10 @@ internal sealed class V2IntegrationVerification
     public (ChartPack Pack, ChartDiff Diff, LoadedChart Loaded) Load()
     {
         var godotPackPath = ToGodotPath(PackPath);
-        var pack = ChartPack.Load(godotPackPath) ??
+        var pack = ChartPack.LoadForLocalVerification(godotPackPath) ??
             throw new InvalidDataException($"verification package could not be loaded: {PackPath}");
+        if (RequireV3 && !pack.IsV3)
+            throw new InvalidDataException("v3 verification mode requires a v3 pack from the local catalogue.");
         var diff = pack.ChartOf(ChartId) ??
             throw new InvalidDataException(
                 $"verification chart id '{ChartId}' was not found in package '{pack.Id}'");

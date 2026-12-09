@@ -108,6 +108,7 @@
           </StackPanel>
         </StackPanel>
       </StackPanel>
+      <local:V3MotionInspectorView x:Name="V3MotionEditor" IsVisible="False" />
       <StackPanel x:Name="SpeedPanel" Spacing="8" IsVisible="False">
         <TextBlock Classes="section" Text="{local:Tr Inspector.SpeedSection}" />
         <StackPanel Spacing="4">

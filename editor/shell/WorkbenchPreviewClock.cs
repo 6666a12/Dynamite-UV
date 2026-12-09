@@ -31,11 +31,17 @@ internal sealed class WorkbenchPreviewClock(TimelineView timeline, TimingView ti
     {
         if (send(playing, _request + 1)) { _request++; _intendedPlayback = playing; }
     }
-    internal void Seek(double bar, double second, Func<double, long, bool> send, ExactBarTime? exactBar = null)
+    internal void Seek(double bar, double second, Func<double, long, bool> send, ExactBarTime? exactBar = null) =>
+        Seek(new(bar, exactBar), second, request => send(bar, request) ? StageSeekResult.Queued : StageSeekResult.Unavailable);
+
+    internal bool Seek(TimelineSeekTarget target, double second, Func<long, StageSeekResult> send)
     {
-        bool sent = send(bar, _request + 1);
+        var outcome = send(_request + 1);
+        if (outcome == StageSeekResult.Duplicate) return false; // Keep the original seek's receipt and exact anchor.
+        bool sent = outcome == StageSeekResult.Queued;
         if (sent) _request++;
-        ShowPosition(second, bar, exactBar, sent && exactBar.HasValue ? _request : null);
+        ShowPosition(second, target.Bar, target.Anchor, sent && target.Anchor.HasValue ? _request : null);
+        return true;
     }
     internal bool Accept(JsonElement data, long chartRevision)
     {

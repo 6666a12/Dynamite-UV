@@ -9,7 +9,7 @@ public enum EditorCreateMode { NewPackage, AddDifficulty }
 public sealed record EditorCreateForm(
     string PackId, string Title, string Artist, string AudioPath,
     string ChartId, int DifficultyIndex, string CustomKey, int? Level, bool Unrated,
-    string Charter, double Bpm, double OffsetSec, string? CoverPath);
+    string Charter, double Bpm, double OffsetSec, string? CoverPath, int FormatVersion = V2Format.FormatVersion);
 
 public sealed record EditorCreateChartSummary(V2Difficulty Difficulty, string? DifficultyKey);
 
@@ -43,7 +43,7 @@ public static class EditorCreateRequest
         if (mode == EditorCreateMode.NewPackage)
             return new EditorCreateResult(new EditorProjectDraftRequest(form.PackId, form.Title,
                 form.Artist, id, difficulty, key, level, unrated, charter, form.Bpm, form.OffsetSec,
-                gridDivisor, form.AudioPath, form.CoverPath), null);
+                gridDivisor, form.AudioPath, form.CoverPath, form.FormatVersion), null);
 
         throw new InvalidOperationException("Adding a difficulty needs its reference chart and recording. Use EditorDocumentSession.PrepareDifficultyAsync.");
     }
@@ -66,6 +66,7 @@ public static class EditorCreatePreflight
 
         if (mode == EditorCreateMode.NewPackage)
         {
+            if (form.FormatVersion is not (2 or 3)) return "不支持的谱面格式 / Unsupported chart format.";
             if (form.PackId.Length == 0) return "请填写 Pack ID。";
             if (form.Title.Length == 0) return "请填写 Title。";
             if (form.AudioPath.Length == 0) return "新建包需要一个可访问的外部音频文件。";
