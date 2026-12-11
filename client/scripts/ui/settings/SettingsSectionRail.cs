@@ -7,7 +7,16 @@ namespace DynamiteUniverse.Ui;
 internal sealed partial class SettingsSectionRail : Control
 {
     internal static readonly Color Ink = new("edf5fb"), Muted = new("a4b5c5"), Rule = new("2b3b48"),
-        Teal = new("65e2e2"), Violet = new("b49bff");
+        Teal = new("65e2e2");
+    private static readonly Color Amber = new("f2bf72"), LightBlue = new("82b8ff"), Violet = new("b49bff");
+
+    internal static Color AccentFor(int section) => section switch
+    {
+        1 => Amber,     // Audio
+        2 => LightBlue, // Display
+        3 => Violet,    // Effects
+        _ => Teal,      // Gameplay
+    };
     internal static readonly string[] Sections = ["Gameplay", "Audio", "Display", "Effects"];
     internal static readonly string[] Titles = ["判定与操作", "声音与监听", "画面与动效", "命中与材质"];
     private readonly ScrollContainer _scroll = new();
@@ -70,7 +79,7 @@ internal sealed partial class SettingsSectionKey : BaseButton
     }
     public override void _Draw()
     {
-        var accent = Section == 3 ? SettingsSectionRail.Violet : SettingsSectionRail.Teal;
+        var accent = SettingsSectionRail.AccentFor(Section);
         var plate = _chosen ? new Color("1c3341") : new Color("142431");
         if (IsHovered()) plate = plate.Lerp(accent, .065f);
         DrawColoredPolygon(UiGeometry.CutCorners(Size, 9), plate);

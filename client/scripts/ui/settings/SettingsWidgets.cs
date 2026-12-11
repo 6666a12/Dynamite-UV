@@ -10,6 +10,7 @@ namespace DynamiteUniverse.Ui;
 /// <summary>状态文本与小型轨道共用正式动画进度，值立即生效。</summary>
 internal partial class SettingsToggle : Control
 {
+    public required Color Accent { get; init; }
     public required Func<UiMotionProfile> MotionProfileProvider { private get; init; }
 
     private bool _on;
@@ -61,10 +62,10 @@ internal partial class SettingsToggle : Control
     {
         DrawColoredPolygon(UiGeometry.CutCorners(Size, 7), _on ? new Color("244550") : MenuStyle.Idle);
         var font = UiFonts.TechBold;
-        DrawString(font, new(16, MenuStyle.Baseline(font,22,Size.Y)), _on ? "ON" : "OFF", HorizontalAlignment.Left,76,22,_on ? SettingsSectionRail.Teal : MenuStyle.Secondary);
+        DrawString(font, new(16, MenuStyle.Baseline(font,22,Size.Y)), _on ? "ON" : "OFF", HorizontalAlignment.Left,76,22,_on ? Accent : MenuStyle.Secondary);
         var track = new Rect2(Size.X-81, Size.Y/2-14, 64,28);
         DrawRect(track,new Color("0d1925"));
-        DrawRect(new Rect2(track.Position.X+3+_knob*31,track.Position.Y+3,27,22),_on ? SettingsSectionRail.Teal : MenuStyle.Secondary);
+        DrawRect(new Rect2(track.Position.X+3+_knob*31,track.Position.Y+3,27,22),_on ? Accent : MenuStyle.Secondary);
 
     }
 
@@ -83,7 +84,7 @@ internal partial class SettingsSlider : Control
     [Signal]
     public delegate void ChangedEventHandler(int value);
 
-    public Color Accent { get; set; } = UiFonts.Cyan;
+    public required Color Accent { get; init; }
 
     /// <summary>滑块两端对应的实际数值（默认 0–100，即音量百分比）。</summary>
     public int Min { get; set; }
@@ -162,6 +163,7 @@ internal partial class SettingsSlider : Control
 internal partial class SettingsSegments : Control
 {
     private const float SegmentGap = 9f;
+    public required Color Accent { get; init; }
     public float CellWidth { get; init; } = 162f;
 
     private string[] _labels = [];
@@ -235,7 +237,7 @@ internal partial class SettingsSegments : Control
 
             var selected = i == _selected;
             DrawColoredPolygon(points, selected || i == _hover ? MenuStyle.Active : MenuStyle.Idle);
-            if(selected) DrawRect(new Rect2(origin.X+2,10,3,Size.Y-20),SettingsSectionRail.Teal);
+            if(selected) DrawRect(new Rect2(origin.X+2,10,3,Size.Y-20),Accent);
             var font = _labels[i].Any(ch => ch > 127) ? UiFonts.Cjk : UiFonts.TechBold;
             DrawString(font, origin + new Vector2(0f, MenuStyle.Baseline(font,23,Size.Y)), _labels[i],
                 HorizontalAlignment.Center, CellWidth, 23, selected ? MenuStyle.Text : MenuStyle.Secondary);
@@ -251,6 +253,7 @@ internal partial class FlatTextButton : Control
     [Signal]
     public delegate void PressedEventHandler();
 
+    public required Color Accent { get; init; }
     public string Text { get; set; } = "";
 
     public override void _Ready()
@@ -282,6 +285,6 @@ internal partial class FlatTextButton : Control
     {
         if (_hover) DrawColoredPolygon(UiGeometry.CutCorners(Size, 6),MenuStyle.Idle);
         DrawString(UiFonts.Cjk, new Vector2(3f, MenuStyle.Baseline(UiFonts.Cjk, 20, Size.Y)), Text,
-            HorizontalAlignment.Left, Size.X-4, 20, _hover ? SettingsSectionRail.Teal : MenuStyle.Muted);
+            HorizontalAlignment.Left, Size.X-4, 20, _hover ? Accent : MenuStyle.Muted);
     }
 }

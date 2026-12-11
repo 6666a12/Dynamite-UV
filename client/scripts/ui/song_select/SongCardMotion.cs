@@ -39,6 +39,9 @@ public sealed class SongCardMotion
     public const double TextFadeInDuration = 0.12;
     public const double CoverFadeInDuration = 0.15;
 
+    public static float ResizeWeight(double elapsed) =>
+        UiEase.CubicBezier((float)(elapsed / ResizeDuration), 0.28f, 0.60f, 0.26f, 1f);
+
     /// <summary>收拢请求的结果：已在收拢中（忽略）/ 已起收拢动画 / 瞬时落位完成。</summary>
     public enum CollapseOutcome
     {
@@ -103,6 +106,7 @@ public sealed class SongCardMotion
 
     /// <summary>展开落点：完整卡的高度。</summary>
     public float CardHeight => _cardHeight;
+    public bool Resizing => _shownHeight != _targetHeight;
 
     /// <summary>卡的展开态（收拢动画途中仍为 true，落位才转 false）。</summary>
     public bool IsPresenting { get; private set; }
@@ -145,11 +149,11 @@ public sealed class SongCardMotion
     /// <summary>收拢卡。<see cref="CollapseOutcome.Animating"/> 期间 <see cref="IsPresenting"/> 仍为 true，
     /// 高度落到行高时 <see cref="CardMotionFrame.CollapseLanded"/> 才置位（页面在那一帧藏卡）。
     /// 已在收拢中再请求收拢返回 <see cref="CollapseOutcome.Ignored"/>，不重启动画。</summary>
-    public CollapseOutcome Collapse(CardMotionProfile profile)
+    public CollapseOutcome Collapse(CardMotionProfile profile, bool immediate = false)
     {
         if (!IsPresenting)
             return CollapseOutcome.Ignored;
-        if (!profile.Directional || _shownHeight == _rowHeight)
+        if (immediate || !profile.Directional || _shownHeight == _rowHeight)
         {
             IsPresenting = false;
             _collapsing = false;
@@ -166,12 +170,13 @@ public sealed class SongCardMotion
     /// <summary>发起一次换文：先记下待写文本与代际，再从 <paramref name="currentTextAlpha"/>
     /// 起淡出；无动效或 alpha 已经落零时返回 <see cref="TextOutcome.Applied"/>，由页面当场写文本。</summary>
     public TextOutcome BeginTextRefresh(CardTextContent text, int generation, float currentTextAlpha,
-        CardMotionProfile profile)
+        CardMotionProfile profile, bool replaceImmediately = false)
     {
+        _textFading = false;
         _pendingText = text;
         _textGeneration = generation;
         _textAlpha = currentTextAlpha;
-        if (!profile.Animated || currentTextAlpha <= 0f)
+        if (replaceImmediately || !profile.Animated || currentTextAlpha <= 0f)
             return TextOutcome.Applied;
         StartTextFade(fadeIn: false);
         return TextOutcome.Fading;
@@ -228,8 +233,7 @@ public sealed class SongCardMotion
             {
                 _resizeElapsed += delta;
                 var progress = Math.Clamp((float)(_resizeElapsed / ResizeDuration), 0f, 1f);
-                _shownHeight = Lerp(_resizeFrom, _targetHeight,
-                    UiEase.CubicBezier(progress, 0.33f, 1f, 0.68f, 1f));
+                _shownHeight = Lerp(_resizeFrom, _targetHeight, ResizeWeight(_resizeElapsed));
                 // 插值可能在计时结束前已舍入到目标高度；同一帧必须交还行位并清掉收拢状态。
                 if (progress >= 1f || _shownHeight == _targetHeight)
                 {

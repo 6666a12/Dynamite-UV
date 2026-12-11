@@ -29,6 +29,11 @@ public partial class CalibrationScreen
         AddLabel(_headerRoot,173,28,331,54,"Dynamite Universe",35,CalInk,true);
         Rule(_headerRoot,510,39,2,37);AddLabel(_headerRoot,536,36,180,39,"校准",21,CalMuted);
         Rule(_headerRoot,60,110,1800,2);
+        var flow=new MenuHeaderFlow { Name="CalibrationHeaderFlow",Size=new(1920,110) };
+        _headerRoot.AddChild(flow);
+        flow.Protect(new(60,26,87,60));
+        flow.Protect(new(173,28,331,54));
+        flow.Protect(new(536,36,180,39));
         RegisterChildren(_headerRoot,EnterGroup.Header);
     }
     private void BuildPhaseBlock()

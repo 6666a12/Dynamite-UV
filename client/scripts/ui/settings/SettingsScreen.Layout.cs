@@ -23,6 +23,11 @@ public partial class SettingsScreen
         Text(top,"Dynamite Universe",173,56,330,52,35,SettingsSectionRail.Ink,true);
         Line(top,510,39,2,37,Rule); Text(top,"设置",536,56,155,38,21,SettingsSectionRail.Muted);
         Line(top,60,110,1800,2,Rule);
+        var flow = new MenuHeaderFlow { Name="SettingsHeaderFlow", Position=Vector2.Zero, Size=new(1920,110) };
+        top.AddChild(flow);
+        flow.Protect(new(60,26,87,60));
+        flow.Protect(new(173,56,330,52));
+        flow.Protect(new(536,56,155,38));
     }
 
     private void BuildTabs()
@@ -50,84 +55,88 @@ public partial class SettingsScreen
             root.AddChild(head); _enterItems.Add(head);
             Text(head,SettingsSectionRail.Titles[i],0,53,1150,81,52,SettingsSectionRail.Ink);
             Line(head,0,144,ColumnRight-ColumnLeft,2,Rule);
-            Line(head,0,144,198,3,i==3?SettingsSectionRail.Violet:Teal);
+            Line(head,0,144,198,3,SettingsSectionRail.AccentFor(i));
         }
         BuildGameplayTab(_tabRoots[0]); BuildAudioTab(_tabRoots[1]); BuildDisplayTab(_tabRoots[2]); BuildEffectsTab(_tabRoots[3]);
     }
 
     private void BuildGameplayTab(Control root)
     {
+        var accent = SettingsSectionRail.AccentFor((int)SettingsTab.Gameplay);
         var s=GameSession.Settings;
-        AddStepper(Row(root,0,"判定偏移"),()=> $"{s.TimingOffsetMs:+0;-0;+0} ms",
+        AddStepper(Row(root,0,"判定偏移"),accent,()=> $"{s.TimingOffsetMs:+0;-0;+0} ms",
             delta=>s.TimingOffsetMs=Math.Clamp(s.TimingOffsetMs+delta*TimingStepMs,-300,300),"JudgeOffset");
-        AddStepper(Row(root,1,"音符落速"),()=> $"{s.FallSpeedMultiplier:F1}×",
+        AddStepper(Row(root,1,"音符落速"),accent,()=> $"{s.FallSpeedMultiplier:F1}×",
             delta=>s.FallSpeedLevel=GameplayFallSpeed.Clamp(s.FallSpeedLevel+delta),"FallSpeed");
-        AddToggle(Row(root,2,"判定浮字"),()=>s.JudgeTextEnabled,()=>s.JudgeTextEnabled=!s.JudgeTextEnabled,"JudgeText");
-        AddSegments(Row(root,3,"判定模式"),ModeNames,()=> (int)s.GameplayMode,
+        AddToggle(Row(root,2,"判定浮字"),accent,()=>s.JudgeTextEnabled,()=>s.JudgeTextEnabled=!s.JudgeTextEnabled,"JudgeText");
+        AddSegments(Row(root,3,"判定模式"),accent,ModeNames,()=> (int)s.GameplayMode,
             n=>s.GameplayMode=n==1?GameplayMode.Hardcore:GameplayMode.Standard,"Mode");
-        Footer(root,"节拍校准   →",UiRoutes.Calibration);
+        Footer(root,accent,"节拍校准   →",UiRoutes.Calibration);
     }
     private void BuildAudioTab(Control root)
     {
+        var accent = SettingsSectionRail.AccentFor((int)SettingsTab.Audio);
         var s=GameSession.Settings;
-        AddSlider(Row(root,0,"曲目音量"),Teal,0,100,()=>s.MusicVolume,v=>s.MusicVolume=v,"Music");
-        AddSlider(Row(root,1,"打击音量"),Teal,0,100,()=>s.HitVolume,v=>s.HitVolume=v,"Hit");
-        AddSlider(Row(root,2,"界面音量"),Teal,0,100,()=>s.UiVolume,v=>s.UiVolume=v,"UI");
-        Footer(root,"节拍校准   →",UiRoutes.Calibration);
+        AddSlider(Row(root,0,"曲目音量"),accent,0,100,()=>s.MusicVolume,v=>s.MusicVolume=v,"Music");
+        AddSlider(Row(root,1,"打击音量"),accent,0,100,()=>s.HitVolume,v=>s.HitVolume=v,"Hit");
+        AddSlider(Row(root,2,"界面音量"),accent,0,100,()=>s.UiVolume,v=>s.UiVolume=v,"UI");
+        Footer(root,accent,"节拍校准   →",UiRoutes.Calibration);
     }
     private void BuildDisplayTab(Control root)
     {
+        var accent = SettingsSectionRail.AccentFor((int)SettingsTab.Display);
         var s=GameSession.Settings;
         // Only the Internal display tab needs denser rows for its extra settings.
         var showStoryboardSettings = ChartPack.IsEditorOrInternal;
         Control DisplayRow(int index, string name, string? description = null) =>
             Row(root, index, name, description, height: showStoryboardSettings ? 104 : RowHeight);
-        AddSegments(DisplayRow(0,"界面动效"),MotionNames,()=> (int)s.MotionMode,
+        AddSegments(DisplayRow(0,"界面动效"),accent,MotionNames,()=> (int)s.MotionMode,
             n=>s.MotionMode=n switch {1=>UiMotionMode.Reduced,2=>UiMotionMode.Off,_=>UiMotionMode.Full},"Motion");
         if (showStoryboardSettings)
         {
             AddToggle(DisplayRow(1,"Storyboard","本地演出需要完整界面动效；关闭演出不影响命中反馈。"),
-                ()=>s.StoryboardEnabled,()=>s.StoryboardEnabled=!s.StoryboardEnabled,"Storyboard");
+                accent,()=>s.StoryboardEnabled,()=>s.StoryboardEnabled=!s.StoryboardEnabled,"Storyboard");
             AddToggle(DisplayRow(2,"允许演出改变游玩界面","关闭后保留默认 HUD 和判定线，背景、视频及其他演出照常。"),
-                ()=>s.StoryboardHudEnabled,()=>s.StoryboardHudEnabled=!s.StoryboardHudEnabled,"StoryboardHud");
+                accent,()=>s.StoryboardHudEnabled,()=>s.StoryboardHudEnabled=!s.StoryboardHudEnabled,"StoryboardHud");
         }
-        AddSlider(DisplayRow(showStoryboardSettings ? 3 : 1,"背景压暗","0% 不压暗，100% 背景全黑；音符、判定线和 HUD 不受影响。"),Teal,0,100,
+        AddSlider(DisplayRow(showStoryboardSettings ? 3 : 1,"背景压暗","0% 不压暗，100% 背景全黑；音符、判定线和 HUD 不受影响。"),accent,0,100,
             ()=>s.BackgroundDimPercent,v=>s.BackgroundDimPercent=v,id:"BackgroundDim");
         if (showStoryboardSettings)
         {
             AddSegments(DisplayRow(4,"演出内存预算","两档均最多驻留 128 张物理纹理；下一局生效。"),
-                ["128 MiB", "256 MiB"], ()=>s.EffectiveStoryboardMemoryMiB == 128 ? 0 : 1,
+                accent,["128 MiB", "256 MiB"], ()=>s.EffectiveStoryboardMemoryMiB == 128 ? 0 : 1,
                 n=>s.StoryboardMemoryMiB = n == 0 ? 128 : 256,"StoryboardMemory");
         }
-        Footer(root);
+        Footer(root,accent);
     }
     private void BuildEffectsTab(Control root)
     {
+        var accent = SettingsSectionRail.AccentFor((int)SettingsTab.Effects);
         var s=GameSession.Settings;
-        AddSegments(Row(root,0,"命中反馈"),EffectLevelNames,()=> (int)s.HitEffectLevel,n=>s.HitEffectLevel=(HitEffectLevel)n,"HitEffects");
-        AddSlider(Row(root,1,"音符亮度"),Teal,80,140,()=>s.NoteBrightnessPercent,v=>s.NoteBrightnessPercent=v);
-        AddSlider(Row(root,2,"闪光强度"),Teal,60,150,()=>s.FlashIntensityPercent,v=>s.FlashIntensityPercent=v);
-        AddSegments(Row(root,3,"命中残影"),ResidualNames,()=>ResidualIndex(s.HitResidualMs),n=>s.HitResidualMs=ResidualValuesMs[n],"Residual");
-        Footer(root,"音符配色   →",UiRoutes.NoteColors);
+        AddSegments(Row(root,0,"命中反馈"),accent,EffectLevelNames,()=> (int)s.HitEffectLevel,n=>s.HitEffectLevel=(HitEffectLevel)n,"HitEffects");
+        AddSlider(Row(root,1,"音符亮度"),accent,80,140,()=>s.NoteBrightnessPercent,v=>s.NoteBrightnessPercent=v);
+        AddSlider(Row(root,2,"闪光强度"),accent,60,150,()=>s.FlashIntensityPercent,v=>s.FlashIntensityPercent=v);
+        AddSegments(Row(root,3,"命中残影"),accent,ResidualNames,()=>ResidualIndex(s.HitResidualMs),n=>s.HitResidualMs=ResidualValuesMs[n],"Residual");
+        Footer(root,accent,"音符配色   →",UiRoutes.NoteColors);
     }
     private static int ResidualIndex(int ms) => Array.IndexOf(ResidualValuesMs,ms) is var n && n>=0 ? n : 2;
     internal static string GameplayModeTag(GameplayMode mode) => mode==GameplayMode.Hardcore ? "HARD · 硬核判定（窗口 ×0.5）" : "Normal 判定窗口";
 
-    private void Footer(Control root,string? text=null,string? target=null)
+    private void Footer(Control root,Color accent,string? text=null,string? target=null)
     {
-        var reset = new FlatTextButton { Name="ResetDefaults", Position=new(ColumnLeft,948), Size=new(226,76), Text="恢复默认设置" };
+        var reset = new FlatTextButton { Name="ResetDefaults", Position=new(ColumnLeft,948), Size=new(226,76), Text="恢复默认设置", Accent=accent };
         reset.Pressed+=()=>{ GameSession.Settings.ResetToDefaults(); Commit(); };
         root.AddChild(reset); _enterItems.Add(reset);
         if (text==null || target==null)return;
         var entry = KeyButton(root, target==UiRoutes.Calibration?"SettingsCalibrationEntry":"SettingsColorsEntry",
-            text,1545,948,282,76,() =>
+            text,1545,948,282,76,accent,() =>
             {
                 if (_localMotionBusy || TransitionDirector.IsBusy)return;
                 _monitor.Stop(); GameSession.Settings.Save();
                 TransitionDirector.Navigate(target,TransitionKind.Standard,"OPEN CHANNEL",target==UiRoutes.Calibration?"CALIBRATION":"NOTE COLORS");
             });
         _enterItems.Add(entry);
-        Line(entry,1,11,3,54,Teal);
+        Line(entry,1,11,3,54,accent);
     }
 
     private Control Row(Control root,int index,string name,string? description=null,float height=RowHeight)
@@ -152,27 +161,27 @@ public partial class SettingsScreen
         UiLabels.Apply(l,value.Any(ch=>ch>127)?UiFonts.Cjk:bold?UiFonts.TechBold:UiFonts.Tech,px,color);
         parent.AddChild(l);return l;
     }
-    private CutButton KeyButton(Control parent,string id,string title,float x,float y,float w,float h,Action act)
+    private CutButton KeyButton(Control parent,string id,string title,float x,float y,float w,float h,Color accent,Action act)
     {
         var b=new CutButton { Name=id,Position=new(x,y),Size=new(w,h),LowBorder=true,Cut=7,Text=title,
-            FontSize=w<85?31:25,Accent=Teal,FocusMode=Control.FocusModeEnum.All,AccessibilityName=title };
+            FontSize=w<85?31:25,Accent=accent,FocusMode=Control.FocusModeEnum.All,AccessibilityName=title };
         b.Pressed+=()=>{if(!_localMotionBusy && !TransitionDirector.IsBusy)act();};
         b.GuiInput+=e=>{if(b.HasFocus() && e is InputEventKey {Pressed:true,Echo:false,Keycode:Key.Enter or Key.KpEnter or Key.Space})
             {b.AcceptEvent();if(!_localMotionBusy && !TransitionDirector.IsBusy)act();}};
         parent.AddChild(b);return b;
     }
-    private void AddStepper(Control row,Func<string> read,Action<int> change,string id)
+    private void AddStepper(Control row,Color accent,Func<string> read,Action<int> change,string id)
     {
         const float w=74,h=68;var y=(RowHeight-h)*.5f;
         void Adjust(int sign){change(sign);Commit();}
-        KeyButton(row,id+"Minus","−",1443-ColumnLeft,y,w,h,()=>Adjust(-1));
-        KeyButton(row,id+"Plus","+",1755-ColumnLeft,y,w,h,()=>Adjust(1));
-        var label=Text(row,read(),1530-ColumnLeft,RowHeight*.5f,204,60,34,Teal,true,HorizontalAlignment.Center);
+        KeyButton(row,id+"Minus","−",1443-ColumnLeft,y,w,h,accent,()=>Adjust(-1));
+        KeyButton(row,id+"Plus","+",1755-ColumnLeft,y,w,h,accent,()=>Adjust(1));
+        var label=Text(row,read(),1530-ColumnLeft,RowHeight*.5f,204,60,34,accent,true,HorizontalAlignment.Center);
         _valueBindings.Add(new ValueBinding(label,read,label.Position,label.Text));
     }
-    private void AddToggle(Control row,Func<bool> read,Action toggle,string id)
+    private void AddToggle(Control row,Color accent,Func<bool> read,Action toggle,string id)
     {
-        var control = new SettingsToggle { Name=id,MotionProfileProvider=()=>UiMotionProfile.For(GameSession.Settings.MotionMode),
+        var control = new SettingsToggle { Name=id,Accent=accent,MotionProfileProvider=()=>UiMotionProfile.For(GameSession.Settings.MotionMode),
             Position=new(1634-ColumnLeft,(row.Size.Y-68)*.5f),Size=new(195,68) };
         control.SetOn(read(),false);control.Pressed+=()=>{toggle();Commit();};row.AddChild(control);
         _stateRefreshers.Add(()=>control.SetOn(read(),true));
@@ -193,13 +202,13 @@ public partial class SettingsScreen
         }
         control.Changed+=v=>{percent.Text=$"{v}%";write(v);Commit();Light(v);};
         _stateRefreshers.Add(()=>{var v=read();control.SetValue(v);percent.Text=$"{v}%";});
-        if(bus!=null)KeyButton(row,"Monitor"+bus,"试听",1000-ColumnLeft,centerY-31,130,62,()=>{_monitor.Listen(bus);Light(read());});
+        if(bus!=null)KeyButton(row,"Monitor"+bus,"试听",1000-ColumnLeft,centerY-31,130,62,accent,()=>{_monitor.Listen(bus);Light(read());});
     }
-    private void AddSegments(Control row,string[] labels,Func<int> read,Action<int> write,string id)
+    private void AddSegments(Control row,Color accent,string[] labels,Func<int> read,Action<int> write,string id)
     {
         var w = labels.Length==2 ? 196f : labels.Length==4 ? 138f : 162f;
         var width=labels.Length*w+(labels.Length-1)*9;
-        var control=new SettingsSegments { Name=id,CellWidth=w,Position=new(End-ColumnLeft-width,(row.Size.Y-68)*.5f),Size=new(width,68) };
+        var control=new SettingsSegments { Name=id,Accent=accent,CellWidth=w,Position=new(End-ColumnLeft-width,(row.Size.Y-68)*.5f),Size=new(width,68) };
         control.Configure(labels,read());control.Chosen+=n=>{write(n);Commit();};row.AddChild(control);
         _stateRefreshers.Add(()=>control.SetSelected(read()));
     }

@@ -27,6 +27,7 @@
 
 | 记录 | 用途与限制 |
 | --- | --- |
+| [2026-11-28 架构审计](<reports/2026-11-28-architecture-audit.md>) | `7b5a046` 加当时工作树的审计快照。关联[审计执行证据](<../verification.md#architecture-audit-20261128>)和[后续制谱器修复](<../verification.md#editor-authoring-repairs>)；发现与建议不直接转为现行待办。 |
 | [2026-08-13 判定审计](<reports/2026-08-13-judgement-implementation-audit.md>) | 旧 EX 窗口、时间锁、宽限判断已被后续社区规格覆盖，不能照表再次修复 |
 | [2026-08-24 编辑器重建](<checkpoints/2026-08-24-editor-rebuild.md>) | 旧 Avalonia 移除与首版 Godot canvas-first shell 的阶段状态 |
 | [2026-09-09 审查与修复](<reports/2026-09-09-code-review-fixes.md>) | 缺陷原始描述、后续修复与当时验证；Required Fixes 不能单独当当前待办 |
@@ -37,7 +38,7 @@
 | [未注明日期的自动审查原始 JSON](<reports/undated-code-review.json>) | 原根目录 result.json，42 选中项/20 发现的原始报告，按字节搬迁；未逐条建立当前缺陷/修复映射，不能直接当修复清单 |
 
 历史报告中的裸代码路径通常以 community 根目录解释，旧命令/预算/测试计数属于原日期；归档不是恢复旧架构的理由。
-早期三个短跳转入口保留用于兼容旧链接；本次六篇长文在活跃文档中的 Markdown 引用已迁移到新位置，不回写不可变历史快照。
+原有三个短跳转页和[架构审计原地址](<../audits/2026-11-28-architecture.md>)保留作兼容入口，不列为现行阅读项。2026-12-09 精简前的交接与逐对象模块地图可从 Git 历史复查：`git show 2441952:docs/handoff.md`、`git show 2441952:docs/module-map.md`。
 
 ## 已完成美术制作记录
 
@@ -48,7 +49,7 @@
 ## 未排期提案
 
 [Storyboard 与编辑器联动提案](<proposals/storyboard-editor-proposal.md>)：首版不做，未来 sidecar 方向和禁用入口决策保留；数据合同未冻结、实施顺序未排期。
-当前状态与 writer 清理未知 sidecar 的风险仍写在交接；不得把归档里的阶段建议当作现在的下一步。
+现行播放边界见 [Storyboard 运行说明](<../storyboard-runtime.md>)，差分改名、删除和保存时的绑定处理见[制谱器文件边界](<../dyna-maker-uv.md#5-文件与格式边界>)。
 
 ## 整理前原文快照
 

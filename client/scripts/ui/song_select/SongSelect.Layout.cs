@@ -29,6 +29,8 @@ public partial class SongSelect
     private const float SearchCut = 14f;
     private static Rect2 ListRect => new(ListX, ListY, ListWidth, ListHeight);
     private VBoxContainer _rowBox = null!;
+    private readonly List<Control> _rowSlots = new();
+    private Control _detailSlot = null!;
     private Label _libTitle = null!;
     private LineEdit _search = null!;
     private Label _emptyState = null!;
@@ -61,6 +63,11 @@ public partial class SongSelect
         context.Text = "SONG SELECT   /   PLAY CONFIGURATION";
         _topRoot.AddChild(context);
         AddLine(_topRoot, new(60, 110), new(1810, 1.5f), new Color("2B3B48"));
+        var flow = new MenuHeaderFlow { Name="SongSelectHeaderFlow", Position=Vector2.Zero, Size=new(1920,110) };
+        _topRoot.AddChild(flow);
+        flow.Protect(new(60,27,87,59));
+        flow.Protect(new(174,26,328,58));
+        flow.Protect(new(534,35,612,41));
     }
 
     // ---- 右列曲库 ----
@@ -100,7 +107,7 @@ public partial class SongSelect
             Size = new Vector2(ListWidth, ListHeight),
             ClipContents = true,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            VerticalScrollMode = ScrollContainer.ScrollMode.Auto, FollowFocus = true,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
             ScrollVerticalCustomStep = RowHeight + RowGap,
         };
         _listRoot.AddChild(_songScroll);
@@ -114,6 +121,9 @@ public partial class SongSelect
         _songScroll.AddChild(_rowBox);
         _drum = CatalogueDrum.Attach(_songScroll);
         _drum.CanInteract = () => !_localTransitionBusy;
+        _drum.ManualScrollStarted += CancelListReveal;
+        _songScroll.GetVScrollBar().GuiInput += OnScrollbarInput;
+        _rowBox.SortChildren += OnSongRowsSorted;
 
         for (var i = 0; i < GameSession.Packs.Count; i++)
         {
@@ -125,8 +135,19 @@ public partial class SongSelect
                 Ordinal = idx + 1, Pack = GameSession.Packs[i],
             };
             row.Pressed += () => OnRowPressed(idx);
+            row.FocusEntered += () => RequestListReveal(idx, expanded: false);
             _rows.Add(row);
-            _rowBox.AddChild(row);
+            var slot = new Control
+            {
+                Name = $"SongSlot{idx + 1:00}",
+                CustomMinimumSize = new Vector2(0, RowHeight),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            slot.AddChild(row);
+            row.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            _rowSlots.Add(slot);
+            _rowBox.AddChild(slot);
         }
 
         BuildExpandedCard();
@@ -186,9 +207,21 @@ public partial class SongSelect
         // 并把卡上的两个点击意图接回页面流程。
         _detailCard = new SongDetailCard(ListWidth, RowHeight,
             () => UiMotionProfile.For(GameSession.Settings.MotionMode));
-        _detailCard.CollapseRequested += CollapseCard;
+        _detailCard.CollapseRequested += OnDetailPressed;
         _detailCard.TransportPressed += TogglePreviewPause;
-        _rowBox.AddChild(_detailCard);
+        _detailCard.FocusEntered += RevealFocusedCard;
+        _detailCard.TransportFocused += RevealFocusedCard;
+        _detailSlot = new Control
+        {
+            Name = "SongDetailSlot",
+            CustomMinimumSize = new Vector2(0, RowHeight),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _detailSlot.Visible = false;
+        _detailSlot.AddChild(_detailCard);
+        _detailCard.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _rowBox.AddChild(_detailSlot);
     }
 
     private void BuildBottomBar()

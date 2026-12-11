@@ -1,6 +1,6 @@
 # 项目文档
 
-接手时先读 [当前交接](<handoff.md>)，定位代码用 [模块地图](<module-map.md>)，查实际测试、用户确认、测试包和复验命令用 [验证状态与操作](<verification.md>)。旧报告、基准和未采纳提案从 [归档索引](<archive/README.md>) 查，不用它们判断现状。
+接手先读 [当前交接](<handoff.md>)。其余按任务查阅：定位代码用[模块地图](<module-map.md>)，查命令用[工具索引](<../tools/README.md>)，查执行结果、用户确认和测试包用[验证状态与操作](<verification.md>)。[历史归档](<archive/README.md>)只用于追溯。
 
 ## 游戏、谱面与界面
 
@@ -32,7 +32,7 @@
 | Android / Windows 构建与可分发条件 | [Android 发布门禁](<releasing.md>) · [Windows 便携包](<../tools/editor-release/README.md>) · [当前测试包与留证](<verification.md#当前-windows-编辑器测试包基线>) |
 | 授权与内容边界 | [第三方通知](<../THIRD_PARTY_NOTICES.md>) · [APK policy](<../release/apk-policy.json>) · [资产来源](<../release/asset-provenance.json>) |
 
-网页 UI 参考在 [ui-mock](<ui-mock/>)。本机 `design/`、`builds/` 和 `.tmp/` 多数不随克隆取得；设计稿、原型和本机产物都不是产品或真机验收证据。三份旧审查／重建跳转页仅用于兼容原链接，不列为阅读入口。
+网页 UI 参考在 [ui-mock](<ui-mock/>)。本机 `design/`、`builds/` 和 `.tmp/` 多数不随克隆取得；设计稿、原型和本机产物都不是产品或真机验收证据。旧审查／重建跳转页仅用于兼容原链接。
 
 ## 工具与命令
 

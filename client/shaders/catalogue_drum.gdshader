@@ -10,6 +10,29 @@ uniform vec4 pulse1 = vec4(0.,0.,10.,0.);
 uniform vec4 protect_rect = vec4(0.); // optional true cover inside the expanded library card
 uniform vec3 wave_clip = vec3(-999.,-100.,0.); // visible source-card y min/max, reduced mode
 uniform vec4 gutter : source_color = vec4(.051,.068,.098,1.);
+// Same edge-oriented ranges and inverse as CatalogueStretch.MaterialAt.
+uniform vec3 stretch = vec3(0.); // edge sign, pixels per gap, gap count
+uniform vec2 stretch_gaps[12];
+float unstretch_y(float y){
+ if(stretch.z < 1.) { return y; }
+ bool bottom = stretch.x > 0.;
+ float d = bottom ? pane.y - y : y;
+ float offset = 0.;
+ for(int i = 0; i < 12; i++){
+  if(float(i) >= stretch.z) { break; }
+  vec2 gap = stretch_gaps[i];
+  float start = gap.x + offset;
+  float span = gap.y - gap.x;
+  if(d <= start) { break; }
+  if(d < start + span + stretch.y){
+   float source = gap.x + (d - start) * (span / (span + stretch.y));
+   return bottom ? pane.y - source : source;
+  }
+  offset += stretch.y;
+ }
+ float source = d - offset;
+ return bottom ? pane.y - source : source;
+}
 vec3 packet(vec2 q, vec4 s){
  vec2 d=(q-s.xy)*vec2(1.,1.12);float r=length(d),f=(r-270.*s.z)/42.;
  float env=(1.-smoothstep(.15,1.,abs(f)))*smoothstep(0.,.035,s.z)*(1.-smoothstep(.61,.86,s.z))/(1.+r*.007);
@@ -19,7 +42,7 @@ void fragment(){
  vec2 p=UV*pane;float r=lens.x,eye=lens.y,sy=p.y-.5*pane.y;
  float a=asin(clamp(sy*(eye+r)/(r*length(vec2(eye,sy))),-.99999,.99999))-atan(sy,eye);
  float k=eye/(eye+r*(1.-cos(a)));
- vec2 q=vec2(p.x/k, (.5+.5*r*a/lens.z)*pane.y);
+ vec2 q=vec2(p.x/k, unstretch_y((.5+.5*r*a/lens.z)*pane.y));
  vec3 w=vec3(0.);if(q.y>=wave_clip.x && q.y<=wave_clip.y && q.x<ink_width){w=packet(q,pulse0)+packet(q,pulse1);}
  if(wave_clip.z>.5){
      float r0=length(q-pulse0.xy);float r1=length(q-pulse1.xy);

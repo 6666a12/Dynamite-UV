@@ -326,15 +326,13 @@ HUD/结算明确标“不计成绩”；F1 仍可能是独立编辑器的预览�
 
 - 搜索即时按曲名/曲师/谱师大小写不敏感 OR 匹配；无结果显示 `没有匹配的谱面`。
   聚焦时 Esc 清空并交还页面焦点；选择被过滤时回退可见项，空列表禁用 START。
-- 展开行自动试听，切歌先停旧音频并收旧卡；再点已展开卡则收起并停；START/离页停止。
+- 展开行自动试听，切歌先停旧音频，同一张卡和相邻曲行滑向新布局；再点已展开卡则收起并停；START/离页停止。
   传输键播放/暂停，进度只读，不循环；区间读 `PreviewFor(diff)`，缺省 0s/30s，走 Music 总线。
 - 列表滚轮与触摸板滚动走惯性（指数趋近，固定 τ = 0.112s = 编辑器 SCROLL INERTIA 默认档；
   `MOTION = OFF` 时归零），触摸拖动与滚动条拖动保持 1:1 直接操纵。模型见 [选曲滚动合同](#选曲滚动合同)。
 - 预览整段加载音频，仅缓存当前曲，切歌/离页释放；大 WAV 首次加载可能卡顿。
-- 展开/收起卡走 0.20s 高度过渡（96↔392，`ClipContents` 裁切、行跟随滑动；收拢落点才交还
-  选中行，途中点别的行从半截高度干净反向）；`MOTION` 非 Full 时保持瞬时切换。
-- 切歌/切难度时卡内曲名/曲师/谱师 0.08s 淡出→换文→0.12s 淡入（换文由代际守卫，快速连切
-  不会写回旧文本）；封面在谱面就绪后从 0 淡入 0.15s；`MOTION = OFF` 全部瞬时。
+- 本地展开/收起卡走 0.20s 高度过渡（96↔354），相邻行跟随滑动；收拢落点才交还选中行，途中可以反向。展开先保留紧凑曲名，等卡片容得下封面和操作控件后整体显露。非 Full 时几何切换为瞬时。
+- 换曲时立即显示新曲的文字；同曲切难度时文字仍走 0.08s 淡出→换文→0.12s 淡入（代际守卫）。封面就绪后从 0 淡入 0.15s；`MOTION = OFF` 不做淡变。
 - client 侧 hover 统一 0.10s 过渡：共享原语 `client/scripts/ui/common/UiHoverFade.cs`（与编辑器
   `EditorMotion.HoverFade` 同思路；SongRow/CutButton 原 0.16s `HoverDuration` 已归一到
   `UiHoverMotion.Seconds`），覆盖曲库行、MODE 行、全部设置行、CutButton、预览传输键；
@@ -447,7 +445,7 @@ Signal Lock 与 handoff 三板原样保留。
 
 ### 选曲滚动合同
 
-滚轮/触摸板推动目标值，按 `current += (target-current) × (1-exp(-delta/tau))` 追随；client 固定 tau=0.112s，UI Motion Off 时为0。触摸/滚动条拖动保持1:1，程序跳转、内容刷新与外部定位立即落目标并取消旧惯性。当前对象为 `SongListViewport` / `SongListScrollState` / `ScrollInertia`；旧编辑器的 SCROLL INERTIA 设置不代表现行工作台能力。
+滚轮/触摸板推动目标值，按 `current += (target-current) × (1-exp(-delta/tau))` 追随；client 固定 tau=0.112s，UI Motion Off 时为 0。触摸/滚动条拖动保持 1:1。展开卡或焦点行已在最终视口内时不滚动；否则只滚动到刚好完整显示，并与卡片布局使用相同的 200ms 曲线。Reduced/Off 直接定位，手动滚动可接管程序滚动。滚轮惯性仍由 `SongListViewport`、`SongListScrollState` 与 `ScrollInertia` 管理。
 
 ## 5. Penpot MCP 施工坑（都踩过）
 

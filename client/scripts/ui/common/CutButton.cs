@@ -223,6 +223,12 @@ public partial class CutButton : Control
 			MenuStyle.BackChevron(this, fg);
 			return;
 		}
+		// Settings and Calibration use the standalone arrow on their low-border header key.
+		if (LowBorder && _text == "←" && _subText.Length == 0)
+		{
+			MenuStyle.BackArrow(this, Size * 0.5f, fg);
+			return;
+		}
 		var font = _techFont ? UiFonts.TechBold : UiFonts.Cjk;
 		var hAlign = _alignLeft ? HorizontalAlignment.Left : HorizontalAlignment.Center;
 		var textShift = !LowBorder && profile.AllowDirectionalMotion ? 3f * hover : 0f;

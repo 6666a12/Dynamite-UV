@@ -94,7 +94,7 @@ public partial class SongSelect
         _detailCard.SetTransportPlaying(_previewPlayer.Playing);
     }
 
-    private void BeginRefreshAll()
+    private void BeginRefreshAll(bool replaceCardText = false)
     {
         StopPreview();
         var generation = _detailRequest.Begin();
@@ -113,10 +113,11 @@ public partial class SongSelect
 
         _browse.ClampDifficulty(pack.Charts.Count);
         var diff = pack.Charts[_diffIdx];
-        // 文本淡出→换文→淡入：换文延后到淡出落零那一刻，代际快照当场比对，
+        // 换曲先绑定新身份；同曲更新差分则淡出→换文→淡入：换文延后到淡出落零那一刻，代际快照当场比对，
         // 快速连切时只有最新一次请求能把新文本写上卡。
         _detailCard.ShowText(
-            new CardTextContent(pack.Title, pack.SourceLabel.Length == 0 ? pack.Artist : pack.Artist + " · " + pack.SourceLabel, $"谱师 {diff.CharterDisplay}"), generation);
+            new CardTextContent(pack.Title, pack.SourceLabel.Length == 0 ? pack.Artist : pack.Artist + " · " + pack.SourceLabel, $"谱师 {diff.CharterDisplay}"), generation, replaceCardText);
+        if (replaceCardText) _detailCard.ClearStaleCover();
         // 封面：动画模式瞬时压到 0 再等 Complete 淡回（旧封面不留在卡上）；Off 保持旧封面显示。
         _detailCard.HideCover();
         _detailCard.SetTransportEnabled(false);

@@ -87,7 +87,7 @@ public partial class SettingsScreen : Node2D
         if (_built && previous != tab && animate)
         {
             var pin = ToLocal(_rail.Jack((int)tab));
-            _sectionSignal.Emit(tab == SettingsTab.Effects ? SettingsSectionRail.Violet : Teal,
+            _sectionSignal.Emit(SettingsSectionRail.AccentFor((int)tab),
                 pin, new(460,pin.Y), new(481,pin.Y-21), new(481,341), new(501,321), new(520,321), new(717,321));
         }
 
@@ -124,6 +124,7 @@ public partial class SettingsScreen : Node2D
 
     private void Commit()
     {
+        MenuHeaderFlow.RefreshAll(GetTree());
         GameSession.Settings.ApplyAudioBuses();
         RefreshValues(animateChanges: true);
         var timer = GetTree().CreateTimer(0.4);

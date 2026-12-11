@@ -25,6 +25,7 @@ internal static class SongCardMotionTests
         ReverseContinuesFromCurrentValue(check);
         MotionModes(check);
         TextGeneration(check);
+        ImmediateIdentityChange(check);
         CoverFade(check);
         SettledLatch(check);
         Console.WriteLine("  Song card motion state checks complete.");
@@ -195,6 +196,24 @@ internal static class SongCardMotionTests
         check(motion.BeginTextRefresh(new CardTextContent("Delta", "Dan", "谱师 Bo"), 4, 0f, Full) ==
               SongCardMotion.TextOutcome.Applied && !motion.IsTextFading,
             "a refresh while the text alpha is zero applies immediately");
+    }
+
+    private static void ImmediateIdentityChange(Action<bool, string> check)
+    {
+        var motion = new SongCardMotion(Row, Card);
+        motion.Expand(cardWasHidden: true, Full);
+        motion.Advance(0.30, Full, 0);
+        motion.BeginTextRefresh(new CardTextContent("Old", "", ""), 1, 1f, Full);
+        motion.Advance(0.025, Full, 1);
+        var next = new CardTextContent("New", "", "");
+        check(motion.BeginTextRefresh(next, 2, motion.TextAlpha, Full, replaceImmediately: true) ==
+              SongCardMotion.TextOutcome.Applied && motion.PendingText == next && !motion.IsTextFading,
+              "a different song interrupts an in-flight text fade and binds its identity immediately");
+        check(!motion.Advance(0.3, Full, 2).TextReplaced,
+              "the interrupted text cannot be applied to the moving card later");
+        check(motion.Collapse(Full, immediate: true) == SongCardMotion.CollapseOutcome.Completed &&
+              !motion.IsPresenting && motion.ShownHeight == Row && !motion.Resizing,
+              "filtering can remove an excluded song without leaving a slot for its card");
     }
 
     private static void CoverFade(Action<bool, string> check)

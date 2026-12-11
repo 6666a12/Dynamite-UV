@@ -64,7 +64,7 @@ Auto 预览对象回归：`<Godot-Mono> --headless --path editor -- --verify-aut
 
 右键面板对象回归：`<Godot-Mono> --headless --path editor -- --verify-context`。检查菜单请求、选中状态、视口边缘和关闭/取消手势；不证明实际 HWND 输入、GPU 像素或音量听感。
 
-2026-11-11 首个 Windows x64 编辑器分发候选包：新增 `tools/editor-release/build.py`、原生 `tools/editor-release/launcher.cpp` 与 Shell `StageLaunch`。候选包位于忽略的 `builds/editor-candidate-20261111/`，约303MiB，包含 Avalonia Shell、Godot自包含舞台、包内.NET 10.0.10、运行来源日志、文件SHA-256、README和许可证/第三方通知目录；`distributionStatus` 明确为 `local-candidate-not-cleared-for-publication`。系统运行时优先与 `--bundled-runtime` 强制包内路径均已在仓库外中文/空格目录通过 `--launcher-check`；复制到该目录后直接运行 Shell headless 回归，退出0。包内运行时完整真实窗口回归 `tmp_shots/editor-distribution-20261111/desktop-results.txt` 通过：Godot嵌入、三差分/音频推进、Shell Save As、Inspector、Ctrl+Z/Y/S、重开。完整仓库 `builds/editor-distribution-verify.log` 返回0：结构319源文件，三端构建（Shell保留3条既有Watermark弃用警告）、核心/编辑器/Shell回归、38项发布测试和diff检查通过。Godot导出舞台运行时优先切换探针失败并已确认是Godot 4.7.1官方Mono导出模板要求其自包含runtime；没有修改引擎或伪称舞台支持系统优先。候选包未经代码签名，且29个NuGet包当前只有license标识而未发现包内notice文件，需依赖归属/notice复核后才能对外分发；未实现自动更新，未完成无.NET/不兼容.NET的真实机器测试，不称正式发行包。
+2026-11-11 首个 Windows x64 编辑器候选包、运行时探针及真实窗口验证见[阶段验证归档](<archive/reports/2026-11-09-25-verification.md>)；不替代[现行测试包基线](<#当前-windows-编辑器测试包基线>)。
 
 ## 制谱器 UI 回归覆盖
 
@@ -95,6 +95,27 @@ Auto 预览对象回归：`<Godot-Mono> --headless --path editor -- --verify-aut
 - 自动回归不能代替全部设备/窗口组合，用户整体确认也不自动补齐未测平台。
 - 已完成的实现流水见 [历史实施切片](archive/reports/2026-11-07-editor-ui-implementation.md)。
 - Auto 预览已接游戏共用视觉；`--verify-auto` 验证对象状态，不是 GPU 像素、听感或所有真实窗口输入。
+
+## 最近验证记录
+
+### 2026-12-10 · 游戏内外观用户验收
+
+- 用户确认本 session 当日完成的游戏内外观改动均通过，包括选曲卡片与滚动过渡、菜单顶栏局部流光、首页和设置页视觉调整。此项记录用户确认，不替代各功能条目中注明的自动验证或未覆盖范围。
+
+### 2026-12-10 · 菜单顶栏流光
+
+- 复用的顶部斜纹与局部流光已接入首页、设置、选曲、商店／账号、校准和配色页；完整模式流动，减弱／关闭模式静止，失焦暂停。`dotnet build client/DynamiteUniverse.csproj --no-restore` 通过，0 警告、0 错误；`git diff --check` 通过。
+- 检查时 Godot 编辑器已打开选曲页，未启动第二个实例；Godot 着色器解析、GPU像素及六页实机观感未验，需在当前编辑器刷新后查看。
+
+### 2026-12-10 · 选曲展开、换位与滚动联动
+
+- Windows Godot 4.7.1 Mono 隔离窗口 [逐帧选曲回归](<../.tmp/production-migration-qa/runs/20261210-124803-song-layout-d2d0529c/result.json>)通过：首次展开及完整收起后重开有中间高度，直接换曲时卡片保持高度并与相邻行同时滑动，最后一首随原生滚动渐进露出整张卡；覆盖键盘反向、收起回焦点及筛选。既有[曲库及试听窗口回归](<../.tmp/production-migration-qa/runs/20261210-124823-library-010f3397/player.log>)通过。未验 Android 真机手感。
+- 客户端 Debug 构建零警告、零错误；核心测试、架构检查和 9 项菜单 QA 离线门禁通过。
+
+### 2026-12-10 · 游戏设置强调色、弧轨回弹与返回键
+
+- Windows `python -B tools/verify.py --no-restore` 返回 `VERIFICATION PASS`；游戏构建 0 警告、0 错误。核心回归覆盖弧轨两端阻力、只加行间距、回弹收敛、滚轮反馈及可见位置的逆变换。菜单 QA 离线门禁通过 9 项。
+- [设置弧轨窗口专项](<../tools/client-menu-qa/README.md>)已通过 `--prepare-only`。检测到已有 Godot 编辑器窗口，未启动实帧专项或关闭该窗口；着色器像素、六页返回键观感和移动设备手感未验。
 
 ### 2026-12-09 · 舞台提示、右键菜单与下拉箭头
 
@@ -563,7 +584,7 @@ headless SongClock 使用系统计时器/固定验证时钟，不代替窗口音
 
 ## 2026-11-28 · 架构审计的执行证据
 
-对象为 `main` 在 `7b5a046` 加当时未提交修改的 Windows 工作树，不是 11 月 12 日的桌面测试包。判断、源码链及验收建议见[架构审计](<audits/2026-11-28-architecture.md>)。
+对象为 `main` 在 `7b5a046` 加当时未提交修改的 Windows 工作树，不是 11 月 12 日的桌面测试包。判断、源码链及验收建议见[历史架构审计](<archive/reports/2026-11-28-architecture-audit.md>)；后续修复见[作者数据、舞台归属与长谱预览](<#editor-authoring-repairs>)。
 
 - `python -B tools/verify.py --configuration Release --no-restore` 通过：游戏、原生舞台、Shell、Storyboard CLI/SDK 示例构建 0 错误，Shell 有 10 条既有警告；核心、制谱、回环网络、商店、无窗口 Shell 与发布工具回归通过。另跑结构 `--report`（550 个 C# 源文件）、站点检查和 chart-tool `self-test`，均通过。
 - 在[原创 golden pack](<../schemas/chart-format-v2/examples/golden-pack/>)的独立临时副本上调用 `EditorDocumentSession`。四项观察：① 两个会话分别改曲名与曲师，后者保存成功却恢复了旧曲名；② 删除独占录音的差分并保存后，Undo 恢复路径但不恢复文件，再保存被 strict writer 拒绝；③ 把差分文件名改成包内已有的额外 JSON 后保存成功，额外文件原文被谱面替换；④ 带本地演出的差分改 ID 后，预检从 `Valid` 变为 `NotBound`，整体仍成功并报 `UVSB104`。这是四个**反例**，不是四个修复通过项。[本地探针](<../.tmp/architecture-review-20261128-probe/Program.cs>)与[原始输出](<../.tmp/architecture-review-20261128-probe/results-with-storyboard.txt>)仅供本机追溯，未纳入默认 CI；各操作条件已写入审计正文。

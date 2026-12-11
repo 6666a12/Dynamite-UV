@@ -117,6 +117,7 @@ public static class Program
             LatestRequestLoaderTests.Run(Check);
             SongBrowseStateTests.Run(Check);
             SongListScrollStateTests.Run(Check);
+            CatalogueStretchTests.Run(Check);
             SongCardMotionTests.Run(Check);
             SongDetailRequestTests.Run(Check);
             BehaviorEquivalenceTests.Run(Check);

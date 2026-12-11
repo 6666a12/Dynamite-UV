@@ -22,6 +22,7 @@ internal sealed partial class HomePortWiring : Control
     {
         _drum = drum; _scroll = scroll; _ports = ports;
         scroll.GetVScrollBar().ValueChanged += ScrollChanged;
+        drum.ProjectionChanged += QueueRedraw;
         foreach (var tile in ports) tile.ItemRectChanged += QueueRedraw;
         QueueRedraw();
     }
@@ -29,6 +30,7 @@ internal sealed partial class HomePortWiring : Control
     public override void _ExitTree()
     {
         if (GodotObject.IsInstanceValid(_scroll)) _scroll!.GetVScrollBar().ValueChanged -= ScrollChanged;
+        if (GodotObject.IsInstanceValid(_drum)) _drum!.ProjectionChanged -= QueueRedraw;
         foreach (var tile in _ports) if (GodotObject.IsInstanceValid(tile)) tile.ItemRectChanged -= QueueRedraw;
     }
     private Vector2 InSheet(HomeActionTile tile, Vector2 local) =>
@@ -66,6 +68,7 @@ internal sealed partial class HomePortWiring : Control
             var mat=InSheet(port,port.Contact);
             if (mat.Y < 0 || mat.Y >= Size.Y) continue;
             var pad=Display(mat);
+            if (pad.Y < 0 || pad.Y >= Size.Y) continue;
             DrawLine(pad,new(Jack.X,pad.Y),Guide,1.5f,true);
             DrawRect(new Rect2(Jack.X-2.5f,pad.Y-2.5f,5,5),Terminal);
         }

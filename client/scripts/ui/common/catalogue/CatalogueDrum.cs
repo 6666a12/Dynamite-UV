@@ -17,6 +17,10 @@ internal sealed partial class CatalogueDrum : Control
     // coordinates, content-scale letterboxing, resize and inherited entrance transforms.
     private readonly BackBufferCopy _copy = new() { CopyMode = BackBufferCopy.CopyModeEnum.Viewport };
     private readonly ColorRect _projection = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly CatalogueStretch _stretch = new();
+    private readonly CatalogueGap[] _gaps = new CatalogueGap[CatalogueStretch.GapLimit];
+    private readonly Vector2[] _shaderGaps = new Vector2[CatalogueStretch.GapLimit];
+    private Vector3 _stretchSettings;
     private SongListViewport _wheel = null!;
     private ScrollContainer _list = null!;
     private Control? _pressedCard, _waveCard;
@@ -26,8 +30,19 @@ internal sealed partial class CatalogueDrum : Control
     private Vector4 _protectedCover;
     private bool _moved, _replaying;
     internal Func<bool>? CanInteract { get; set; }
+    internal event Action? ProjectionChanged;
+    internal event Action? ManualScrollStarted;
     private static UiMotionMode Mode => MenuContactFeedback.Mode;
+    private static float StretchLimit => GameSession.Settings.MotionMode switch
+    {
+        UiMotionMode.Full => 56f, UiMotionMode.Reduced => 18f, _ => 0f,
+    };
     private CatalogueProjection Lens => new(Size.Y);
+    private float MaximumScroll
+    {
+        get { var bar = _list.GetVScrollBar(); return Mathf.Max(0, (float)(bar.MaxValue - bar.Page)); }
+    }
+    private bool AtEdge(float direction) => direction < 0 ? _list.ScrollVertical == 0 : _list.ScrollVertical >= MaximumScroll - .5f;
 
     public static CatalogueDrum Attach(ScrollContainer list)
     {
@@ -52,6 +67,8 @@ internal sealed partial class CatalogueDrum : Control
         SyncLayout(); SetProcess(false);
     }
 
+    internal void StopScrollInertia() => _wheel.StopInertia();
+
     public override void _ExitTree()
     {
         if (GodotObject.IsInstanceValid(_list))
@@ -74,27 +91,117 @@ internal sealed partial class CatalogueDrum : Control
         _ink.SetShaderParameter("ink_width", _width);
         _ink.SetShaderParameter("lens", new Vector3(Lens.Radius, Lens.Eye, Lens.HalfArc));
         if (!IsVisibleInTree()) Cancel();
+        else if (_stretch.Active) UpdateStretch();
     }
 
-    private void OnScroll(double _) { if (_waveCard is not null) UpdateWave(); }
+    private void OnScroll(double _)
+    {
+        if (_stretch.Active && !AtEdge(_stretch.Pull))
+        {
+            _stretch.Reset(); UpdateStretch();
+        }
+        if (_waveCard is not null) UpdateWave();
+    }
     private void Cancel()
     {
         _pointer = NoOwner; _pressedCard = _waveCard = null; _age = _olderAge = 8; _sign = _olderSign = 0;
-        _wheel.StopInertia(); UpdateWave(); SetProcess(false);
+        _wheel.StopInertia(); _stretch.Reset(); UpdateStretch(); UpdateWave(); SetProcess(false);
+    }
+
+    private int ReadGaps(bool fromBottom, out bool changed)
+    {
+        changed = false;
+        VBoxContainer? rows = null;
+        for (int i = 0; i < _list.GetChildCount(); i++)
+            if (_list.GetChild(i) is VBoxContainer box && box.Visible) { rows = box; break; }
+        if (rows is null) return 0;
+
+        int total = rows.GetChildCount(), count = 0;
+        float previousEnd = 0f;
+        bool haveRow = false;
+        for (int step = 0; step < total && count < _gaps.Length; step++)
+        {
+            int i = fromBottom ? total - 1 - step : step;
+            if (rows.GetChild(i) is not Control { Visible: true } row || row.Size.Y <= 0f) continue;
+            float top = rows.Position.Y + row.Position.Y, bottom = top + row.Size.Y;
+            float start = fromBottom ? Size.Y - bottom : top;
+            float end = fromBottom ? Size.Y - top : bottom;
+            if (haveRow && start > previousEnd && previousEnd < Size.Y && start > 0f)
+            {
+                var a = Mathf.Max(0f, previousEnd); var b = Mathf.Min(Size.Y, start);
+                if (b > a)
+                {
+                    _gaps[count] = new(a, b);
+                    var range = new Vector2(a, b);
+                    changed |= _shaderGaps[count] != range;
+                    _shaderGaps[count++] = range;
+                }
+            }
+            if (start >= Size.Y) break;
+            previousEnd = end; haveRow = true;
+        }
+        return count;
+    }
+
+    private void UpdateStretch()
+    {
+        bool fromBottom = _stretch.Pull > 0, changed = false;
+        int count = _stretch.Active ? ReadGaps(fromBottom, out changed) : 0;
+        var settings = count == 0 ? Vector3.Zero : new Vector3(fromBottom ? 1 : -1, _stretch.PerGap(count), count);
+        if (changed) _ink.SetShaderParameter("stretch_gaps", _shaderGaps);
+        if (settings == _stretchSettings && !changed) return;
+        _stretchSettings = settings;
+        _ink.SetShaderParameter("stretch", settings);
+        ProjectionChanged?.Invoke();
+    }
+
+    private Vector2 ToMaterial(Vector2 point)
+    {
+        var q = Lens.MaterialAt(point);
+        if (_stretchSettings.Z == 0) return q;
+        bool bottom = _stretchSettings.X > 0;
+        var y = CatalogueStretch.MaterialAt(bottom ? Size.Y - q.Y : q.Y, _gaps.AsSpan(0, (int)_stretchSettings.Z), _stretchSettings.Y);
+        q.Y = bottom ? Size.Y - y : y;
+        return q;
+    }
+    private Vector2 ToDisplay(Vector2 material)
+    {
+        if (_stretchSettings.Z > 0)
+        {
+            bool bottom = _stretchSettings.X > 0;
+            var y = CatalogueStretch.Project(bottom ? Size.Y - material.Y : material.Y,
+                _gaps.AsSpan(0, (int)_stretchSettings.Z), _stretchSettings.Y);
+            material.Y = bottom ? Size.Y - y : y;
+        }
+        return Lens.Project(material);
     }
     public override bool _HasPoint(Vector2 p) => !_replaying && p.X >= 0 && p.X < _width && p.Y >= 0 && p.Y < Size.Y;
-    public Vector2 ProjectPoint(Vector2 materialLocal) => GetGlobalTransformWithCanvas() * Lens.Project(materialLocal);
-    public Vector2 MaterialPoint(Vector2 viewportPoint) => Lens.MaterialAt(GetGlobalTransformWithCanvas().AffineInverse() * viewportPoint);
+    public Vector2 ProjectPoint(Vector2 materialLocal) => GetGlobalTransformWithCanvas() * ToDisplay(materialLocal);
+    public Vector2 MaterialPoint(Vector2 viewportPoint) => ToMaterial(GetGlobalTransformWithCanvas().AffineInverse() * viewportPoint);
 
     private Control? CardAt(Vector2 material)
     {
         if (material.X < 0 || material.X >= _width || material.Y < 0 || material.Y >= Size.Y) return null;
         var global = _list.GetGlobalTransform() * material;
-        // Click-only lookup (not a scroll or frame loop), using current filtered VBox geometry.
+        // Reverse the native draw order when two animated rows cross. The hit must
+        // agree with the front-most real Control which will receive the replay.
         foreach (var child in _list.GetChildren())
-            if (child is BoxContainer box && box.Visible)
-                foreach (var entry in box.GetChildren())
-                    if (entry is Control c && c.Visible && c.MouseFilter != MouseFilterEnum.Ignore && c.GetGlobalRect().HasPoint(global)) return c;
+        {
+            if (child is not BoxContainer { Visible: true } box) continue;
+            for (int i = box.GetChildCount() - 1; i >= 0; i--)
+            {
+                if (box.GetChild(i) is not Control { Visible: true } entry) continue;
+                if (entry.MouseFilter != MouseFilterEnum.Ignore)
+                {
+                    if (entry.GetGlobalRect().HasPoint(global)) return entry;
+                    continue;
+                }
+                // Song Select adds passive VBox slots around the interactive controls.
+                for (int j = entry.GetChildCount() - 1; j >= 0; j--)
+                    if (entry.GetChild(j) is Control { Visible: true, MouseFilter: not MouseFilterEnum.Ignore } c &&
+                        c.GetGlobalRect().HasPoint(global)) return c;
+            }
+        }
         return null;
     }
 
@@ -124,47 +231,71 @@ internal sealed partial class CatalogueDrum : Control
 
     private void Wheel(float factor)
     {
-        _wheel.Push(factor); SetProcess(true);
+        // Only a wheel step already at the edge gives a short pulse; scroll/inertia is unchanged.
+        if (factor != 0f) ManualScrollStarted?.Invoke();
+        var beyond = factor != 0f && AtEdge(factor);
+        _wheel.Push(factor);
+        if (beyond) _stretch.Nudge(factor, StretchLimit);
+        else _stretch.Reset();
+        UpdateStretch(); SetProcess(true);
     }
     private void Begin(int pointer, Vector2 p)
     {
         if (_pointer != NoOwner) return;
-        _pointer = pointer; _down = p; _downMaterial = Lens.MaterialAt(p); _startOffset = _list.ScrollVertical;
+        _pointer = pointer; _down = p; _downMaterial = ToMaterial(p); _startOffset = _list.ScrollVertical;
         _pressedCard = CardAt(_downMaterial); _moved = false; _wheel.StopInertia();
         if (_pressedCard != null)
         {
             if (_waveCard != _pressedCard) { _age = 8; _sign = 0; }
             _waveCard = _pressedCard; _protectedCover = Vector4.Zero;
             // TextureRect is a real cover if present; use its live geometry, never a source-specific index.
-            foreach (var child in _waveCard.GetChildren()) if (child is TextureRect cover && cover.Size.X > 80)
-            { _protectedCover = new(cover.Position.X, cover.Position.Y, cover.Size.X, cover.Size.Y); break; }
+            foreach (var child in _waveCard.FindChildren("*", "TextureRect", owned: false))
+            {
+                if (child is not TextureRect { Size.X: > 80 } cover) continue;
+                var origin = _waveCard.GetGlobalTransform().AffineInverse() * cover.GetGlobalTransform().Origin;
+                _protectedCover = new(origin.X, origin.Y, cover.Size.X, cover.Size.Y);
+                break;
+            }
             Emit(_downMaterial, 1);
         }
     }
     private void Move(int pointer, Vector2 p)
     {
         if (_pointer != pointer) return;
-        var q = Lens.MaterialAt(p);
-        _moved |= p.DistanceTo(_down) >= Slop;
-        if (_moved) _list.ScrollVertical = _startOffset - Mathf.RoundToInt(q.Y - _downMaterial.Y);
+        if (!_moved && p.DistanceTo(_down) >= Slop)
+        {
+            _moved = true;
+            ManualScrollStarted?.Invoke();
+        }
+        if (!_moved) return;
+        // The undeformed lens tracks the finger; using inverse stretch here feeds the
+        // presentation back into the gesture and makes the spring fight the pointer.
+        var wanted = _startOffset - (Lens.MaterialAt(p).Y - Lens.MaterialAt(_down).Y);
+        var bounded = Mathf.Clamp(wanted, 0f, MaximumScroll);
+        _list.ScrollVertical = Mathf.RoundToInt(bounded);
+        _stretch.Drag(wanted - bounded, StretchLimit);
+        UpdateStretch();
+        if (_stretch.Active) SetProcess(true);
     }
     private void End(int pointer, Vector2 p, bool cancelled)
     {
         if (_pointer != pointer) return;
-        Move(pointer, p); var q = Lens.MaterialAt(p);
-        bool tap = !cancelled && !_moved && _HasPoint(p) && GodotObject.IsInstanceValid(_pressedCard) && CardAt(q) == _pressedCard && SameNativeTarget(_downMaterial, q);
+        if (cancelled) { Cancel(); return; }
+        Move(pointer, p); var q = ToMaterial(p);
+        bool tap = !_moved && _HasPoint(p) && GodotObject.IsInstanceValid(_pressedCard) && CardAt(q) == _pressedCard && SameNativeTarget(_downMaterial, q);
         if (GodotObject.IsInstanceValid(_waveCard) && _waveCard == _pressedCard && !_moved) Emit(q, -.66f);
         _pressedCard = null; _pointer = NoOwner;
+        if (_moved && _stretch.Active) { _stretch.Release(); SetProcess(true); }
         if (tap) NativeClick(q);
     }
 
     private void Hover(Vector2 p, Vector2 relative)
     {
-        Vector2 q = Lens.MaterialAt(p);
+        Vector2 q = ToMaterial(p);
         if (q.X >= _width) q.X = -2000; // curled-away gutter must not hover the scrollbar
         var t = GetGlobalTransformWithCanvas(); var screen = t * q;
         using var ev = new InputEventMouseMotion { Position = screen, GlobalPosition = screen,
-            Relative = t.BasisXform(q - Lens.MaterialAt(p - relative)) };
+            Relative = t.BasisXform(q - ToMaterial(p - relative)) };
         Replay(ev);
         var target = GetViewport().GuiGetHoveredControl();
         MouseDefaultCursorShape = target != null && _list.IsAncestorOf(target) ? target.MouseDefaultCursorShape : CursorShape.Arrow;
@@ -174,9 +305,9 @@ internal sealed partial class CatalogueDrum : Control
     private bool SameNativeTarget(Vector2 from, Vector2 to)
     {
         if (from.DistanceSquaredTo(to) < .01f) return true;
-        Hover(Lens.Project(from), Vector2.Zero);
+        Hover(ToDisplay(from), Vector2.Zero);
         var a = GetViewport().GuiGetHoveredControl();
-        Hover(Lens.Project(to), Vector2.Zero);
+        Hover(ToDisplay(to), Vector2.Zero);
         return a == GetViewport().GuiGetHoveredControl();
     }
     private void NativeClick(Vector2 q)
@@ -219,10 +350,17 @@ internal sealed partial class CatalogueDrum : Control
     {
         if (!IsVisibleInTree()) { Cancel(); return; }
         _wheel.Step(delta);
+        if (_stretch.Active)
+        {
+            if (StretchLimit == 0f || !AtEdge(_stretch.Pull) || TransitionDirector.IsBusy || CanInteract?.Invoke() == false)
+                _stretch.Reset();
+            else _stretch.Step(delta);
+            UpdateStretch();
+        }
         _age += (float)delta; _olderAge += (float)delta;
         bool held = _pointer != NoOwner && !_moved && GodotObject.IsInstanceValid(_pressedCard) && Mode == UiMotionMode.Full;
         if (held && _age >= .82f) Emit(_downMaterial, .54f);
         UpdateWave();
-        if (!_wheel.Animating && !held && _age > .88f && _olderAge > .88f) SetProcess(false);
+        if (!_wheel.Animating && !_stretch.Active && !held && _age > .88f && _olderAge > .88f) SetProcess(false);
     }
 }

@@ -192,6 +192,7 @@
         "../../client/scripts/ui/note_colors/NotePaletteDraft.cs",
         "../../client/scripts/ui/song_select/SongBrowseState.cs",
         "../../client/scripts/ui/song_select/SongListScrollState.cs",
+        "../../client/scripts/ui/common/catalogue/CatalogueStretch.cs",
         "../../client/scripts/ui/common/ScrollInertia.cs",
         "../../client/scripts/ui/song_select/SongCardMotion.cs",
         "../../client/scripts/ui/common/UiEase.cs",

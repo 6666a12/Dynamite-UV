@@ -82,14 +82,14 @@ public partial class SongSelect : Node2D
         RestoreCommittedSelection();
         BeginRefreshAll();
         SetProcess(true);
-        CallDeferred(MethodName.EnsureSelectedRowVisible);
+        RequestListReveal(_packIdx, expanded: false);
         PrepareEnterAnimation();
         TransitionDirector.ReportSceneReady(PlayEnterAnimation);
     }
 
     public override void _Process(double delta)
     {
-        if (_cardAnimating)
+        if (_cardAnimating || _layoutMotionBusy)
             StepCardAnimations(delta);
         CompleteChartDetailsLoad();
         CompletePreviewLoad();

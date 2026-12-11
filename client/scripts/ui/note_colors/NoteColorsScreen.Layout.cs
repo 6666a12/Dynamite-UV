@@ -25,6 +25,11 @@ public partial class NoteColorsScreen
         for (var i = 0; i < 6; i++)
             _headerSwatches[i] = Panel(_content, 1620 + i * 28, 63, 20, 20, cut: 0);
         Text(_content, "⌄", 1824, 41, 34, 42, 26, MutedColor, align: HorizontalAlignment.Center);
+        var flow = new MenuHeaderFlow { Name="PaletteHeaderFlow", Size=new(1920,132) };
+        _content.AddChild(flow);
+        flow.Protect(new(152,22,700,88));
+        flow.Protect(new(1088,38,248,48));
+        flow.Protect(new(1352,20,520,92));
     }
 
     private void BuildMain()

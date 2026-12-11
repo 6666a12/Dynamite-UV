@@ -23,8 +23,20 @@ internal static class MenuStyle
 
     public static void BackChevron(Control target, Color color)
     {
-        var center = target.Size * 0.5f;
-        target.DrawLine(center + new Vector2(7, -12), center + new Vector2(-7, 0), color, 2f, true);
-        target.DrawLine(center + new Vector2(-7, 0), center + new Vector2(7, 12), color, 2f, true);
+        // The joined tip extends farther than the open ends, so center the stroke, not its path bounds.
+        var center = target.Size * 0.5f + new Vector2(0.5f, 0f);
+        target.DrawPolyline([center + new Vector2(7f, -12f), center + new Vector2(-7f, 0f),
+            center + new Vector2(7f, 12f)], color, 2f, true);
+    }
+
+    public static void BackArrow(CanvasItem target, Vector2 center, Color color, float scale = 1f)
+    {
+        // The arrowhead carries more ink than the tail; offset the path slightly to balance it.
+        center.X += 2f * scale;
+        Vector2 Point(float x, float y) => center + new Vector2(x, y) * scale;
+        var tip = Point(-12f, 0f);
+        var stroke = 2f * scale;
+        target.DrawLine(tip, Point(12f, 0f), color, stroke, true);
+        target.DrawPolyline([Point(-4f, -7.5f), tip, Point(-4f, 7.5f)], color, stroke, true);
     }
 }

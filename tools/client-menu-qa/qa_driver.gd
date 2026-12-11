@@ -464,6 +464,60 @@ func home():
  if not await active_page('online'):return
  require(picker_edit()!=null,'store still opens the login/server picker when signed out')
 
+func design_pixel(image:Image, p:Vector2)->Color:
+ return image.get_pixelv(Vector2i(p*Vector2(image.get_size())/Vector2(1920,1080)))
+func color_distance(a:Color,b:Color)->float:
+ return absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)
+func settings_rail():
+ if not await open_home_settings() or not await active_page('settings'):return
+ var scroll:=named('SettingsSections') as ScrollContainer
+ var drum:=named('CatalogueDrum') as Control
+ if not require(scroll!=null and drum!=null,'settings uses the shared native scroll and projection'):return
+ var surface:=drum.get_child(1) as ColorRect
+ var lens:=surface.material as ShaderMaterial
+ var rail:=scroll.get_global_rect()
+ var p:=rail.get_center()+Vector2(70,0)
+ var row:=named('SettingsTabAudio') as Control
+ var row_rect:=row.get_global_rect()
+ var sample:=Vector2(rail.position.x+38,row_rect.position.y+5)
+ await RenderingServer.frame_post_draw
+ var rest:=get_viewport().get_texture().get_image()
+ move(p);mb(p,true);move(p+Vector2(0,152));await wait_s(.16)
+ var pull:Vector3=lens.get_shader_parameter('stretch')
+ if not require(pull.x<0 and pull.y>=8 and pull.z>=2 and scroll.scroll_vertical==0 and scroll.get_global_rect()==rail and row.get_global_rect()==row_rect,'mouse at top only stretches the rendered gaps; native scroll and rows stay put'):return
+ await shot('01-top-pull')
+ var stretched:=get_viewport().get_texture().get_image()
+ var change:=color_distance(design_pixel(rest,sample),design_pixel(stretched,sample))
+ trail.append({'visibleGapPixelDelta':change})
+ if not require(change>.045,'a pixel just inside the original AUDIO row is now in the widened gap'):return
+ mb(p+Vector2(0,152),false);await wait_s(.52)
+ if not require(lens.get_shader_parameter('stretch')==Vector3.ZERO and visible_id('SettingsContentGameplay'),'mouse release lands at rest and does not select a row'):return
+ await home_wheel(p,MOUSE_BUTTON_WHEEL_DOWN)
+ var bottom:=scroll.scroll_vertical
+ if not require(bottom>0,'native settings scroll reaches the bottom'):return
+ mark_at=Vector2(-400,-400)
+ touch_at(17,p,true)
+ var drag:=InputEventScreenDrag.new();drag.index=17;drag.position=p-Vector2(0,145);drag.relative=Vector2(0,-145)
+ get_viewport().push_input(drag,true);await wait_s(.10)
+ pull=lens.get_shader_parameter('stretch')
+ if not require(pull.x>0 and pull.y>=8 and pull.z>=2 and scroll.scroll_vertical==bottom and scroll.get_global_rect()==rail,'touch at bottom applies the mirrored deformation with fixed scroll and viewport'):return
+ await shot('02-bottom-pull');touch_at(17,drag.position,false);await wait_s(.50)
+ if not require(lens.get_shader_parameter('stretch')==Vector3.ZERO and visible_id('SettingsContentGameplay'),'touch release settles without a false selection'):return
+ var wheel:=InputEventMouseButton.new();wheel.position=p;wheel.global_position=p;wheel.button_index=MOUSE_BUTTON_WHEEL_DOWN;wheel.pressed=true;wheel.factor=1.
+ get_viewport().push_input(wheel,true)
+ var pulse:Vector3=lens.get_shader_parameter('stretch')
+ if not require(pulse.x>0 and pulse.y<pull.y and pulse.y>0 and scroll.scroll_vertical==bottom,'wheel at the bound gives a smaller pulse'):return
+ await wait_s(.50)
+ if not require(lens.get_shader_parameter('stretch')==Vector3.ZERO,'wheel pulse settles'):return
+ var names:=['Gameplay','Audio','Display','Effects']
+ var colors:=[Color('65e2e2'),Color('f2bf72'),Color('82b8ff'),Color('b49bff')]
+ for i in names.size():
+  key(KEY_1+i);await wait_s(.50);await RenderingServer.frame_post_draw
+  var frame:=get_viewport().get_texture().get_image()
+  if not require(visible_id('SettingsContent'+names[i]) and color_distance(design_pixel(frame,Vector2(602,321)),colors[i])<.07,'visible section rule uses '+names[i]+' accent'):return
+  await shot('03-'+names[i].to_lower())
+ if not await click_id('SettingsBack') or not await active_page('main'):return
+
 func run_tour():
  if not await active_page('main'):return
  match suite:
@@ -471,8 +525,84 @@ func run_tour():
   'palette':await palette()
   'library':await library()
   'song-load':await song_load()
+  'song-layout':await song_layout()
   'store':await store()
   'calibration':await calibration()
+  'settings-rail':await settings_rail()
   _:require(false,'unknown suite');return
  if failed:return
  report(true);print('MIGRATION QA PASS '+suite);await wait_s(.28);get_tree().quit(0)
+
+
+func layout_tap(control: Control):
+ var r:=control.get_global_rect()
+ var p:=Vector2(r.position.x+128.,r.get_center().y)
+ move(p);mb(p,true);mb(p,false)
+
+func sample_song_layout(card:Control, scroll:ScrollContainer, row:Control, operation:String) -> Array[Vector4]:
+ var samples:Array[Vector4]=[]
+ var until:=t+.36
+ while t<until:
+  await RenderingServer.frame_post_draw
+  samples.append(Vector4(card.size.y,card.get_global_rect().position.y,scroll.scroll_vertical,row.get_global_rect().position.y))
+ trail.append({'layout':operation,'frames':samples.map(func(v):return [v.x,v.y,v.z,v.w])})
+ return samples
+
+func song_layout():
+ if not await click_id('HomePlay') or not await active_page('song_select'):return
+ var card:=named('ExpandedCard') as Control
+ var box:=card.get_parent().get_parent() as VBoxContainer
+ var scroll:=box.get_parent() as ScrollContainer
+ var first:=named('SongSlot01').get_child(0) as Control
+ var second:=named('SongSlot02').get_child(0) as Control
+ var third:=named('SongSlot03').get_child(0) as Control
+ var last:=named('SongSlot12').get_child(0) as Control
+ layout_tap(third)
+ var samples:=await sample_song_layout(card,scroll,last,'open')
+ if not require(not third.is_visible_in_tree() and samples.any(func(v):return v.x>101 and v.x<347) and absf(card.size.y-354.)<1.,'opening advances through intermediate heights'):return
+ var start_y:=card.get_global_rect().position.y
+ var displaced_y:=second.get_global_rect().position.y
+ layout_tap(first)
+ samples=await sample_song_layout(card,scroll,second,'switch')
+ var target_y:=card.get_global_rect().position.y
+ var displaced_target:=second.get_global_rect().position.y
+ if not require(samples.all(func(v):return absf(v.x-354.)<1.) and samples.any(func(v):return target_y+6.<v.y and v.y<start_y-6. and displaced_y+6.<v.w and v.w<displaced_target-6.),'switch keeps card height and both card and neighbor pass through intermediate positions'):return
+ if not require(not first.is_visible_in_tree() and third.is_visible_in_tree(),'switch restores old row and replaces the new row'):return
+ layout_tap(card)
+ await wait_s(.32)
+ if not require(not card.is_visible_in_tree() and first.is_visible_in_tree(),'fold restores the same logical row'):return
+ layout_tap(first)
+ samples=await sample_song_layout(card,scroll,second,'reopen')
+ if not require(samples.any(func(v):return v.x>101 and v.x<347),'reopening animates again'):return
+ layout_tap(card)
+ await wait_s(.32)
+ var p:=scroll.get_global_rect().get_center()
+ await home_wheel(p,MOUSE_BUTTON_WHEEL_DOWN,24)
+ var before:=scroll.scroll_vertical
+ var pane:=scroll.get_global_rect()
+ if not require(before>0 and pane.has_point(last.get_global_rect().get_center()),'wheel reaches the final compact row'):return
+ layout_tap(last)
+ samples=await sample_song_layout(card,scroll,second,'open-last')
+ var after:=scroll.scroll_vertical
+ var bounds:=card.get_global_rect()
+ if not require(after>before+150 and samples.any(func(v):return v.z>before+3 and v.z<after-3),'bottom reveal scrolls through intermediate native offsets'):return
+ if not require(card.is_visible_in_tree() and not last.is_visible_in_tree() and bounds.position.y>=pane.position.y-1 and bounds.end.y<=pane.end.y+1,'bottom reveal lands with the complete card inside the view'):return
+ await shot('01-bottom-reveal')
+ if not require(get_viewport().gui_get_focus_owner()==card,'opening transfers focus to the actual card'):return
+ key(KEY_ENTER)
+ await RenderingServer.frame_post_draw
+ if not require(card.is_visible_in_tree() and not card.get('CanPreview'),'keyboard begins a reversible fold'):return
+ key(KEY_ENTER)
+ samples=await sample_song_layout(card,scroll,second,'reverse-fold')
+ if not require(card.is_visible_in_tree() and card.get('CanPreview') and absf(card.size.y-354.)<1.,'keyboard reverses the fold without replacing the card'):return
+ key(KEY_ENTER)
+ await wait_s(.32)
+ if not require(not card.is_visible_in_tree() and get_viewport().gui_get_focus_owner()==last,'keyboard fold returns focus to the last compact row'):return
+ layout_tap(last)
+ await wait_s(.35)
+ var search:LineEdit=null
+ for entry in edits():
+  if entry.placeholder_text.begins_with('搜索'):search=entry;break
+ if not require(search!=null,'library search exists'):return
+ await enter(search,'arc')
+ if not require(not card.is_visible_in_tree() and first.is_visible_in_tree() and not playing(),'filter clears an excluded card and its preview'):return

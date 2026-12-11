@@ -29,6 +29,7 @@ internal partial class SongDetailCard : Control
     private readonly float _rowHeight;
     private readonly Func<UiMotionProfile> _motionProfileProvider;
     private readonly SongCardMotion _motion;
+    private readonly Control _content = new() { Name = "SongDetailContent", MouseFilter = MouseFilterEnum.Ignore };
     private readonly TextureRect _cover;
     private readonly Label _title;
     private readonly Label _artist;
@@ -56,16 +57,15 @@ internal partial class SongDetailCard : Control
         _motion = new SongCardMotion(rowHeight, CardHeight);
 
         Name = "ExpandedCard";
-        CustomMinimumSize = new Vector2(0, CardHeight);
-        SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        Size = new Vector2(listWidth, CardHeight);
+        ClipContents = true;
         Visible = false;
         MouseFilter = MouseFilterEnum.Stop;
         FocusMode = FocusModeEnum.All; FocusEntered += QueueRedraw; FocusExited += QueueRedraw;
 
+        AddChild(_content);
         var coverPos = new Vector2(CoverInsetX, CoverInsetY);
         var coverSize = new Vector2(CoverSize, CoverSize);
-        AddChild(new CatalogueScope
+        _content.AddChild(new CatalogueScope
         {
             Position = coverPos,
             Size = coverSize,
@@ -79,17 +79,17 @@ internal partial class SongDetailCard : Control
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(_cover);
+        _content.AddChild(_cover);
 
         _title = MakeLabel(new Vector2(InfoInsetX, 71), new Vector2(listWidth - InfoInsetX - 45, 78),
             62, MenuStyle.Text);
-        _title.AddThemeFontOverride("font", UiFonts.TechBold); _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; AddChild(_title);
+        _title.AddThemeFontOverride("font", UiFonts.TechBold); _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; _content.AddChild(_title);
         _artist = MakeLabel(new Vector2(InfoInsetX, 148), new Vector2(listWidth - InfoInsetX - 46, 42), 26, MenuStyle.Secondary);
-        AddChild(_artist);
+        _content.AddChild(_artist);
         _charter = MakeLabel(new Vector2(InfoInsetX, 193), new Vector2(listWidth - InfoInsetX - 316, 36), 20, MenuStyle.Secondary);
-        _artist.TextOverrunBehavior = _charter.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; AddChild(_charter);
+        _artist.TextOverrunBehavior = _charter.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; _content.AddChild(_charter);
         _tempo = MakeLabel(new Vector2(listWidth - 315, 193), new Vector2(269, 36), 19, MenuStyle.Secondary);
-        _tempo.HorizontalAlignment = HorizontalAlignment.Right; AddChild(_tempo);
+        _tempo.HorizontalAlignment = HorizontalAlignment.Right; _content.AddChild(_tempo);
 
         _transport = new PreviewTransport
         {
@@ -98,17 +98,17 @@ internal partial class SongDetailCard : Control
             Size = new Vector2(TransportSize, TransportSize),
         };
         _transport.Pressed += () => TransportPressed?.Invoke();
-        AddChild(_transport);
+        _content.AddChild(_transport);
 
         _previewCaption = MakeLabel(new Vector2(BarInsetX, 235), new Vector2(295, 30), 15, MenuStyle.Secondary);
-        _previewCaption.Text = "PREVIEW"; AddChild(_previewCaption);
+        _previewCaption.Text = "PREVIEW"; _content.AddChild(_previewCaption);
         _previewTime = MakeLabel(new Vector2(listWidth - CardPad - 320, 235),
             new Vector2(320, 26), 15, MenuStyle.Secondary);
         _previewTime.HorizontalAlignment = HorizontalAlignment.Right;
-        AddChild(_previewTime);
+        _content.AddChild(_previewTime);
 
         var barWidth = listWidth - CardPad - BarInsetX;
-        AddChild(new ColorRect
+        _content.AddChild(new ColorRect
         {
             Position = new Vector2(BarInsetX, BarInsetY),
             Size = new Vector2(barWidth, 6),
@@ -122,15 +122,16 @@ internal partial class SongDetailCard : Control
             Color = CatalogueCardFace.Accent,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(_previewFill);
+        _content.AddChild(_previewFill);
         _previewKnob = new KnobMark
         {
             Position = new Vector2(BarInsetX - 7, BarInsetY - 4),
             Size = new Vector2(14, 14),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(_previewKnob);
-        AddChild(_previewCurrent);
+        _content.AddChild(_previewKnob);
+        _content.AddChild(_previewCurrent);
+        _content.Draw += DrawTransportEtch;
     }
 
     /// <summary>当前封面贴图（START 把它交给过场 relay）。</summary>
@@ -139,10 +140,18 @@ internal partial class SongDetailCard : Control
     /// <summary>展开态：收拢动画落点才转 false。</summary>
     public bool IsPresenting => _motion.IsPresenting;
     public bool CanPreview => IsPresenting && !_motion.IsCollapsing;
+    public float ShownHeight => _motion.ShownHeight;
+    public float ExpandedHeight => CardHeight;
+    public bool Resizing => _motion.Resizing;
+    public event Action? TransportFocused
+    {
+        add => _transport.FocusEntered += value;
+        remove => _transport.FocusEntered -= value;
+    }
 
     public void HandleListTap(Vector2 position)
     {
-        if (_transport.GetGlobalRect().HasPoint(position))
+        if (_content.Modulate.A > 0f && _transport.GetGlobalRect().HasPoint(position))
         {
             if (!_transport.Disabled) TransportPressed?.Invoke();
         }
@@ -174,9 +183,9 @@ internal partial class SongDetailCard : Control
 
     /// <summary>请求收拢。返回 true 表示已当场落位（页面据此恢复普通行）；
     /// 动画收拢返回 false，落点由 <see cref="Advance"/> 的返回值通知。</summary>
-    public bool Collapse()
+    public bool Collapse(bool immediate)
     {
-        if (_motion.Collapse(CardProfile) != SongCardMotion.CollapseOutcome.Completed)
+        if (_motion.Collapse(CardProfile, immediate) != SongCardMotion.CollapseOutcome.Completed)
             return false;
         Visible = false;
         return true;
@@ -200,6 +209,7 @@ internal partial class SongDetailCard : Control
             _title.Text = _motion.PendingText.Title;
             _artist.Text = _motion.PendingText.Artist;
             _charter.Text = _motion.PendingText.Charter;
+            QueueRedraw();
         }
         if (frame.TextFadeInSettled)
             SetExtendedInfoDim(false);
@@ -212,18 +222,21 @@ internal partial class SongDetailCard : Control
     }
 
     /// <summary>换文：动画模式下淡出→落零换文→淡入；无动效或 alpha 已落零时当场写文本并压暗。</summary>
-    public void ShowText(CardTextContent text, int generation)
+    public void ShowText(CardTextContent text, int generation, bool replaceImmediately)
     {
-        if (_motion.BeginTextRefresh(text, generation, _title.Modulate.A, CardProfile) ==
+        if (_motion.BeginTextRefresh(text, generation, _title.Modulate.A, CardProfile, replaceImmediately) ==
             SongCardMotion.TextOutcome.Fading)
             return;
         _title.Text = _motion.PendingText.Title;
         _artist.Text = _motion.PendingText.Artist;
         _charter.Text = _motion.PendingText.Charter;
         SetExtendedInfoDim(true);
+        QueueRedraw();
     }
 
     /// <summary>换封面前把封面压到 0（旧封面不留在卡上）；Off 保持旧封面显示。</summary>
+    public void ClearStaleCover() => _cover.Texture = null;
+
     public void HideCover()
     {
         _motion.HideCover(CardProfile);
@@ -305,10 +318,29 @@ internal partial class SongDetailCard : Control
     public override void _Draw()
     {
         CatalogueCardFace.Draw(this, selected: 1f, expanded: true);
+        var compact = 1f - Mathf.SmoothStep(250f, 332f, ShownHeight);
+        if (compact > 0f)
+        {
+            DrawString(UiFonts.Cjk, new(92, _rowHeight * .44f), _title.Text,
+                HorizontalAlignment.Left, Size.X * .65f, 30, new Color(MenuStyle.Text, compact));
+            DrawString(UiFonts.Cjk, new(92, _rowHeight * .78f), _artist.Text,
+                HorizontalAlignment.Left, Size.X * .65f, 18, new Color(MenuStyle.Secondary, compact));
+        }
+        if (HasFocus())
+        {
+            var center = Size.Y * .5f;
+            var half = Mathf.Min(42.5f, (Size.Y - 24f) * .5f);
+            DrawLine(new(5, center - half), new(5, center + half), CatalogueCardFace.Accent, 3, true);
+        }
+    }
+
+    private void DrawTransportEtch()
+    {
         var etch = new Color("665777");
-        DrawLine(new(337,308),new(443,308),etch,1.6f,true); DrawLine(new(443,308),new(BarInsetX,BarInsetY+3),etch,1.6f,true);
-        for (var x=BarInsetX+7; x<_listWidth-CardPad; x+=59) DrawLine(new(x,BarInsetY+13),new(x,BarInsetY+19),etch,1.3f,true);
-        if (HasFocus()) DrawLine(new(5,135),new(5,220),CatalogueCardFace.Accent,3,true);
+        _content.DrawLine(new(337,308),new(443,308),etch,1.6f,true);
+        _content.DrawLine(new(443,308),new(BarInsetX,BarInsetY+3),etch,1.6f,true);
+        for (var x=BarInsetX+7; x<_listWidth-CardPad; x+=59)
+            _content.DrawLine(new(x,BarInsetY+13),new(x,BarInsetY+19),etch,1.3f,true);
     }
 
     public override void _GuiInput(InputEvent e)
@@ -326,9 +358,15 @@ internal partial class SongDetailCard : Control
     private void ApplyHeight()
     {
         var height = Mathf.Max(_rowHeight, _motion.ShownHeight);
-        CustomMinimumSize = new Vector2(0, height);
-        Size = new Vector2(Size.X, height);
-        ClipContents = true;
+        // The VBox slot owns this Control's size. Do not write anchor offsets here.
+        // The full-size group only becomes visible when every control fits in the shell.
+        var reveal = Mathf.SmoothStep(320f, CardHeight, height);
+        // The receipt can start at decoded audio playback, even while the panel is transparent.
+        _transport.FocusMode = reveal > 0f ? FocusModeEnum.All : FocusModeEnum.None;
+        _transport.MouseFilter = reveal > 0f ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        _content.Position = new Vector2(0f, -6f * (1f - reveal));
+        _content.Modulate = new Color(1f, 1f, 1f, reveal);
+        QueueRedraw();
     }
 
     private void ApplyTextAlpha()

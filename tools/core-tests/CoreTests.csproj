@@ -29,6 +29,7 @@
     <Compile Include="../../client/scripts/ui/note_colors/NotePaletteDraft.cs" Link="Ui/NotePaletteDraft.cs" />
     <Compile Include="../../client/scripts/ui/song_select/SongBrowseState.cs" Link="Ui/SongBrowseState.cs" />
     <Compile Include="../../client/scripts/ui/song_select/SongListScrollState.cs" Link="Ui/SongListScrollState.cs" />
+    <Compile Include="../../client/scripts/ui/common/catalogue/CatalogueStretch.cs" Link="Ui/CatalogueStretch.cs" />
     <Compile Include="../../client/scripts/ui/common/ScrollInertia.cs" Link="Ui/ScrollInertia.cs" />
     <Compile Include="../../client/scripts/ui/song_select/SongCardMotion.cs" Link="Ui/SongCardMotion.cs" />
     <Compile Include="../../client/scripts/ui/common/UiEase.cs" Link="Ui/UiEase.cs" />

@@ -36,79 +36,86 @@ public partial class SongSelect
     {
         if (_localTransitionBusy || TransitionDirector.IsBusy)
             return;
-        if (_expanded && index == _packIdx)
+        if (_detailCard.CanPreview && index == _cardPackIndex)
         {
             CollapseCard();
             return;
         }
-        var changedPack = index != _packIdx;
-        if (changedPack)
+        if (index != _packIdx)
         {
             _browse.SelectPack(index);
             GameSession.ClearPreload();
         }
-        bool keyboardFocus = _rows[index].HasFocus(); _keyboardFold = null;
-        ExpandCard();
-        if (keyboardFocus) _detailCard.GrabFocus();
-        BeginRefreshAll();
+        bool transferFocus = _rows[index].HasFocus();
+        _keyboardFold = null;
+        bool newCardIdentity = _cardPackIndex != index;
+        bool reflow = newCardIdentity && _expanded && LayoutMotionEnabled;
+        if (reflow) CaptureExpandedReflow();
+        ExpandCard(index);
+        if (transferFocus) _detailCard.GrabFocus();
+        BeginRefreshAll(replaceCardText: newCardIdentity);
     }
 
-    private void ExpandCard()
+    private int _cardPackIndex = -1;
+
+    private void ExpandCard(int index)
     {
-        if (_packIdx < 0 || _packIdx >= _rows.Count)
-            return;
-        // 可见性与高度归组件（Full 从行高占位撑开，Reduced/Off 当场贴满）。
+        _cardPackIndex = index;
         _detailCard.Expand();
-        // 统一走过滤器刷新行可见性：既藏掉本次展开的那一行，也把**上一次**展开的行恢复成
-        // 普通行。只写 `_rows[_packIdx].Visible = false` 会让旧行永久留在隐藏态，
-        // 连续切歌时列表会一行行消失。
-        ApplySearchFilter();
-        _rowBox.MoveChild(_detailCard, _rows[_packIdx].GetIndex());
-        CallDeferred(nameof(EnsureSelectedRowVisible));
-        // 谱面就绪且卡未收拢时，CompleteChartDetails 才启动试听。
+        _detailSlot.CustomMinimumSize = new Vector2(0, _detailCard.ShownHeight);
+        _detailSlot.Show();
+        UpdateRowVisibility();
+        _rowBox.MoveChild(_detailSlot, _rowSlots[index].GetIndex());
+        RequestListReveal(index, expanded: true);
     }
 
-    private void CollapseCard()
+    private void CollapseCard() => CollapseCard(immediate: false);
+
+    private void OnDetailPressed()
+    {
+        if (_localTransitionBusy || TransitionDirector.IsBusy) return;
+        if (_detailCard.CanPreview) CollapseCard();
+        else if (_cardPackIndex >= 0) OnRowPressed(_cardPackIndex);
+    }
+
+    private void CollapseCard(bool immediate)
     {
         if (!_expanded)
             return;
         var focus = GetViewport().GuiGetFocusOwner();
-        if (_packIdx >= 0 && focus != null && (focus == _detailCard || _detailCard.IsAncestorOf(focus))) _keyboardFold = _rows[_packIdx];
+        if (_cardPackIndex >= 0 && focus != null && (focus == _detailCard || _detailCard.IsAncestorOf(focus)))
+            _keyboardFold = _rows[_cardPackIndex];
+        RetargetRevealOnFold();
         // 收拢取消独立的试听请求，但选中谱面没变，仍须让谱面加载完成以恢复 START。
         StopPreview();
         // 收拢动画期间展开态仍为 true：行维持隐藏、卡占位逐帧收缩，收完才换回普通行，
         // 避免收缩途中"行 + 半截卡"双重占高。途中再点行由 ExpandCard 干净反向。
         // 落点那一帧由 StepCardAnimations 拿到返回值后恢复普通行。
-        if (_detailCard.Collapse()) FinishCollapse();
+        if (_detailCard.Collapse(immediate)) FinishCollapse();
     }
 
     private void FinishCollapse()
     {
-        var row = _keyboardFold; _keyboardFold = null; ApplySearchFilter();
+        _detailSlot.Hide();
+        _detailSlot.CustomMinimumSize = new Vector2(0, RowHeight);
+        var row = _keyboardFold;
+        _keyboardFold = null;
+        _cardPackIndex = -1;
+        UpdateRowVisibility();
         if (!_expanded && row != null && row.IsVisibleInTree()) row.GrabFocus();
     }
 
     private void ApplySearchFilter()
     {
-        var query = _search.Text.Trim();
-        _browse.Filter(query);
-        for (var i = 0; i < _rows.Count; i++)
-        {
-            var match = _browse.IsVisible(i);
-            _rows[i].Visible = match && !(_expanded && i == _packIdx);
-        }
-
-        if (_rows.Count > 0)
-        {
-            _emptyState.Visible = _visibleOrder.Count == 0 && !_expanded;
-            _emptyState.Text = "没有匹配的谱面";
-        }
+        CancelListMotion();
+        _browse.Filter(_search.Text.Trim());
+        if (_expanded && !_browse.IsVisible(_cardPackIndex))
+            CollapseCard(immediate: true);
+        UpdateRowVisibility();
 
         // 选中项保持合法：被过滤掉就选第一个可见项（没有可见项时清空选择）。
         if (_visibleOrder.Count == 0)
         {
-            if (_expanded)
-                CollapseCard();
             if (_packIdx >= 0)
                 _detailRequest.Invalidate();
             _browse.ClearSelection();
@@ -118,22 +125,23 @@ public partial class SongSelect
 
         if (_packIdx < 0 || !_visibleOrder.Contains(_packIdx))
         {
-            if (_expanded)
-                CollapseCard();
             _browse.SelectPack(_visibleOrder[0]);
             GameSession.ClearPreload();
             BeginRefreshAll();
         }
     }
 
-    private void EnsureSelectedRowVisible()
+    private void UpdateRowVisibility()
     {
-        if (_expanded && IsInstanceValid(_detailCard))
+        for (var i = 0; i < _rows.Count; i++)
         {
-            _songScroll.EnsureControlVisible(_detailCard);
-            return;
+            var visible = _browse.IsVisible(i) && i != _cardPackIndex;
+            _rows[i].Visible = _rowSlots[i].Visible = visible;
         }
-        if (_packIdx >= 0 && _packIdx < _rows.Count && _rows[_packIdx].Visible)
-            _songScroll.EnsureControlVisible(_rows[_packIdx]);
+        if (_rows.Count > 0)
+        {
+            _emptyState.Visible = _visibleOrder.Count == 0;
+            _emptyState.Text = "没有匹配的谱面";
+        }
     }
 }

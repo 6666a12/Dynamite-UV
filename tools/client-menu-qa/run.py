@@ -68,6 +68,8 @@ def go(args,suite):
     if suite == 'song-load':
         run,project,user=stage(suite, populate=lambda user: fixture.create_songs(
             user, song_load_motion=args.song_load_motion))
+    elif suite == 'song-layout':
+        run,project,user=stage(suite, populate=lambda user: fixture.create_songs(user, song_load_motion='full'))
     else:
         run,project,user=stage(suite)
     if args.prepare_only:return
@@ -115,7 +117,7 @@ def go(args,suite):
         if ff:subprocess.run([ff,'-nostdin','-v','error','-i',str(avi),'-c:v','libx264','-crf','18','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','160k','-movflags','+faststart',str(run/'capture.mp4')],check=True)
     print('PASS',suite,run,flush=True)
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('--godot',required=True);ap.add_argument('--suite',choices=['home','palette','library','store','calibration','song-load','all'],default='palette');ap.add_argument('--record',action='store_true');ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--fps',type=int,default=30);ap.add_argument('--timeout',type=int,default=150)
+    ap=argparse.ArgumentParser();ap.add_argument('--godot',required=True);ap.add_argument('--suite',choices=['home','palette','library','store','calibration','settings-rail','song-load','song-layout','all' ],default='palette');ap.add_argument('--record',action='store_true');ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--fps',type=int,default=30);ap.add_argument('--timeout',type=int,default=150)
     ap.add_argument('--song-load-motion', choices=('reduced', 'full'), default='reduced', help='motion mode for the headless song-load suite')
     a=ap.parse_args()
     for s in (['home','library','store','palette','calibration'] if a.suite=='all' else [a.suite]):go(a,s)

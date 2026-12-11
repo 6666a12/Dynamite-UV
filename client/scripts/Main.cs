@@ -44,6 +44,10 @@ public partial class Main : Node2D
 		HomeBrandBlock.Build(this, RegisterEntrance);
 		HomeActions.Build(this, RegisterEntrance);
 		HomeUtilityRow.Build(this, BuildDescription(), RegisterEntrance);
+		var headerFlow = new MenuHeaderFlow { Name = "HomeHeaderFlow", Size = new Vector2(1920, 110) };
+		AddChild(headerFlow);
+		headerFlow.Protect(new Rect2(74, 44, 42, 42));
+		headerFlow.Protect(GetNode<Control>("HomeAccount").GetRect());
 
 		SetProcess(false);
 		PrepareEnterAnimation();

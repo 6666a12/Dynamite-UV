@@ -94,6 +94,8 @@ public partial class SongRow : Control
         QueueRedraw();
     }
 
+    internal void SetRevealOpacity(float opacity) => Modulate = new Color(1f, 1f, 1f, opacity);
+
     public void Refresh()
     {
         if (IsInsideTree())
