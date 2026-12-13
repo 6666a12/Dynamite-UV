@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e1c">
+  <meta name="description" content="Getting started with Dynamite Universe, a mobile-first rhythm game. Learn the three lanes, play modes, calibration, and current chart options.">
+  <title>Getting started · Dynamite Universe</title>
+  <link rel="alternate" hreflang="en" href="play.html">
+  <link rel="alternate" hreflang="zh-CN" href="../play.html">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<a class="skip-link" href="#main">Skip to the game guide</a>
+<header class="site-header">
+  <a class="brand" href="index.html" aria-label="Dynamite Universe home"><img src="../assets/mark.svg" width="32" height="32" alt=""><span>DYNAMITE<span class="brand-sub">UNIVERSE</span></span></a>
+  <nav aria-label="Main navigation"><a href="index.html">Home</a><a href="play.html" aria-current="page">Getting started</a><a href="guide.html">Chart manual</a><a class="lang-link" data-language-link href="../play.html" lang="zh-CN" hreflang="zh-CN">简体中文</a><a class="nav-external" href="https://github.com/6666a12/Dynamite-UV">GitHub ↗</a></nav>
+</header>
+<div class="guide-layout">
+  <aside class="guide-sidebar" aria-label="Game guide contents">
+    <div class="search-box" hidden><label for="guide-search">Search the game guide</label><input id="guide-search" type="search" placeholder="Mixer, calibration, BLEED" autocomplete="off"><p class="search-status" role="status" aria-live="polite"></p></div>
+    <p class="sidebar-heading">Dynamite Universe · Getting started</p>
+    <nav aria-label="Chapters"><a href="#start"><span>01</span>Start a chart</a><a href="#controls"><span>02</span>Three lanes and controls</a><a href="#modes"><span>03</span>Play modes</a><a href="#settings"><span>04</span>Make it comfortable</a><a href="#library"><span>05</span>Local songs and accounts</a><a href="#faq"><span>06</span>Troubleshooting</a></nav>
+    <div class="sidebar-foot"><a href="index.html">Back to the project home</a><a href="https://github.com/6666a12/Dynamite-UV/issues">Report an issue ↗</a></div>
+  </aside>
+  <main id="main" class="guide-content">
+    <header class="guide-title"><p class="eyebrow">DYNAMITE UNIVERSE / PLAY</p><h1>Getting started</h1><p class="guide-deck">Dynamite Universe is a mobile-first, three-lane rhythm game. Use your fingers to catch notes across the lanes, then adjust the settings to suit your device and play style.</p><div class="guide-meta"><span>Mobile is the primary platform</span><span>Windows is used for development</span><span>In development</span></div><p>The game is designed for mobile devices. Windows is currently the familiar development environment, not the primary platform for players. The game, chart library, and editor continue to evolve.</p></header>
+
+    <section id="start" class="guide-section" data-keywords="start song select difficulty play">
+      <p class="section-kicker">01 / START</p><h2>Start a chart</h2>
+      <ol class="step-list">
+        <li><strong class="step-title">Open song select.</strong>Choose a song from the current library. Available content and access options will evolve with the game.</li>
+        <li><strong class="step-title">Select a difficulty.</strong>Listen to the preview and compare the available levels. Start with Standard. Leave Auto off to record a score.</li>
+        <li><strong class="step-title">Watch the judgment lines.</strong>Center notes travel down. Side notes travel out to the left or right. Hit each note where it meets its line.</li>
+      </ol>
+      <div class="callout"><p class="callout-title">Downloads and versions</p><p>Offline play does not require an account. If a platform does not have a release on the project page, do not treat a development build as a stable release.</p></div>
+    </section>
+
+    <section id="controls" class="guide-section" data-keywords="three lane controls tap drag hold mixer mine mouse touch multitouch">
+      <p class="section-kicker">02 / CONTROLS</p><h2>Three lanes, several note types</h2>
+      <p>The game is designed for touch. Use your fingers to follow each note along its lane. On the center lane this means moving sideways, and on the side lanes it means moving up and down. Multitouch can handle notes that reach the line together. Windows is currently used for development, where mouse input helps with testing.</p>
+      <div class="table-wrap"><table><thead><tr><th scope="col">Note</th><th scope="col">How to approach it</th></tr></thead><tbody>
+        <tr><td>TAP</td><td>Tap or click the matching lane as the note reaches the judgment line.</td></tr>
+        <tr><td>DRAG</td><td>Touch the lane and let the input pass through the note. Hold or keep touching as it crosses the line.</td></tr>
+        <tr><td>HOLD</td><td>Press and hold the start, then follow the path through its nodes and tail.</td></tr>
+        <tr><td>MIXER</td><td>Catch the head, then slide it along the path. Lifting your finger leaves the receiver in place. Tap again to reposition it or catch up after a miss.</td></tr>
+        <tr><td>EX TAP</td><td>Press as for a TAP. Any hit within the window scores Perfect.</td></tr>
+        <tr><td>MINE</td><td>Keep clear as the mine reaches the line. Move an existing touch away too.</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section id="modes" class="guide-section" data-keywords="mode standard hardcore auto mirror bleed score">
+      <p class="section-kicker">03 / MODES</p><h2>Choose how you want to play</h2>
+      <div class="two-col"><article class="mini-card"><h3>Standard and Hardcore</h3><p>Standard uses the standard judgment windows. Hardcore uses tighter windows. Each ruleset keeps a separate local best score.</p></article><article class="mini-card"><h3>Mirror and Auto</h3><p>Mirror flips the lane layout. Auto plays the chart automatically so you can watch its notes and paths. Auto does not record a player score.</p></article></div>
+      <div class="two-col"><article class="mini-card"><h3>BLEED</h3><p>Mistakes drain health. Running out ends the chart early. BLEED is optional in Standard and always on in Hardcore.</p></article><article class="mini-card"><h3>Results</h3><p>Review your judgment counts and score at the end. Auto does not submit a score. Score uploads apply only to eligible charts downloaded from the same server and require a server account.</p></article></div>
+      <p>These modes change play rules or presentation. Check your selections on the song or settings screen before starting.</p>
+    </section>
+
+    <section id="settings" class="guide-section" data-keywords="settings latency calibration fall speed colors audio">
+      <p class="section-kicker">04 / SETTINGS</p><h2>Adjust timing and visuals to your setup</h2>
+      <ul>
+        <li><strong>Timing calibration.</strong> If hits feel consistently early or late across charts, run the calibration wizard with your usual audio device. Its suggested offset replaces the old value.</li>
+        <li><strong>Fall speed.</strong> Level 10 is normal speed. Lower it for more time to read or raise it to separate dense notes. The music and hit times stay the same.</li>
+        <li><strong>Visibility.</strong> Adjust note colors and brightness. If flashes obscure the next note, reduce hit effects or turn off residuals.</li>
+      </ul>
+      <p>Audio devices, touch screens, and display sizes respond differently. A calibration or fall speed that works on one device may not feel right on another.</p>
+    </section>
+
+    <section id="library" class="guide-section" data-keywords="library charts packages account store download upload local import mobile">
+      <p class="section-kicker">05 / LIBRARY</p><h2>Chart access and local imports</h2>
+      <p>The current game has no player-facing local chart import entry or recommended file path. Library and download options depend on the game version and selected server. Check what is available in the game.</p>
+      <p>Mobile local chart import is planned so players can bring in chart packages they have obtained. This feature is not available yet. Windows development folders are not instructions for importing charts on a mobile device.</p>
+      <p>Online libraries require you to sign in to the server you choose. That server manages its own accounts and library. Eligible score uploads also use the corresponding server. Availability depends on the server and current game version.</p>
+      <div class="callout warning"><p class="callout-title">Respect music and chart permissions</p><p>Chart packages may include audio and cover art. Check the author’s and service’s permissions before downloading or sharing. Public access to code or a chart does not automatically grant permission to redistribute music or artwork.</p></div>
+      <p>To make your own charts, read the <a href="guide.html">DynaMaker UV chart manual</a>. The editor is currently a separate Windows application. A browser edition is not available yet.</p>
+    </section>
+
+    <section id="faq" class="guide-section" data-keywords="questions audio latency misses judgments song download account">
+      <p class="section-kicker">06 / TROUBLESHOOTING</p><h2>When something feels off</h2>
+      <div class="faq-list">
+        <details><summary>The music and judgments feel consistently offset.</summary><p>Check your audio device and timing offset, then adjust calibration. If it happens only on one song, the chart BPM or audio offset may need the author’s attention.</p></details>
+        <details><summary>Notes move too quickly or are hard to read.</summary><p>Lower your personal fall speed and try a simpler chart. Chart arrangement, device frame rate, and display size can also affect readability.</p></details>
+        <details><summary>Can I import my own chart package on mobile?</summary><p>There is no player-facing local import entry yet. Mobile local chart import is planned. Until it is available, use the in-game library and currently supported servers.</p></details>
+        <details><summary>Why can’t I sign in or download charts?</summary><p>Online libraries depend on the selected server and account status. Check the server’s status and the current in-game options.</p></details>
+        <details><summary>How do I report a game issue?</summary><p>Use <a href="https://github.com/6666a12/Dynamite-UV/issues">GitHub Issues</a> and include your platform, game version, reproduction steps, and expected and actual results. Hide personal paths and account details in screenshots and logs.</p></details>
+      </div>
+    </section>
+    <a class="back-top" href="#main">Back to top ↑</a>
+  </main>
+</div>
+<footer class="site-footer wrap"><a class="footer-brand" href="index.html">DYNAMITE <span>UNIVERSE</span></a><p>Getting started</p><div><a href="guide.html">Chart manual</a><a href="https://github.com/6666a12/Dynamite-UV/issues">Report an issue</a></div></footer>
+</body>
+</html>

@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using DynamiteUniverse.ChartEditor.Core;
 
 namespace DynamiteUniverse.Editor.Shell;
 
@@ -14,7 +15,7 @@ internal sealed class WorkbenchTimingKeys(TimingView timing, Action<object> send
     public void Sync() => send(new { command = "barGuides", left = _guides[Key.Left], center = _guides[Key.Down], right = _guides[Key.Right] });
     public static bool IsTimingKey(Key key) => key is Key.O or Key.P or Key.Left or Key.Down or Key.Right;
 
-    public bool Press(Key key, KeyModifiers mods, bool native, bool echo, bool busy)
+    public bool Press(Key key, KeyModifiers mods, bool native, bool echo, bool busy, StageViewMode view)
     {
         if (!IsTimingKey(key) || mods is not (KeyModifiers.None or KeyModifiers.Shift)) return false;
         if (busy) { ResetHeld(); return true; }
@@ -30,9 +31,15 @@ internal sealed class WorkbenchTimingKeys(TimingView timing, Action<object> send
         if (mods != KeyModifiers.None) return false;
         if (native ? !echo : _guideDown.Add(key))
         {
-            var level = _guides[key] = (_guides[key] + 1) % 3;
+            var guide = key == Key.Down ? view.SingleTrack() switch
+            {
+                EditorTrack.Left => Key.Left,
+                EditorTrack.Right => Key.Right,
+                _ => Key.Down,
+            } : key;
+            var level = _guides[guide] = (_guides[guide] + 1) % 3;
             Sync();
-            var side = key == Key.Left ? "Left" : key == Key.Right ? "Right" : "Center";
+            var side = guide == Key.Left ? "Left" : guide == Key.Right ? "Right" : "Center";
             report(text.Format("Timing.GuideStatus", text["Context." + side], text[level switch
                 { 1 => "Timing.GuideDim", 2 => "Timing.GuideFull", _ => "Context.Off" }]));
         }

@@ -63,9 +63,6 @@ public sealed class CanvasAuthoringController
             : new MovePathNoteCommand(noteId, time, center, width));
     }
 
-    public void SetNoteScrollSpeedMultiplier(string noteId, double multiplier) =>
-        Document.Execute(new SetNoteScrollSpeedMultiplierCommand(noteId, multiplier));
-
     /// <summary>在既有 Hold/Mixer 路径上插入一个控制节点（画布双击路径身体、菜单 ADD NODE
     /// 的公共入口）。center/width 由调用方按路径求值结果给出，所以插入点几何与路径逐位一致。
     /// 返回新节点 id；文档选中态切到该节点。</summary>

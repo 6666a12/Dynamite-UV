@@ -18,17 +18,13 @@
             <ComboBoxItem Content="{local:Tr Batch.Offset}" />
             <ComboBoxItem Content="{local:Tr Batch.MoveStart}" />
           </ComboBox>
-          <TextBox x:Name="TimeInput" Classes="workbench-field" Text="0" Watermark="+1/4" TextChanged="Changed" />
+          <TextBox x:Name="TimeInput" AutomationProperties.Name="{local:Tr Inspector.BarTime}" Classes="workbench-field" Text="0" PlaceholderText="+1/4" />
         </StackPanel>
         <StackPanel Spacing="4">
           <TextBlock Classes="eyebrow" Text="{local:Tr Batch.Position}" />
-          <TextBox x:Name="PositionInput" Classes="workbench-field" Text="0" Watermark="+0.2" TextChanged="Changed" />
+          <TextBox x:Name="PositionInput" AutomationProperties.Name="{local:Tr Batch.Position}" Classes="workbench-field" Text="0" PlaceholderText="+0.2" />
         </StackPanel>
-        <TextBlock x:Name="TransformError" Classes="caption" TextWrapping="Wrap" IsVisible="False" />
-        <StackPanel Spacing="4">
-          <Button x:Name="ApplyTransformButton" Content="{local:Tr Batch.ApplyTransform}" Classes="primary" HorizontalAlignment="Stretch" Click="ApplyTransform" />
-          <Button x:Name="ResetTransformButton" Content="{local:Tr Batch.Reset}" HorizontalAlignment="Stretch" Click="ResetTransform" />
-        </StackPanel>
+        <TextBlock x:Name="TransformError" Classes="pink" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
       </StackPanel>
     </Expander>
     <Border Height="1" Background="{DynamicResource Line}" />
@@ -43,11 +39,11 @@
             <ComboBoxItem Content="{local:Tr Batch.Set}" />
             <ComboBoxItem Content="{local:Tr Batch.Add}" />
           </ComboBox>
-          <TextBox x:Name="WidthInput" Classes="workbench-field" TextChanged="WidthChanged" />
+          <TextBox x:Name="WidthInput" AutomationProperties.Name="{local:Tr Inspector.Width}" Classes="workbench-field" TextChanged="WidthChanged" />
         </StackPanel>
         <StackPanel x:Name="PathScope" Spacing="4">
           <TextBlock Classes="eyebrow" Text="{local:Tr Batch.Scope}" />
-          <ComboBox x:Name="WidthScope" Classes="workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="ScopeChanged">
+          <ComboBox x:Name="WidthScope" AutomationProperties.Name="{local:Tr Batch.Scope}" Classes="workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="ScopeChanged">
             <ComboBoxItem Content="{local:Tr Batch.Head}" />
             <ComboBoxItem Content="{local:Tr Batch.WholePath}" />
           </ComboBox>
@@ -58,7 +54,7 @@
             <TextBlock x:Name="TrackLabel" Classes="eyebrow" Text="{local:Tr Inspector.Track}" VerticalAlignment="Center" />
             <local:ContextHelpButton Text="{local:Tr Batch.TrackHint}" />
           </StackPanel>
-          <ComboBox x:Name="BatchTrack" Classes="workbench-field" HorizontalAlignment="Stretch" SelectionChanged="TrackChanged">
+          <ComboBox x:Name="BatchTrack" AutomationProperties.Name="{local:Tr Inspector.Track}" Classes="workbench-field" HorizontalAlignment="Stretch" SelectionChanged="TrackChanged">
             <ComboBoxItem Content="{local:Tr Batch.Mixed}" />
             <ComboBoxItem Content="{local:Tr Inspector.LeftStage}" />
             <ComboBoxItem Content="{local:Tr Inspector.CenterStage}" />
@@ -67,7 +63,7 @@
         </StackPanel>
         <StackPanel Spacing="4">
           <TextBlock x:Name="TypeLabel" Classes="eyebrow" Text="{local:Tr Inspector.NoteType}" />
-          <ComboBox x:Name="BatchType" Classes="workbench-field" HorizontalAlignment="Stretch" SelectionChanged="TypeChanged">
+          <ComboBox x:Name="BatchType" AutomationProperties.Name="{local:Tr Inspector.NoteType}" Classes="workbench-field" HorizontalAlignment="Stretch" SelectionChanged="TypeChanged">
             <ComboBoxItem Content="{local:Tr Batch.Mixed}" />
             <ComboBoxItem Content="{local:Tr Inspector.Tap}" />
             <ComboBoxItem Content="{local:Tr Inspector.Drag}" />
@@ -75,11 +71,7 @@
           </ComboBox>
           <TextBlock x:Name="TypeWarning" Classes="caption" TextWrapping="Wrap" />
         </StackPanel>
-        <TextBlock x:Name="PropertiesError" Classes="caption" TextWrapping="Wrap" IsVisible="False" />
-        <StackPanel Spacing="4">
-          <Button x:Name="ApplyPropertiesButton" Classes="primary" HorizontalAlignment="Stretch" Click="ApplyProperties" />
-          <Button x:Name="ResetPropertiesButton" Content="{local:Tr Batch.Reset}" HorizontalAlignment="Stretch" Click="ResetProperties" />
-        </StackPanel>
+        <TextBlock x:Name="PropertiesError" Classes="pink" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
       </StackPanel>
     </Expander>
     <Expander HorizontalContentAlignment="Stretch">

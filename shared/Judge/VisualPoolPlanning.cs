@@ -182,16 +182,4 @@ public sealed class StealablePool<T> where T : class
         _reset?.Invoke(entry.Value);
         return true;
     }
-
-    public bool IsInUse(T value) =>
-        _entries.Any(entry => ReferenceEquals(entry.Value, value) && entry.InUse);
-
-    public void ResetAll()
-    {
-        foreach (var entry in _entries)
-        {
-            entry.InUse = false;
-            _reset?.Invoke(entry.Value);
-        }
-    }
 }

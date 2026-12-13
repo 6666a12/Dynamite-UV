@@ -8,16 +8,15 @@ using DynamiteUniverse.Shared.Chart.V3;
 namespace DynamiteUniverse.Editor;
 
 public sealed record StagePathMoveRequest(string NoteId, string? NodeId, double StartBar,
-    double EndBar, double StartCenter, double EndCenter, bool Snap = true, double PositionStep = 0);
-/// <summary>SELECT-tool whole-note move. Bars/centres travel as gesture deltas so the Shell can
-/// re-apply them onto the authoritative document note exactly like <c>pathMove</c>.</summary>
+    double EndBar, double StartCenter, double EndCenter, bool Snap = true, double PositionStep = 0,
+    ExactBarTime? BarDelta = null, double? CenterDelta = null, long? EditRequest = null);
+/// <summary>SELECT-tool whole-note move. Production supplies an exact resolved delta;
+/// start/end coordinates remain for legacy native probes.</summary>
 public sealed record StageNoteMoveRequest(string NoteId, double StartBar, double EndBar,
-    double StartCenter, double EndCenter, bool Snap = true, double PositionStep = 0, IReadOnlyList<string>? NoteIds = null);
-/// <summary>SELECT-tool edge resize. <paramref name="Edge"/> is the target chart coordinate of the
-/// grabbed edge (magnetic-snapped on the stage); the Shell resolves the span with
-/// <see cref="EditorStagePlacement.ResizeFromEdge"/> so the opposite edge stays fixed.</summary>
+    double StartCenter, double EndCenter, bool Snap = true, double PositionStep = 0,
+    IReadOnlyList<string>? NoteIds = null, ExactBarTime? BarDelta = null, double? CenterDelta = null, long? EditRequest = null, bool TranslatePath = false);
 public sealed record StageNoteResizeRequest(string NoteId, bool MoveStartEdge, double Edge, double WidthStep,
-    double FixedEdge, EditorTrack Track, V2NoteType Type);
+    double FixedEdge, EditorTrack Track, V2NoteType Type, double? Center = null, double? Width = null, long? EditRequest = null);
 
 public sealed class EditorStageAuthoring
 {

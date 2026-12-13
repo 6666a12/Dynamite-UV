@@ -10,41 +10,84 @@ namespace DynamiteUniverse.Editor.Shell;
 
 public readonly record struct TimelineSeekSample(double Bar, long Gesture, bool Initial);
 
-/// <summary>Two scales in chart bars: whole-recording onset density above, selected-side rhythm below.</summary>
+/// <summary>Chart-bar workbench rail. Owns pointer capture and UI drafts, never document history.</summary>
 public sealed class TimelineView : Control
 {
-    private const double Inset = 8;
-    private static IBrush Ink(string hex) => new SolidColorBrush(Color.Parse(hex));
-    private static readonly IBrush BackgroundInk = Ink("#090F1E"), OverviewInk = Ink("#111C2E"),
-        DensityInk = Ink("#69879C"), Dim = Ink("#9AAFC0"), HeadInk = Ink("#E3FAFF"), RangeInk = Ink("#24364C");
-    private static readonly IPen GridBar = new Pen(Ink("#34435D"), 1), GridBeat = new Pen(Ink("#1C293C"), 1),
-        RangeBorder = new Pen(Ink("#77C8D9"), 1), Playhead = new Pen(HeadInk, 1.3), JudgeInk = new Pen(HeadInk, 1.4);
-    private static readonly IBrush[] NoteInk = [Ink("#40C9FF"), Ink("#FFC66A"), Ink("#B5EBFF"), Ink("#56EEA5"), Ink("#FF75BB"), Ink("#FF6977")];
-    private static readonly IPen[] MarkPens = NoteInk.Select(b => (IPen)new Pen(b, 1.8)).ToArray();
-    private static readonly IPen[] BandPens = NoteInk.Select(b => (IPen)new Pen(b, 3.2)).ToArray();
+    private static readonly EditorTrack[] AllTracks = [EditorTrack.Left, EditorTrack.Center, EditorTrack.Right];
     private readonly Dictionary<EditorTrack, TimelineTrackLayout> _tracks = [];
-    private readonly Dictionary<double, FormattedText> _labels = [];
+    private readonly Dictionary<string, CustomCurve> _curveCache = [];
     private readonly IWorkbenchLocalizer _text = WorkbenchLocalizer.Shared;
-    private (string? Text, FormattedText? Label) _trackCaption;
-    private readonly List<(IPen Pen, StreamGeometry Geometry)> _detail = [];
-    private (double Start, double Scale, double Height, EditorTrack Track)? _detailKey;
-    private (double Width, double Height, double Maximum)? _overviewKey;
-    private StreamGeometry? _overview;
+    private readonly TimelineRendering _paint = new();
     private TimelineRhythmData? _rhythm;
+    private TimelineGeometry? _geometry;
     private EditorTrack _track = EditorTrack.Center;
+    private StageViewMode? _stageMode;
+    private EditorEntityKey? _activeNote, _activeNode;
+    private TimelineTarget? _selectedTarget;
+    private V3EditorMotionTrack _positionScope = V3EditorMotionTrack.Position;
     private double _bar, _maximumBar = 32;
+    private double? _manualView, _stageGuide;
+    internal double? StageGuide
+    {
+        get => _stageGuide;
+        set
+        {
+            if (_stageGuide == value) return;
+            var layoutChanged = _stageGuide.HasValue != value.HasValue;
+            _stageGuide = value;
+            if (layoutChanged) InvalidateGeometry(); else InvalidateVisual();
+        }
+    }
+    private bool _plot, _compactPosition;
     private IPointer? _pointer;
+    private TimelineFrame? _pressedFrame;
+    private TimelineMark? _grab;
+    private TimelineEventLane? _grabLane;
+    private TimelineRhythmNote? _grabNote;
+    private int? _grabGrid;
+    private (Point Point, TimelineTarget Scope, ExactBarTime Time)? _blankEventPress;
+    private Point _press;
     private bool _overviewDrag;
     private TimelineBarWindow? _frozen;
     private double? _lastSeek;
     private long _seekGesture;
+    private TimelineEditRequest? _preview;
+    private TimelineMark? _previewMark, _hover;
+    private readonly Dictionary<DraftIdentity, TimelineEventDraft> _drafts = [];
+    private TimelineEventDraft? _eventForm;
+    private bool _committing;
 
+    public TimelineView() { Focusable = true; }
     public event EventHandler<TimelineSeekSample>? SeekRequested;
     public event Action<double>? WheelSteps;
+    internal event EventHandler<TimelineTarget>? TimelineSelectionRequested;
+    internal event EventHandler<TimelineEditRequest>? TimelineEditRequested;
+    internal event Action? EventEditorVisibilityChanged, DraftStateChanged, EventFormChanged;
+    private string _snapCaption = "";
+    internal string SnapCaption
+    {
+        get => _snapCaption;
+        set { if (_snapCaption != value) { _snapCaption = value; InvalidateVisual(); } }
+    }
+    internal int? GridDivisor { get; set; }
+    internal ExactBarTime? CurrentAnchor { get; set; }
+    internal bool IsEventEditorOpen => _eventForm is not null;
+    internal bool HasDraft => _drafts.Count > 0 || _preview is not null;
+    internal TimelineEventDraft? EventForm => _eventForm;
+    internal TimelineEditRequest? PreviewIntent => _preview;
+    internal TimelineGeometry Geometry => GetGeometry();
+
     public double CurrentBar
     {
         get => _bar;
-        set { if (double.IsFinite(value) && value != _bar) { _bar = value; InvalidateVisual(); } }
+        set
+        {
+            if (!double.IsFinite(value) || value == _bar) return;
+            var before = DetailWindow;
+            _bar = value;
+            _manualView = null;
+            if (before != DetailWindow) InvalidateGeometry(); else InvalidateVisual();
+        }
     }
     public double MaximumBar
     {
@@ -53,7 +96,8 @@ public sealed class TimelineView : Control
         {
             var max = double.IsFinite(value) && value > 0 ? value : 1;
             if (max == _maximumBar) return;
-            _maximumBar = max; InvalidateVisual();
+            _maximumBar = max;
+            InvalidateGeometry();
         }
     }
     internal TimelineRhythmData? Rhythm
@@ -62,252 +106,482 @@ public sealed class TimelineView : Control
         set
         {
             if (ReferenceEquals(value, _rhythm)) return;
-            EndDrag(); _rhythm = value; _tracks.Clear(); _detail.Clear(); _detailKey = null; _overviewKey = null;
-            IndexCurrentTrack(); InvalidateVisual();
+            _blankEventPress = null;
+            var previous = _rhythm;
+            var oldChart = previous?.ChartKey;
+            foreach (var track in AllTracks)
+                if (!ReferenceEquals(previous?.ForTrack(track), value?.ForTrack(track))) _tracks.Remove(track);
+            _rhythm = value;
+            if (oldChart != value?.ChartKey)
+            {
+                _stageGuide = null;
+                DiscardDraft();
+                _manualView = null;
+            }
+            else if (!_committing)
+            {
+                // End capture, not the draft: the original intent can no longer write an updated baseline blindly.
+                if (_pointer is not null) EndCapture();
+                if (_preview is not null) _preview.Error = _text["V3.Motion.TargetChanged"];
+                RebindEditor();
+            }
+            _curveCache.Clear();
+            if (!ReferenceEquals(previous?.AllHits, value?.AllHits)) _paint.InvalidateOverview();
+            InvalidateGeometry();
         }
     }
     internal EditorTrack Track
     {
         get => _track;
-        set { if (value != _track) { _track = value; IndexCurrentTrack(); InvalidateVisual(); } }
+        set
+        {
+            if (_track == value) return;
+            _track = value;
+            if (_stageMode is null) ResetViewCapture();
+        }
     }
-    private void IndexCurrentTrack()
+    internal StageViewMode StageMode
     {
-        if (_rhythm is not null && !_tracks.ContainsKey(Track)) _tracks.Add(Track, new(_rhythm.ForTrack(Track)));
+        get => _stageMode ?? (StageViewMode)_track;
+        set
+        {
+            if (_stageMode == value) return;
+            _stageMode = value;
+            ResetViewCapture();
+        }
     }
-    internal TimelineBarWindow DetailWindow => _frozen ?? TimelineBarWindow.Follow(_bar, _maximumBar);
-    internal double OverviewHeight => Math.Min(23, Bounds.Height * .23);
-    private double Left => Math.Min(Inset, Bounds.Width * .10);
-    private double WidthInside => Math.Max(1, Bounds.Width - 2 * Left);
-    private double Fraction(double x) => Math.Clamp((x - Left) / WidthInside, 0, 1);
+    internal EditorEntityKey? ActiveNote
+    {
+        get => _activeNote;
+        set
+        {
+            if (_activeNote == value) return;
+            _activeNote = value;
+            if (_eventForm is { Target.Kind: TimelineTargetKind.Motion } form && form.Target.NoteKey != value) ClearEventSelection();
+            InvalidateGeometry();
+        }
+    }
+    internal EditorEntityKey? ActiveNode
+    {
+        get => _activeNode;
+        set
+        {
+            if (_activeNode == value) return;
+            _activeNode = value;
+            if (_eventForm is { Target.MotionTrack: V3EditorMotionTrack.NodePosition } form && form.Target.NodeKey != value) ClearEventSelection();
+            InvalidateGeometry();
+        }
+    }
+    internal TimelineTarget? SelectedTarget
+    {
+        get => _selectedTarget;
+        set
+        {
+            if (value?.Kind is not (TimelineTargetKind.Scroll or TimelineTargetKind.Motion)) { ClearEventSelection(); return; }
+            if (_selectedTarget?.SameEntity(value) == true && _selectedTarget.Time == value.Time) return;
+            if (EventLane(value) is { } lane && lane.Find(value) is { } point) OpenEditor(lane, point, false);
+        }
+    }
+    internal double OverviewHeight => TimelineFrame.OverviewHeight;
+    private TimelineEventLane? Speed => _rhythm?.Motion(ActiveNote, V3EditorMotionTrack.Speed);
+    private TimelineEventLane? Position => _rhythm?.Motion(ActiveNote, _positionScope,
+        _positionScope == V3EditorMotionTrack.NodePosition ? ActiveNode : null) ?? _rhythm?.Motion(ActiveNote, V3EditorMotionTrack.Position);
+    private double MinimumBar => Math.Min(0, Math.Min(Speed?.Points.FirstOrDefault()?.Bar ?? 0, Position?.Points.FirstOrDefault()?.Bar ?? 0));
+    internal TimelineBarWindow DetailWindow => _frozen ?? TimelineBarWindow.Follow(_manualView ?? _bar, _maximumBar, MinimumBar);
     internal double BarAtPoint(Point p)
     {
-        var overview = _pointer != null ? _overviewDrag : p.Y < OverviewHeight;
-        return (overview ? new TimelineBarWindow(0, _maximumBar) : DetailWindow).AtFraction(Fraction(p.X));
+        var frame = _pressedFrame ?? GetGeometry().Frame;
+        var overview = _pointer is not null ? _overviewDrag : p.Y < OverviewHeight;
+        return (overview ? new TimelineBarWindow(0, _maximumBar) : frame.Window).AtFraction(frame.Fraction(p.X));
     }
 
     public override void Render(DrawingContext context)
     {
-        var rect = new Rect(Bounds.Size);
-        if (rect.Width < 2 || rect.Height < 2) return;
-        using var clip = context.PushClip(rect);
-        context.FillRectangle(BackgroundInk, rect);
+        if (Bounds.Width < 74 || Bounds.Height < 2) return;
+        var geometry = GetGeometry();
+        var intent = _preview ?? _eventForm?.Intent;
+        var mark = _previewMark;
+        _paint.Draw(context, geometry, _rhythm, Speed, Position, _maximumBar, _bar, _plot, _hover, _selectedTarget,
+            ActiveNote, ActiveNode, intent, mark, SnapCaption, _text, StageGuide);
+    }
+
+    private TimelineGeometry GetGeometry()
+    {
         var window = DetailWindow;
-        DrawOverview(context, window);
-        if (window.End <= window.Start) return;
-        var width = WidthInside; var top = OverviewHeight + 2; var height = Bounds.Height - top - 1;
-        if (height < 3) return;
-        using var inside = context.PushClip(new Rect(Left, top, width, height));
-        // For a moving window the intended span is exactly eight. Do not change the cache
-        // key every tick because (start + 8) - start differs by a floating-point ulp.
-        var span = window.Start == 0 ? window.End : 8d;
-        var scale = width / span;
-        if (!double.IsFinite(scale)) return;
-        DrawGrid(context, window, top, height, scale);
-        // A note at the current bar shares the playhead's exact X. Paint the thin cursor
-        // behind its glyph, so it cannot whiten a Tap or a Hold head in a vertical stack.
-        var x = Left + window.FractionAt(_bar) * width;
-        context.DrawLine(Playhead, new Point(x, top), new Point(x, top + height));
-        context.FillRectangle(HeadInk, new Rect(x - 2.5, top, 5, 2));
-        if (_tracks.TryGetValue(Track, out var layout) && height > 15)
-        {
-            var anchor = Math.Floor(window.Start);
-            var key = (anchor, scale, height, Track);
-            if (_detailKey != key)
-            {
-                // Cache the visible slice plus its fractional scroll margin. Between whole-bar
-                // boundaries the drawing is reused, even while transport ticks keep arriving.
-                BuildDetail(layout, anchor, anchor + span + 1, scale, height);
-                _detailKey = key;
-            }
-            using var translate = context.PushTransform(Matrix.CreateTranslation(Left + (anchor - window.Start) * scale, top));
-            foreach (var (pen, geometry) in _detail) context.DrawGeometry(null, pen, geometry);
-        }
+        if (_geometry is { } cached && cached.Frame.Size == Bounds.Size && cached.Frame.Window == window) return cached;
+        IReadOnlyList<EditorTrack> visible = StageGuide is null && StageMode.SingleTrack() is { } side ? [side] : AllTracks;
+        if (_rhythm is { } rhythm)
+            foreach (var track in visible)
+                if (!_tracks.ContainsKey(track)) _tracks.Add(track, new(rhythm.ForTrack(track)));
+        var frame = new TimelineFrame(Bounds.Size, window, visible, _rhythm?.Format == V2Format.MotionVersion, _compactPosition, _plot);
+        return _geometry = new(frame, _tracks, _rhythm?.Scroll, Speed, Position, _selectedTarget, ActiveNote, ActiveNode, Compile);
     }
 
-    private void DrawOverview(DrawingContext context, TimelineBarWindow window)
+    private CustomCurve Compile(string expression)
     {
-        var w = WidthInside; var h = OverviewHeight; var left = Left;
-        context.FillRectangle(OverviewInk, new Rect(left, 0, w, h));
-        var x1 = left + w * (window.Start / _maximumBar); var x2 = left + w * (window.End / _maximumBar);
-        var range = new Rect(x1, 1, Math.Max(1, x2 - x1), Math.Max(0, h - 2));
-        context.FillRectangle(RangeInk, range);
-        var key = (w, h, _maximumBar);
-        if (_overviewKey != key)
-        {
-            _overview = null;
-            if (_rhythm is { AllHits.Count: > 0 })
-            {
-                var n = (int)Math.Clamp(Math.Ceiling(w / 3), 1, 768);
-                var counts = TimelineTrackLayout.Density(_rhythm.AllHits, _maximumBar, n);
-                var peak = Math.Log(1 + (double)counts.Max());
-                if (peak > 0 && h > 4)
-                {
-                    _overview = new StreamGeometry(); using var g = _overview.Open();
-                    for (var i = 0; i < n; i++)
-                    {
-                        if (counts[i] == 0) continue;
-                        var a = w * i / n; var b = w * (i + 1) / n;
-                        var y = h - 2 - Math.Max(1, (h - 4) * Math.Log(1 + (double)counts[i]) / peak);
-                        g.BeginFigure(new Point(a, h - 2), true); g.LineTo(new Point(a, y));
-                        g.LineTo(new Point(Math.Max(a + .65, b - .8), y)); g.LineTo(new Point(Math.Max(a + .65, b - .8), h - 2)); g.EndFigure(true);
-                    }
-                }
-            }
-            _overviewKey = key;
-        }
-        if (_overview != null)
-        {
-            using var translate = context.PushTransform(Matrix.CreateTranslation(left, 0));
-            context.DrawGeometry(DensityInk, null, _overview);
-        }
-        context.DrawRectangle(null, RangeBorder, range);
-        var x = left + w * Math.Clamp(_bar / _maximumBar, 0, 1);
-        context.DrawLine(Playhead, new Point(x, 1), new Point(x, Math.Max(1, h - 1)));
+        if (_curveCache.TryGetValue(expression, out var curve)) return curve;
+        if (_curveCache.Count >= 256) _curveCache.Clear();
+        return _curveCache[expression] = CustomCurve.Compile(expression);
     }
-
-    private void DrawGrid(DrawingContext context, TimelineBarWindow window, double top, double height, double scale)
-    {
-        var first = Math.Floor(window.Start);
-        var lastLabel = double.NegativeInfinity;
-        var text = _text[Track switch { EditorTrack.Left => "Context.Left", EditorTrack.Right => "Context.Right", _ => "Context.Center" }];
-        if (_trackCaption.Text != text)
-            _trackCaption = (text, new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, ShellTypography.OfficialTypeface, 10, HeadInk));
-        var caption = _trackCaption.Label!;
-        var showCaption = height >= 24 && WidthInside >= caption.Width + 70;
-        var labelRight = Left + WidthInside - (showCaption ? caption.Width + 8 : 0);
-        // Fixed small loop, even for extreme chart positions where adding 1/4 may round away.
-        for (var q = 0; q <= 36; q++)
-        {
-            var bar = first + q / 4d;
-            if (bar < window.Start || bar > window.End) continue;
-            var x = Left + (bar - window.Start) * scale; var whole = q % 4 == 0;
-            context.DrawLine(whole ? GridBar : GridBeat, new Point(x, whole ? top : top + Math.Min(14, height / 3)), new Point(x, top + height));
-            if (!whole || height < 22 || x < lastLabel + 4) continue;
-            if (!_labels.TryGetValue(bar, out var label))
-            {
-                if (_labels.Count > 64) _labels.Clear();
-                _labels.Add(bar, label = new FormattedText(bar.ToString("0", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, ShellTypography.OfficialTypeface, 10, Dim));
-            }
-            if (x + 3 + label.Width > labelRight) continue;
-            context.DrawText(label, new Point(x + 3, top)); lastLabel = x + 3 + label.Width;
-        }
-        if (showCaption)
-        {
-            context.FillRectangle(BackgroundInk, new Rect(labelRight + 1, top, caption.Width + 7, caption.Height));
-            context.DrawText(caption, new Point(labelRight + 6, top));
-        }
-    }
-
-    private void BuildDetail(TimelineTrackLayout layout, double start, double end, double scale, double height)
-    {
-        _detail.Clear();
-        var contentTop = Math.Min(16, height * .28) + 4;
-        var contentHeight = Math.Max(0, height - contentTop - 6);
-        var minGap = 1.5 / scale;
-        // Each series has bounded horizontal resolution. Dense marks coalesce on the same
-        // lane/ink, never by shifting time. Genuine crossing sustains still span the viewport.
-        foreach (var lane in layout.Lanes)
-        {
-            var y = contentTop + contentHeight * lane.RelativeY; var type = (int)lane.Type;
-            var spans = lane.Bodies;
-            var i = TimelineTrackLayout.FirstBody(spans, start);
-            if (i < spans.Count && spans[i].Start <= end)
-            {
-                var path = new StreamGeometry(); using var g = path.Open();
-                while (i < spans.Count && spans[i].Start <= end)
-                {
-                    var a = Math.Max(start, spans[i].Start);
-                    var next = i + 1;
-                    if (next < spans.Count && spans[next].End < a + minGap)
-                        next = TimelineTrackLayout.FirstBody(spans, a + minGap, next);
-                    Line(g, (a - start) * scale, y, (Math.Min(end, spans[next - 1].End) - start) * scale, y);
-                    i = next;
-                }
-                _detail.Add((BandPens[type], path));
-            }
-            Marks(lane.Heads, MarkPens[type], (g, x) =>
-            {
-                switch (lane.Type)
-                {
-                    case V2NoteType.Drag: Line(g, x - 2.1, y + 3, x + 2.1, y - 3); break;
-                    case V2NoteType.ExTap:
-                        g.BeginFigure(new Point(x, y - 3.6), false); g.LineTo(new Point(x + 2.2, y));
-                        g.LineTo(new Point(x, y + 3.6)); g.LineTo(new Point(x - 2.2, y)); g.EndFigure(true); break;
-                    case V2NoteType.Mine:
-                        Line(g, x - 2.5, y - 2.5, x + 2.5, y + 2.5); Line(g, x - 2.5, y + 2.5, x + 2.5, y - 2.5); break;
-                    default: Line(g, x, y - 3.4, x, y + 3.4); break;
-                }
-            });
-            Marks(lane.Tails, MarkPens[type], (g, x) => Line(g, x, y - 2.8, x, y + 2.8));
-            Marks(lane.Judgements, JudgeInk, (g, x) => Line(g, x, y - 3.3, x, y + 3.3));
-        }
-        void Marks(List<double> bars, IPen pen, Action<StreamGeometryContext, double> emit)
-        {
-            var i = TimelineTrackLayout.LowerBound(bars, start);
-            if (i == bars.Count || bars[i] > end) return;
-            var path = new StreamGeometry(); using var g = path.Open();
-            while (i < bars.Count && bars[i] <= end)
-            {
-                var bar = bars[i++]; emit(g, (bar - start) * scale);
-                if (i < bars.Count && bars[i] < bar + minGap) i = TimelineTrackLayout.LowerBound(bars, bar + minGap, i);
-            }
-            _detail.Add((pen, path));
-        }
-    }
-
-    private static void Line(StreamGeometryContext g, double x1, double y1, double x2, double y2)
-    { g.BeginFigure(new Point(x1, y1), false); g.LineTo(new Point(x2, y2)); g.EndFigure(false); }
+    private void InvalidateGeometry() { _geometry = null; _hover = null; InvalidateVisual(); }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (_pointer != null || e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+        var button = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (button == PointerUpdateKind.RightButtonPressed && CancelInteraction()) { e.Handled = true; return; }
+        if (_pointer is not null || button != PointerUpdateKind.LeftButtonPressed) return;
         var p = e.GetPosition(this);
-        _overviewDrag = p.Y < OverviewHeight;
-        if (!_overviewDrag) _frozen = DetailWindow; // Capture scale BEFORE seek listeners change CurrentBar.
-        _pointer = e.Pointer; _lastSeek = null; _seekGesture++; e.Pointer.Capture(this);
-        Seek(p, initial: true); e.Handled = true;
+        var geometry = GetGeometry(); var frame = geometry.Frame;
+        if (p.X < frame.Gutter)
+        {
+            if (PressHeader(frame, p)) { Focus(); e.Handled = true; }
+            return;
+        }
+        Focus();
+        if (e.ClickCount == 2 && _blankEventPress is { } first && Math.Abs(first.Point.X - p.X) <= 4 &&
+            Math.Abs(first.Point.Y - p.Y) <= 4 && EventLane(first.Scope) is { } sameLane && first.Scope.SameEntity(sameLane.Scope))
+        {
+            _blankEventPress = null;
+            BeginAdd(sameLane, first.Time);
+            e.Handled = true; return;
+        }
+        _blankEventPress = null;
+        var hit = geometry.Hit(p);
+        if (hit is not null)
+        {
+            ClearPreview();
+            if (EventLane(hit.Target) is { } lane && lane.Find(hit.Target) is { } point)
+                OpenEditor(lane, point, false);
+            else ClearEventSelection();
+            // Capture the source and frame before notifying selection. The host may refresh chrome synchronously.
+            if (_eventForm?.IsDirty != true)
+            {
+                _grab = hit; _grabLane = EventLane(hit.Target); _grabNote = _rhythm?.FindNote(hit.Target.NoteKey);
+                _grabGrid = GridDivisor;
+                BeginCapture(e.Pointer, p, frame, false);
+            }
+            TimelineSelectionRequested?.Invoke(this, hit.Target);
+        }
+        else
+        {
+            if (e.ClickCount == 1 && LaneAt(frame, p) is { } lane)
+                _blankEventPress = (p, lane.Scope, Snap(frame.Window.AtFraction(frame.Fraction(p.X)), GridDivisor));
+            BeginCapture(e.Pointer, p, frame, p.Y < OverviewHeight);
+            Seek(p, initial: true);
+        }
+        e.Handled = true;
+    }
+
+    private bool PressHeader(TimelineFrame frame, Point p)
+    {
+        var hit = frame.Rows.FirstOrDefault(row => row.Bounds.Contains(p));
+        var lane = LaneFor(hit.Kind);
+        if (lane is null) return false;
+        if (hit.Kind == TimelineRowKind.ScrollPlot) return false;
+        if (p.X >= frame.Gutter - TimelineRendering.ActionWidth)
+        {
+            BeginAdd(lane, DefaultAddTime(lane));
+            return true;
+        }
+        if (hit.Kind == TimelineRowKind.Scroll) { _plot = !_plot; InvalidateGeometry(); return true; }
+        if (frame.Compact && p.X < TimelineRendering.ActionWidth)
+        {
+            _compactPosition = !_compactPosition; InvalidateGeometry(); return true;
+        }
+        if (hit.Kind == TimelineRowKind.Position)
+        {
+            var rhythm = _rhythm!;
+            var scopes = new[] { V3EditorMotionTrack.Position, V3EditorMotionTrack.HeadPosition, V3EditorMotionTrack.NodePosition }
+                .Where(track => rhythm.Motion(ActiveNote, track, track == V3EditorMotionTrack.NodePosition ? ActiveNode : null) is not null).ToArray();
+            if (scopes.Length > 1)
+            {
+                _positionScope = scopes[(Array.IndexOf(scopes, Position!.Scope.MotionTrack!.Value) + 1) % scopes.Length];
+                InvalidateGeometry(); return true;
+            }
+        }
+        return false;
+    }
+
+    private TimelineEventLane? LaneAt(TimelineFrame frame, Point p) => LaneFor(frame.Rows.FirstOrDefault(row => row.Bounds.Contains(p)).Kind);
+    private TimelineEventLane? LaneFor(TimelineRowKind kind) => kind switch
+    {
+        TimelineRowKind.Scroll or TimelineRowKind.ScrollPlot => _rhythm?.Scroll,
+        TimelineRowKind.Speed => Speed,
+        TimelineRowKind.Position => Position,
+        _ => null,
+    };
+    private TimelineEventLane? EventLane(TimelineTarget target) => target.Kind switch
+    {
+        TimelineTargetKind.Scroll => _rhythm?.Scroll,
+        TimelineTargetKind.Motion when target.MotionTrack is { } track => _rhythm?.Motion(target.NoteKey, track, target.NodeKey),
+        _ => null,
+    };
+
+    private void BeginCapture(IPointer pointer, Point p, TimelineFrame frame, bool overview)
+    {
+        _pointer = pointer; _overviewDrag = overview; _press = p; _pressedFrame = frame;
+        _lastSeek = null; _seekGesture++;
+        if (!overview) _frozen = frame.Window;
+        pointer.Capture(this);
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (e.Pointer != _pointer) return;
-        Seek(e.GetPosition(this)); e.Handled = true;
+        var p = e.GetPosition(this);
+        if (e.Pointer == _pointer)
+        {
+            if (_grab is null)
+            {
+                if (Math.Abs(p.X - _press.X) > 4 || Math.Abs(p.Y - _press.Y) > 4) _blankEventPress = null;
+                Seek(p);
+            }
+            else UpdatePreview(p);
+            e.Handled = true;
+        }
+        else
+        {
+            var next = GetGeometry().Hit(p);
+            if (next != _hover) { _hover = next; InvalidateVisual(); }
+        }
     }
+    protected override void OnPointerExited(PointerEventArgs e)
+    { base.OnPointerExited(e); _hover = null; InvalidateVisual(); }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
         if (e.Pointer != _pointer || e.InitialPressMouseButton != MouseButton.Left) return;
-        Seek(e.GetPosition(this)); EndDrag(); e.Handled = true;
+        var p = e.GetPosition(this);
+        TimelineEditRequest? request = null;
+        if (_grab is null) Seek(p);
+        else { UpdatePreview(p); request = _preview; }
+        EndCapture();
+        if (request is { Error: null } && Commit(request)) ClearPreview();
+        e.Handled = true;
     }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        base.OnPointerCaptureLost(e);
-        if (e.Pointer == _pointer) EndDrag();
-    }
+    { base.OnPointerCaptureLost(e); if (e.Pointer == _pointer) EndCapture(); }
+    private Window? _inputWindow;
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    { base.OnAttachedToVisualTree(e); _text.LanguageChanged += InvalidateVisual; }
+    {
+        base.OnAttachedToVisualTree(e);
+        _text.LanguageChanged += InvalidateVisual;
+        if (TopLevel.GetTopLevel(this) is Window window) { _inputWindow = window; window.Deactivated += OnWindowDeactivated; }
+    }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { _text.LanguageChanged -= InvalidateVisual; EndDrag(); base.OnDetachedFromVisualTree(e); }
+    {
+        _text.LanguageChanged -= InvalidateVisual;
+        if (_inputWindow is { } window) { window.Deactivated -= OnWindowDeactivated; _inputWindow = null; }
+        EndCapture(); base.OnDetachedFromVisualTree(e);
+    }
+    private void OnWindowDeactivated(object? sender, EventArgs args) => EndCapture();
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        if (WheelSteps is not { } wheel || e.Delta.Y == 0 || !double.IsFinite(e.Delta.Y)) return;
-        wheel(-e.Delta.Y); e.Handled = true;
+        if (!double.IsFinite(e.Delta.Y) || e.Delta.Y == 0) return;
+        if (_pointer is not null && _grab is not null) { e.Handled = true; return; }
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            var focus = _manualView ?? _bar;
+            _manualView = Math.Clamp(focus - e.Delta.Y * .25, MinimumBar, MaximumBar);
+            InvalidateGeometry(); e.Handled = true; return;
+        }
+        if (WheelSteps is not { } wheel) return;
+        _manualView = null; InvalidateGeometry(); wheel(-e.Delta.Y); e.Handled = true;
+    }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && CancelInteraction()) { e.Handled = true; return; }
+        if (e.Key == Key.Enter && _pointer is null && _preview is { } preview)
+        {
+            if (preview.Error is null && Commit(preview)) ClearPreview();
+            e.Handled = true; return;
+        }
+        if (e.Key == Key.Delete && DeleteSelectedEvent()) { e.Handled = true; return; }
+        base.OnKeyDown(e);
     }
     private void Seek(Point p, bool initial = false)
     {
-        var bar = BarAtPoint(p);
+        var bar = Math.Max(0, BarAtPoint(p));
         if (_lastSeek == bar) return;
-        _lastSeek = bar;
-        SeekRequested?.Invoke(this, new(bar, _seekGesture, initial));
+        _lastSeek = bar; SeekRequested?.Invoke(this, new(bar, _seekGesture, initial));
     }
-    private void EndDrag()
+    private void UpdatePreview(Point p)
     {
-        var old = _pointer; _pointer = null; _frozen = null; _lastSeek = null;
-        if (old?.Captured == this) old.Capture(null);
-        if (old != null) InvalidateVisual();
+        if (_grab is not { } mark || _pressedFrame is not { } frame) return;
+        if (Math.Abs(p.X - _press.X) < 3 && _preview is null) return;
+        // Translate from the exact authored start, not from the rounded painted pixel or pointer-down time.
+        var delta = (p.X - _press.X) / frame.Scale;
+        var projected = mark.Target.Time.ToDouble() + delta;
+        var time = Math.Abs(p.X - _press.X) < .25 ? mark.Target.Time : Snap(projected, _grabGrid);
+        if (time == mark.Target.Time) { ClearPreview(); return; }
+        if (_preview?.TargetTime == time) return;
+        var request = new TimelineEditRequest(TimelineEditOperation.Change, mark.Target, time, laneBaseline: _grabLane, noteBaseline: _grabNote);
+        request.Error = request.Check(_rhythm?.Format ?? 0);
+        var wasDraft = HasDraft;
+        _preview = request; _previewMark = mark;
+        if (!wasDraft) DraftStateChanged?.Invoke();
+        InvalidateVisual();
+    }
+    private void ResetViewCapture()
+    {
+        _blankEventPress = null;
+        EndCapture();
+        InvalidateGeometry();
+    }
+    private void EndCapture()
+    {
+        var pointer = _pointer;
+        _pointer = null; _grab = null; _grabLane = null; _grabNote = null; _pressedFrame = null; _frozen = null; _lastSeek = null;
+        if (pointer?.Captured == this) pointer.Capture(null);
+        if (pointer is not null) InvalidateGeometry();
+    }
+    private void ClearPreview()
+    {
+        if (_preview is null) return;
+        _preview = null; _previewMark = null; DraftStateChanged?.Invoke(); InvalidateVisual();
+    }
+    internal bool CancelInteraction()
+    {
+        if (_pointer is not null || _preview is not null) { EndCapture(); ClearPreview(); return true; }
+        if (_eventForm is null) return false;
+        if (_eventForm.IsDirty)
+        {
+            _drafts.Remove(DraftIdentity.Of(_eventForm.Target));
+            if (_eventForm.IsNew) ClearEventSelection(); else RebindEditor(force: true);
+            DraftStateChanged?.Invoke();
+        }
+        else ClearEventSelection();
+        return true;
+    }
+    internal void DiscardDraft()
+    {
+        EndCapture(); ClearPreview();
+        if (_drafts.Count != 0) { _drafts.Clear(); DraftStateChanged?.Invoke(); }
+        ClearEventSelection();
+    }
+    internal void ClearEventSelection()
+    {
+        _selectedTarget = null;
+        if (_eventForm is null) return;
+        _eventForm = null;
+        EventFormChanged?.Invoke(); EventEditorVisibilityChanged?.Invoke(); InvalidateGeometry();
+    }
+    private static ExactBarTime Snap(double bar, int? divisor)
+    {
+        var exact = ExactBarTime.FromDouble(bar);
+        if (divisor is { } grid && grid > 0)
+        {
+            var scaled = exact * ExactBarTime.FromFraction(grid, 1) + ExactBarTime.FromFraction(1, 2);
+            return ExactBarTime.FromFraction(scaled.Bar, grid); // Floor, including signed V3 times; half goes later.
+        }
+        return ExactBarTime.FromFraction(new System.Numerics.BigInteger(Math.Floor(bar * 1_000_000 + .5)), 1_000_000);
+    }
+    private ExactBarTime DefaultAddTime(TimelineEventLane lane)
+    {
+        if (!lane.IsMotion && lane.Points.Length == 0) return ExactBarTime.Zero;
+        var bar = CurrentAnchor is { } anchor && anchor.ToDouble() == _bar ? anchor : Snap(_bar, GridDivisor);
+        return lane.LastOffset is { } offset && bar > lane.Anchor + offset ? lane.Anchor + offset : bar;
+    }
+    internal void BeginAdd(TimelineEventLane lane, ExactBarTime time)
+    {
+        var target = lane.Scope with { Time = time };
+        var previous = TimelineTrackLayout.LowerBound(lane.Bars, time.ToDouble()) - 1;
+        OpenEditor(lane, new TimelineEventPoint(target, new(previous >= 0 ? lane.Points[previous].Parameters.Value : lane.Fallback)), true);
+    }
+    private void OpenEditor(TimelineEventLane lane, TimelineEventPoint point, bool add)
+    {
+        var wasOpen = IsEventEditorOpen;
+        if (!add && _eventForm?.Target.SameEntity(point.Target) == true && _eventForm.Target.Time == point.Target.Time) return;
+        var key = DraftIdentity.Of(point.Target);
+        _eventForm = _drafts.GetValueOrDefault(key) ?? new TimelineEventDraft(lane, point, add);
+        _selectedTarget = add ? null : point.Target;
+        if (_eventForm.IsDirty) ChangeForm(_eventForm);
+        EventFormChanged?.Invoke();
+        if (!wasOpen) EventEditorVisibilityChanged?.Invoke();
+        InvalidateGeometry();
+    }
+    private void RebindEditor(bool force = false)
+    {
+        if (_eventForm is not { } form) return;
+        var lane = EventLane(form.Target);
+        if (lane is null) { ClearEventSelection(); return; }
+        var point = lane.Find(form.Target);
+        if (form.IsDirty && !force)
+        {
+            // Other events can change duplicate-time and outgoing-curve constraints.
+            form.Resolve(_rhythm!.Format, lane);
+            EventFormChanged?.Invoke();
+            return;
+        }
+        if (point is null) { ClearEventSelection(); return; }
+        _eventForm = new TimelineEventDraft(lane, point, false);
+        _selectedTarget = point.Target;
+        EventFormChanged?.Invoke();
+    }
+    internal void ChangeForm(TimelineEventDraft draft)
+    {
+        if (draft != _eventForm) return;
+        var wasDraft = HasDraft;
+        if (draft.IsDirty) _drafts[DraftIdentity.Of(draft.Target)] = draft; else _drafts.Remove(DraftIdentity.Of(draft.Target));
+        draft.Resolve(_rhythm?.Format ?? 0, EventLane(draft.Target));
+        if (HasDraft != wasDraft) DraftStateChanged?.Invoke();
+        InvalidateVisual();
+    }
+    internal bool SubmitForm()
+    {
+        if (_eventForm is { IsEquivalent: true } equivalent && EventLane(equivalent.Target) is { } current && equivalent.Matches(current))
+        {
+            _drafts.Remove(DraftIdentity.Of(equivalent.Target));
+            RebindEditor(force: true); DraftStateChanged?.Invoke(); InvalidateVisual(); return true;
+        }
+        if (_eventForm is not { Intent: { Error: null } intent } form) return false;
+        if (!Commit(intent))
+        {
+            form.Error = intent.Error;
+            EventFormChanged?.Invoke();
+            return false;
+        }
+        return true;
+    }
+    internal bool DeleteSelectedEvent()
+    {
+        if (_eventForm is not { IsNew: false } form) return false;
+        var request = new TimelineEditRequest(TimelineEditOperation.Delete, form.Target, form.Target.Time, laneBaseline: form.Lane);
+        request.Error = request.Check(_rhythm?.Format ?? 0);
+        if (request.Error is not null || !Commit(request)) { form.Error = request.Error; EventFormChanged?.Invoke(); }
+        return true;
+    }
+    private bool Commit(TimelineEditRequest request)
+    {
+        if (TimelineEditRequested is not { } edit)
+        { request.Error = _text["Timeline.Unavailable"]; InvalidateVisual(); return false; }
+        _committing = true;
+        try { edit(this, request); }
+        finally { _committing = false; }
+        if (request.Error is not null) { InvalidateVisual(); return false; }
+        _drafts.Remove(DraftIdentity.Of(request.Target));
+        if (request.Target.Kind is TimelineTargetKind.Scroll or TimelineTargetKind.Motion)
+        {
+            if (request.Operation == TimelineEditOperation.Delete) ClearEventSelection();
+            else if (EventLane(request.Target) is { } lane)
+            {
+                var index = TimelineTrackLayout.LowerBound(lane.Bars, request.TargetTime.ToDouble());
+                while (index < lane.Points.Length && lane.Points[index].Bar == request.TargetTime.ToDouble() && lane.Points[index].Target.Time != request.TargetTime) index++;
+                if (index < lane.Points.Length && lane.Points[index].Target.Time == request.TargetTime)
+                {
+                    _eventForm = null;
+                    OpenEditor(lane, lane.Points[index], false);
+                }
+            }
+        }
+        DraftStateChanged?.Invoke();
+        return true;
+    }
+    private readonly record struct DraftIdentity(EditorEntityKey Chart, TimelineTargetKind Kind, EditorEntityKey? Note,
+        EditorEntityKey? Node, EditorEntityKey? Scroll, V3EditorMotionTrack? Track, ExactBarTime? Offset)
+    {
+        internal static DraftIdentity Of(TimelineTarget target) => new(target.ChartKey, target.Kind, target.NoteKey,
+            target.NodeKey, target.ScrollKey, target.MotionTrack, target.Offset);
     }
 }

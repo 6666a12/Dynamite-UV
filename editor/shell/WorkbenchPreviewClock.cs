@@ -6,7 +6,7 @@ namespace DynamiteUniverse.Editor.Shell;
 
 /// <summary>The preview stage owns time. Shell displays the last authoritative pair, or a
 /// locally selected seek while its reply is in flight. There is no second advancing clock.</summary>
-internal sealed class WorkbenchPreviewClock(TimelineView timeline, TimingView timing, TextBlock readout, IWorkbenchLocalizer text)
+internal sealed class WorkbenchPreviewClock(TimelineView timeline, TimingView timing, TextBlock? readout, IWorkbenchLocalizer text)
 {
     private long _request;
     private bool? _intendedPlayback;
@@ -63,12 +63,14 @@ internal sealed class WorkbenchPreviewClock(TimelineView timeline, TimingView ti
         _exactSeekRequest = positionSeek;
         if (Second == second && Bar == bar && ExactBar == exactBar) return;
         Second = second; Bar = bar; ExactBar = exactBar;
+        timeline.CurrentAnchor = exactBar;
         timeline.CurrentBar = bar;
         timing.SetCurrentBar(bar, exactBar);
         RefreshReadout();
     }
-    internal void RefreshReadout() => readout.Text = text.Format("Transport.Position",
-        Second < TimeSpan.MaxValue.TotalSeconds
-            ? TimeSpan.FromSeconds(Math.Max(0, Second)).ToString(@"mm\:ss\.fff")
+    internal string Readout => text.Format("Transport.Position",
+        Math.Abs(Second) < TimeSpan.MaxValue.TotalSeconds
+            ? (Second < 0 ? "−" : "") + TimeSpan.FromSeconds(Math.Abs(Second)).ToString(@"mm\:ss\.fff")
             : FormattableString.Invariant($"{Second:0.######E+0} s"), Bar);
+    internal void RefreshReadout() { if (readout is not null) readout.Text = Readout; }
 }

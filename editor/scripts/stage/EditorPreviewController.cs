@@ -20,6 +20,8 @@ public partial class EditorPreviewController : Control
     private DynamiteUniverse.Game.HitEffectLevel _effects = DynamiteUniverse.Game.HitEffectLevel.Full;
     private AudioStreamPlayer _audio = null!;
     private V2RuntimeAdapterResult? _adapted;
+    private string? _title;
+    private EditorAuthoredScene? Scene => _stage.UsesAuthoredProjection ? _stage.AuthoredCanvas.Scene : null;
     private readonly EditorPreviewRecording<AudioStream> _recording = new(EditorAudioLoader.Load);
     private EditorPreviewTransport _transport = null!;
     private bool _playing => _transport.Playing;
@@ -35,6 +37,8 @@ public partial class EditorPreviewController : Control
     private (long Request, double Bar)? _positionSeek;
     private bool _panClockMoved;
     private EditorPanClock? _panClock;
+    private (double OriginBar, double Travel)? _authoredPan;
+    private bool LegacyVerification => _ipc.InProcessOutput is not null && _stage.ViewMode is null;
     private long _revision = -1;
 
     public override void _EnterTree()
@@ -46,6 +50,7 @@ public partial class EditorPreviewController : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         _stage = new EditorStagePreview { Name = "StagePreview" };
+        if (_ipc.InProcessOutput is null) _stage.SetStageView(StageViewMode.Center);
         AddChild(_stage);
         _stage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _stage.PauseRequested += () => SetPlaying(false);
@@ -53,7 +58,7 @@ public partial class EditorPreviewController : Control
         _stage.NotePicked += OnNotePicked;
         _stage.NotesBoxSelected += ids =>
         {
-            if (_adapted is not null) PublishSelection(StageSelection.Box(_adapted, _selection, ids));
+            if (_adapted is not null) PublishSelection(StageSelection.Box(_adapted, _selection, ids, Scene));
         };
         _stage.NotePressed += OnNotePressed;
         _stage.PathNotePicked += OnPathNotePicked;
@@ -75,8 +80,10 @@ public partial class EditorPreviewController : Control
         AddChild(_menu);
         _stage.ContextRequested += async point =>
         {
+            var request = _ipc.ViewRequest;
             _menu.OpenAt(point, _stage.Size);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (_ipc.ViewRequest != request || !_menu.IsOpen) return;
             var first = _menu.FirstButtonPoint / _stage.Size;
             SendInput(FormattableString.Invariant($"context button={first.X},{first.Y}"));
         };
@@ -92,10 +99,19 @@ public partial class EditorPreviewController : Control
         SendTick();
     }
 
+    private (long View, long Revision, double? Bar) _lastGuide;
+
     public override void _Process(double delta)
     {
         _ipc.Drain(HandleCommand);
         if (_ipc.Ended) GetTree().Quit();
+        var guide = _stage.UsesAuthoredProjection && !_menu.IsOpen && !_workbenchBlocked
+            ? _stage.AuthoredCanvas.GuideBar : null;
+        if (_lastGuide != (_ipc.ViewRequest, _revision, guide))
+        {
+            if (guide.HasValue || _lastGuide.Bar.HasValue) _ipc.SendGuide(guide);
+            _lastGuide = (_ipc.ViewRequest, _revision, guide);
+        }
         if (_playing && !_panAudioSuspended && _adapted is not null)
         {
             var duration = AudioDuration;
@@ -112,6 +128,7 @@ public partial class EditorPreviewController : Control
         if ((_playing && !_panAudioSuspended) || _panClockMoved)
         {
             _panClockMoved = false;
+            _stage.ReadClock(_second, _bar, _playerSpeed, _playbackRate);
             _ipc.SendTick(_second, _bar, _playing, _playerSpeed, _playbackRate, _revision, _clockRequest, _rateRequest, frame: true);
         }
     }
@@ -119,13 +136,19 @@ public partial class EditorPreviewController : Control
     public override void _Notification(int what)
     {
         if (what == NotificationWMCloseRequest) GetTree().Quit();
+        if (what == NotificationWMWindowFocusOut && _stage is not null)
+        {
+            _menu?.Close();
+            _stage.LoseNativePointer();
+        }
     }
 
     private bool _workbenchBlocked;
 
     public override void _Input(InputEvent input)
     {
-        if (_workbenchBlocked) { GetViewport().SetInputAsHandled(); return; }
+        if (_workbenchBlocked || !LegacyVerification && _ipc.ViewRequest == 0)
+        { GetViewport().SetInputAsHandled(); return; }
         // Godot's --wid WM_MOUSEACTIVATE handler already sets keyboard focus to the child.
         // Window.GrabFocus would call SetForegroundWindow(child), divorcing activation from
         // the Avalonia top-level and breaking subsequent taskbar restore/Z-order.
@@ -155,11 +178,51 @@ public partial class EditorPreviewController : Control
         {
             // Letter nudges need key-up and OS repeat; a held Ctrl+O must never reopen the picker.
             if (key.Echo && (key.CtrlPressed || key.AltPressed || key.MetaPressed)) return;
+            if (!AllowsNativeKey(_stage.ViewMode, key)) return;
             _ipc.SendKey(key.Keycode, key.CtrlPressed, key.ShiftPressed, key.AltPressed, key.Pressed, key.Echo);
         }
     }
 
     public override void _ExitTree() => _ipc.Dispose();
+
+    internal static bool AllowsNativeKey(StageViewMode? mode, InputEventKey key)
+    {
+        if (mode is not (StageViewMode.Unfolded or StageViewMode.Effects)) return true;
+        if (key.CtrlPressed || key.AltPressed || key.MetaPressed) return false;
+        return key.Keycode is Key.Space or Key.R or Key.A or Key.D or Key.Q or Key.E or Key.W or Key.S ||
+            mode == StageViewMode.Unfolded && key.Keycode is Key.Up or Key.Left or Key.Down or Key.Right or Key.F1;
+    }
+
+    private void InstallStageView(System.Text.Json.JsonElement root)
+    {
+        var request = root.GetProperty("viewRequest").GetInt64();
+        if (request <= 0) throw new ArgumentException("Expected a positive stage view request ID.");
+        if (request < _ipc.ViewRequest) return;
+        var text = root.GetProperty("mode").GetString();
+        if (!Enum.TryParse<StageViewMode>(text, out var mode) || !Enum.IsDefined(mode) || mode.ToString() != text)
+            throw new ArgumentException("Unknown stage view mode.");
+        if (request == _ipc.ViewRequest && _stage.ViewMode != mode)
+            throw new ArgumentException("A stage view request ID cannot select two modes.");
+        if (request > _ipc.ViewRequest)
+        {
+            if (mode == StageViewMode.Effects && Scene is { Modified: true } scene && _adapted is not null)
+            {
+                var sources = SelectedSources();
+                var full = V2RuntimeAdapter.Adapt(scene.Snapshot(), _title, requireMainJudgement: false);
+                _stage.MaterializeEffects(full, _second);
+                _adapted = full;
+                BindSelection(sources, full.RuntimeIdsBySourceId);
+            }
+            if (!root.TryGetProperty("fromMenu", out var fromMenu) || !fromMenu.GetBoolean()) _menu.Close();
+            if (_stage.ViewMode == mode) _stage.LoseNativePointer();
+            else _stage.SetStageView(mode);
+            _ipc.ViewRequest = request;
+            SyncContext();
+        }
+        _ipc.SendStageViewReady(mode);
+    }
+
+    private void SyncContext() => _menu.Sync(_tool, _type, _stage.ViewMode ?? StageViewMode.Center, _effects.ToString());
 
     internal void HandleCommand(string command, System.Text.Json.JsonElement root)
     {
@@ -176,8 +239,26 @@ public partial class EditorPreviewController : Control
                     if (!root.TryGetProperty("pausePlayback", out var pausePlayback) || pausePlayback.GetBoolean()) SetPlaying(false);
                 }
                 break;
+            case "stageView": InstallStageView(root); break;
+            case "authoringScale":
+                var scale = root.GetProperty("scale").GetDouble();
+                if (!double.IsFinite(scale) || scale is < .25 or > 4) throw new ArgumentException("Invalid authored bar height.");
+                _stage.AuthoredCanvas.SetVisibleBars(EditorAuthoredProjection.DefaultVisibleBars / scale);
+                break;
             case "load": Load(root, false); break;
             case "update": Load(root, true); break;
+            case "patch":
+                var revision = root.GetProperty("revision").GetInt64();
+                if (revision <= _revision) break;
+                if (_adapted is null || root.GetProperty("baseRevision").GetInt64() != _revision ||
+                    _ipc.DocumentTarget is not { } installed ||
+                    !System.Text.Json.JsonElement.DeepEquals(installed, root.GetProperty("target")))
+                {
+                    _ipc.RequestSnapshot(revision);
+                    break;
+                }
+                Load(root, true, patch: true);
+                break;
             case "play": AcceptClockRequest(root); SetPlaying(root.GetProperty("playing").GetBoolean()); break;
             case "seek":
                 AcceptClockRequest(root);
@@ -192,7 +273,7 @@ public partial class EditorPreviewController : Control
                 break;
             case "setSelection":
                 if (_adapted is not null && root.GetProperty("revision").GetInt64() == _revision)
-                    ApplySelection(root, _adapted, _adapted, incremental: true); // Highlight only; no reload, echo or seek.
+                    ApplySelection(root, SelectedSources(), incremental: true); // Highlight only; no reload, echo or seek.
                 break;
             case "playerSpeed":
                 SetPlayerSpeed(root.GetProperty("multiplier").GetDouble(), ReadRateRequest(root)); break;
@@ -214,12 +295,16 @@ public partial class EditorPreviewController : Control
                 _stage.SetEffectLevel(effectLevel);
                 _stage.SuspendPlayback(_panAudioSuspended);
                 _menu.SetVolume(volume);
-                _menu.Sync(_tool, _type, _track, _effects.ToString());
+                SyncContext();
                 break;
             case "contextText":
                 var labels = root.GetProperty("labels").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? p.Name);
                 _menu.SetText(labels);
                 _stage.SetPlacementText(labels);
+                break;
+            case "geometryResult":
+                if (_ipc.DocumentTarget is not null && root.GetProperty("loadRevision").GetInt64() == _ipc.LoadRevision)
+                    _stage.CompleteGeometry(root.GetProperty("editRequest").GetInt64(), root.GetProperty("reason").GetString());
                 break;
             case "placementRejected":
                 if (_ipc.DocumentTarget is not null && root.GetProperty("loadRevision").GetInt64() == _ipc.LoadRevision)
@@ -229,12 +314,13 @@ public partial class EditorPreviewController : Control
                 _tool = root.GetProperty("tool").GetString()!;
                 _type = Enum.Parse<V2NoteType>(root.GetProperty("type").GetString()!);
                 _track = Enum.Parse<EditorTrack>(root.GetProperty("track").GetString()!);
-                _menu.Sync(_tool, _type, _track, _effects.ToString());
+                SyncContext();
                 _stage.SetAuthoring(_tool, _type, _track,
                     root.GetProperty("width").GetDouble(), root.GetProperty("grid").GetInt32(),
                     !root.TryGetProperty("positionSnap", out var positionSnap) || positionSnap.GetBoolean());
                 break;
-            case "gamePreview": _menu.Close(); _stage.SetGamePreview(root.GetProperty("enabled").GetBoolean()); break;
+            case "gamePreview" when LegacyVerification:
+                _menu.Close(); _stage.SetGamePreview(root.GetProperty("enabled").GetBoolean()); break;
             case "audioSnapshot":
                 _ipc.SendAudioSnapshot(root.GetProperty("requestId").GetInt64(), _second,
                     _audio.GetPlaybackPosition(), _audio.Playing, _audio.StreamPaused,
@@ -254,12 +340,12 @@ public partial class EditorPreviewController : Control
             _effects = level;
             _stage.SetEffectLevel(level);
             _stage.SuspendPlayback(_panAudioSuspended);
-            _menu.Sync(_tool, _type, _track, _effects.ToString());
+            SyncContext();
         }
         _ipc.SendContextAction(kind, value);
     }
 
-    private void Load(System.Text.Json.JsonElement root, bool incremental)
+    private void Load(System.Text.Json.JsonElement root, bool incremental, bool patch = false)
     {
         var revision = root.GetProperty("revision").GetInt64();
         if (revision <= _revision) return;
@@ -271,12 +357,22 @@ public partial class EditorPreviewController : Control
             _positionSeek = null;
             _stage.SetPlacementAnchor(null);
             SetPlaying(false);
-            _stage.CancelGesture();
+            _stage.ClearNativeChartGestures();
             _adapted = null;
             _second = 0;
         }
-        var adapted = _charts.Load(root.GetProperty("chart").GetString()!, root.GetProperty("title").GetString(),
-            root.TryGetProperty("curveOwner", out var owner) ? owner.GetString() : null);
+        var previous = incremental && _adapted is not null ? SelectedSources() : null;
+        var json = root.GetProperty("chart").GetString()!;
+        var title = root.GetProperty("title").GetString();
+        var curveOwner = root.TryGetProperty("curveOwner", out var owner) ? owner.GetString() : null;
+        var removed = patch ? root.GetProperty("removed").EnumerateArray().Select(id => id.GetString()!).ToArray() : null;
+        var scene = Scene;
+        // The installed runtime still owns the unchanged clock. Only authored projections
+        // may defer rebuilding its judgement, motion, accents and Auto data.
+        var local = patch && scene is not null && curveOwner == root.GetProperty("target").GetProperty("chartKey").GetString()
+            && scene.TryPatch(new(V2JsonDecoder.DecodeChart(json, "editor-preview", requireMainJudgement: false), removed!));
+        var adapted = local ? _adapted! : _charts.Load(json, title, curveOwner,
+            patch ? scene is { Modified: true } ? scene.Snapshot() : _adapted!.Metadata.SourceChart : null, removed);
         var chart = adapted.Metadata.SourceChart;
         // Standalone native playback probes need no Shell target and cannot author into a bound
         // workbench. A bound update must follow a successfully installed full load, even on A/B/A.
@@ -298,18 +394,23 @@ public partial class EditorPreviewController : Control
             _audio.Stream = _recording.Stream; // null also clears the previous recording's duration.
             if (incremental) _transport.Seek(_second, AudioDuration);
         }
-        var previous = _adapted;
         _adapted = adapted;
+        _title = title;
         _bar = adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
-        _stage.SetHudChart(adapted, root.GetProperty("title").GetString() ?? "",
+        _stage.SetHudChart(adapted, title ?? "",
             root.TryGetProperty("difficulty", out var difficulty) ? difficulty.GetString() ?? "" : "",
             root.TryGetProperty("level", out var level) && level.ValueKind == System.Text.Json.JsonValueKind.Number ? level.GetInt32() : null,
             _audio.Stream?.GetLength() ?? 0);
         var appliedPlacementThrough = root.TryGetProperty("appliedPlacementThrough", out var applied) ? applied.GetInt64() : 0;
-        _stage.SetChart(adapted, incremental, _second, appliedPlacementThrough);
+        if (local)
+        {
+            _stage.AuthoredCanvas.Install(scene!, true, appliedPlacementThrough);
+            _stage.SetCurrentClock(_second, _bar);
+        }
+        else _stage.SetChart(adapted, incremental, _second, appliedPlacementThrough);
         _stage.SetPlayerSpeed(_playerSpeed);
         _stage.SuspendPlayback(_panAudioSuspended);
-        ApplySelection(root, adapted, previous, incremental);
+        ApplySelection(root, previous, incremental);
         if (!incremental && root.TryGetProperty("bar", out var bar)) Seek(bar.GetDouble());
         _ipc.DocumentTarget = target?.Clone();
         _ipc.BaseRevision = _revision = revision;
@@ -318,24 +419,32 @@ public partial class EditorPreviewController : Control
         // stderr is surfaced by the Shell without invalidating this successfully installed chart.
         // Do not turn an audio-only diagnostic into a protocol error (which would force a full load).
         if (media.Warning is { } warning) Console.Error.WriteLine(warning);
-        SendInput($"{(incremental ? "updated" : "loaded")} chart={chart.ChartId} notes={adapted.RuntimeChart.AllNotes.Count()} audio={_audio.Stream is not null} revision={revision} playing={_playing} selection={_selection.Count}{AudioTelemetry()}");
+        var count = local ? scene!.RuntimeCount : adapted.SourceIdsByRuntimeId.Count;
+        SendInput($"{(incremental ? "updated" : "loaded")} chart={chart.ChartId} notes={count} audio={_audio.Stream is not null} revision={revision} playing={_playing} selection={_selection.Count}{AudioTelemetry()}");
         SendTick();
     }
 
-    private void ApplySelection(System.Text.Json.JsonElement root, V2RuntimeAdapterResult adapted,
-        V2RuntimeAdapterResult? previous, bool incremental)
+    private string?[] SelectedSources() => Scene is { } scene ? _selection.Select(scene.Source).ToArray()
+        : _selection.Select(id => _adapted!.SourceIdsByRuntimeId.GetValueOrDefault(id)).ToArray();
+
+    private void ApplySelection(System.Text.Json.JsonElement root, string?[]? previous, bool incremental)
     {
         var hasClock = root.TryGetProperty("shellSelection", out var shell) && root.TryGetProperty("stageSelection", out _);
         var incoming = hasClock ? new EditorSelectionClock(shell.GetInt64(), root.GetProperty("stageSelection").GetInt64()) : default;
         var preserve = incremental && previous is not null && hasClock && !_selectionClock.AcceptShell(incoming);
-        string?[] sources = preserve ? _selection.Select(id => previous!.Metadata.SourceIdsByRuntimeId.GetValueOrDefault(id)).ToArray()
+        string?[] sources = preserve ? previous!
             : root.TryGetProperty("selection", out var selection) && selection.ValueKind == System.Text.Json.JsonValueKind.Array
                 ? selection.EnumerateArray().Select(item => item.GetString()).ToArray() : [];
         if (!incremental) _selectionClock = incoming;
         else if (!preserve) _selectionClock = _selectionClock.Acknowledge(incoming);
+        BindSelection(sources, Scene?.Ids ?? _adapted!.RuntimeIdsBySourceId);
+    }
+
+    private void BindSelection(string?[] sources, IReadOnlyDictionary<string, int> ids)
+    {
         _selection.Clear();
         foreach (var source in sources)
-            if (source is not null && adapted.RuntimeIdsBySourceId.TryGetValue(source, out var runtime)) _selection.Add(runtime);
+            if (source is not null && ids.TryGetValue(source, out var runtime)) _selection.Add(runtime);
         _stage.SetSelection(_selection);
     }
 
@@ -362,10 +471,11 @@ public partial class EditorPreviewController : Control
             _second = Math.Min(_second, duration);
         _bar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(_second);
         _panClock?.Rebase(_second, BrowseSpeed());
+        if (_authoredPan is not null) _authoredPan = (_bar, 0);
         if (_playing) _transport.Seek(_second, AudioDuration); // Paused authoring does not touch the audio player.
         _stage.SetPlacementAnchor(_playing || scrub ? null : exact);
         if (scrub) _stage.ScrubTo(_second);
-        else _stage.CurrentBar = _bar;
+        else _stage.SetCurrentClock(_second, _bar);
         _stage.SuspendPlayback(_panAudioSuspended);
         SendTick();
     }
@@ -373,6 +483,11 @@ public partial class EditorPreviewController : Control
     private void ScrubWheel(double steps)
     {
         if (_adapted is null || _stage.CapturesPointer || !double.IsFinite(steps) || steps == 0) return;
+        if (_stage.UsesAuthoredProjection)
+        {
+            Seek(_bar + steps * 100d / _stage.AuthoredCanvas.PixelsPerBar, scrub: true);
+            return;
+        }
         var speed = BrowseSpeed();
         if (speed > 0) Seek(_adapted.Metadata.BpmTimeline.RuntimeBarAt(_second + steps * 100d / speed), scrub: true);
     }
@@ -411,13 +526,22 @@ public partial class EditorPreviewController : Control
     private void OnPanStarted()
     {
         _panClock = new EditorPanClock(_second, BrowseSpeed());
+        if (_stage.UsesAuthoredProjection) _authoredPan = (_bar, 0);
         _transport.BeginPan();
         _stage.SuspendPlayback(true);
     }
 
     private void OnPanTimeDelta(double designDy)
     {
-        if (_panClock is { } clock) SetPanPosition(clock.Move(designDy, AudioDuration));
+        if (_panClock is not { } clock) return;
+        if (_authoredPan is { } pan && _adapted is { } adapted)
+        {
+            pan.Travel += designDy;
+            _authoredPan = pan;
+            var time = adapted.Metadata.BpmTimeline.RuntimeSecondsAt(pan.OriginBar + pan.Travel / _stage.AuthoredCanvas.PixelsPerBar);
+            SetPanPosition(Math.Clamp(time, Math.Min(0, clock.Origin), Math.Max(AudioDuration ?? double.PositiveInfinity, clock.Origin)));
+        }
+        else SetPanPosition(clock.Move(designDy, AudioDuration));
     }
 
     private void OnPanCanceled()
@@ -432,7 +556,7 @@ public partial class EditorPreviewController : Control
         _stage.SetPlacementAnchor(null);
         _second = second;
         _bar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(second);
-        _stage.CurrentBar = _bar;
+        _stage.SetCurrentClock(second, _bar);
         _stage.SuspendPlayback(_panAudioSuspended);
         _panClockMoved = true;
     }
@@ -441,6 +565,7 @@ public partial class EditorPreviewController : Control
     {
         var samePosition = _panClock is { } clock && Math.Abs(clock.Origin - _second) < 1e-9;
         _panClock = null;
+        _authoredPan = null;
         if (!_panAudioSuspended) return;
         _transport.EndPan(_second, AudioDuration, samePosition);
         _stage.SuspendPlayback(false);
@@ -459,7 +584,7 @@ public partial class EditorPreviewController : Control
 
     private void SelectNote(int id, bool additive, bool path)
     {
-        if (_adapted is not null) PublishSelection(StageSelection.Pick(_adapted, _selection, id, additive, path));
+        if (_adapted is not null) PublishSelection(StageSelection.Pick(_adapted, _selection, id, additive, path, Scene));
     }
 
     private void PublishSelection(StageSelection choice)
@@ -490,6 +615,7 @@ public partial class EditorPreviewController : Control
             }
             _bar = timeline.RuntimeBarAt(_second);
         }
+        _stage.ReadClock(_second, _bar, _playerSpeed, _playbackRate);
         _ipc.SendTick(_second, _bar, _playing, _playerSpeed, _playbackRate, _revision, _clockRequest,
             _rateRequest, frame: false, positionSeek: _positionSeek?.Request);
     }

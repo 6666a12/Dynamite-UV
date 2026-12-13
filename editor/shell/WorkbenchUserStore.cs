@@ -69,12 +69,14 @@ internal sealed record WorkbenchPreferences
     public bool ObjectSnap { get; init; }
     public bool WheelReversed { get; init; }
     public double PlacementWidth { get; init; } = 1;
+    public double StageBarScale { get; init; } = 1;
     public double Volume { get; init; } = 100;
     public string Effects { get; init; } = "Full";
     public int Motion { get; init; }
 
     public bool IsValid => Version == 1 && Language is "en" or "zh-CN" && Grid is >= 1 and <= 64 &&
         double.IsFinite(PlacementWidth) && PlacementWidth >= 0.1 && PlacementWidth < (double)decimal.MaxValue &&
+        double.IsFinite(StageBarScale) && StageBarScale is >= .25 and <= 4 &&
         double.IsFinite(Volume) && Volume is >= 0 and <= 100 &&
         Effects is "Full" or "Reduced" or "Off" && Motion is >= 0 and <= 2;
 }

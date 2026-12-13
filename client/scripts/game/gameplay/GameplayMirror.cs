@@ -18,10 +18,6 @@ internal static class GameplayMirror
 	public static Track DisplayTrack(Track track) =>
 		GameplayStageGeometry.MirroredTrack(track, Enabled);
 
-	/// <summary>中轨水平坐标关于面板中轴镜像（自反）。侧轨位置是沿判定线的 y，不参与。</summary>
-	public static double DisplayCenter(double center) =>
-		GameplayStageGeometry.MirroredDisplay(Track.Center, center, Enabled).Center;
-
 	/// <summary>谱面 (轨道, 坐标) → 屏幕 (轨道, 坐标) 的单一映射入口。</summary>
 	public static (Track Track, double Center) Display(Track track, double center) =>
 		GameplayStageGeometry.MirroredDisplay(track, center, Enabled);

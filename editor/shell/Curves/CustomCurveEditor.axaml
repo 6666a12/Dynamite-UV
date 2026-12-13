@@ -6,12 +6,12 @@
         <TextBlock Classes="eyebrow" Text="{local:Tr Curve.Formula}" VerticalAlignment="Center" />
         <local:ContextHelpButton Text="{local:Tr Curve.Hint}" />
       </StackPanel>
-      <TextBox x:Name="ExpressionInput" Classes="workbench-field" PlaceholderText="t*t*(3-2*t)" />
+      <TextBox x:Name="ExpressionInput" AutomationProperties.Name="{local:Tr Curve.Formula}" Classes="workbench-field" PlaceholderText="t*t*(3-2*t)" />
       <Border Classes="panel" Padding="5" Background="{DynamicResource Bg}">
         <local:CurvePlot x:Name="PreviewPlot" Height="75" />
       </Border>
-      <TextBlock x:Name="FormulaNotice" Classes="pink" FontSize="11" TextWrapping="Wrap" />
     </StackPanel>
+    <TextBlock x:Name="FormulaNotice" Classes="pink" FontSize="11" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
     <Button x:Name="DiscardFormula" Content="{local:Tr Curve.Discard}" Classes="ghost" HorizontalAlignment="Left" IsVisible="False" />
   </StackPanel>
 </UserControl>

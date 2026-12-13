@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e1c">
+  <meta name="description" content="Dynamite Universe 移动端游戏入门：认识三轨音符、游玩模式、校准和当前曲库获取方式。">
+  <title>游戏入门 · Dynamite Universe</title>
+  <link rel="alternate" hreflang="zh-CN" href="play.html">
+  <link rel="alternate" hreflang="en" href="en/play.html">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<a class="skip-link" href="#main">跳到游戏入门</a>
+<header class="site-header">
+  <a class="brand" href="index.html" aria-label="Dynamite Universe 首页"><img src="assets/mark.svg" width="32" height="32" alt=""><span>DYNAMITE<span class="brand-sub">UNIVERSE</span></span></a>
+  <nav aria-label="主导航"><a href="index.html">首页</a><a href="play.html" aria-current="page">游戏入门</a><a href="guide.html">制谱 Manual</a><a class="lang-link" data-language-link href="en/play.html" lang="en" hreflang="en">English</a><a class="nav-external" href="https://github.com/6666a12/Dynamite-UV">GitHub ↗</a></nav>
+</header>
+<div class="guide-layout">
+  <aside class="guide-sidebar" aria-label="游戏入门目录">
+    <div class="search-box" hidden><label for="guide-search">查找游戏操作</label><input id="guide-search" type="search" placeholder="试试“校准”或“Mixer”" autocomplete="off"><p class="search-status" role="status" aria-live="polite"></p></div>
+    <p class="sidebar-heading">Dynamite Universe · 游戏入门</p>
+    <nav aria-label="章节"><a href="#start"><span>01</span>开始一局</a><a href="#controls"><span>02</span>读懂三轨和操作</a><a href="#modes"><span>03</span>选择游玩模式</a><a href="#settings"><span>04</span>调到适合自己的状态</a><a href="#library"><span>05</span>本地曲库与账号</a><a href="#faq"><span>06</span>常见问题</a></nav>
+    <div class="sidebar-foot"><a href="index.html">返回项目首页</a><a href="https://github.com/6666a12/Dynamite-UV/issues">反馈问题 ↗</a></div>
+  </aside>
+  <main id="main" class="guide-content">
+    <header class="guide-title"><p class="eyebrow">DYNAMITE UNIVERSE / PLAY</p><h1>游戏入门</h1><p class="guide-deck">Dynamite Universe 是一款以移动端为目标的三轨音游。用手指接住三条轨道上的音符，并按自己的设备和习惯调整设置。</p><div class="guide-meta"><span>移动端为主要平台</span><span>Windows 用于开发</span><span>持续开发中</span></div><p>游戏面向移动设备设计。当前主要在 Windows 上开发和验证，Windows 开发环境不代表游戏的主要游玩平台。游戏、曲库与制谱器仍在持续完善。</p></header>
+
+    <section id="start" class="guide-section" data-keywords="开始 选曲 难度 播放 歌曲 song select difficulty start">
+      <p class="section-kicker">01 / 开始</p><h2>从选曲到开局</h2>
+      <ol class="step-list">
+        <li><strong class="step-title">打开选曲。</strong>从当前曲库选择歌曲。曲库内容和可用方式会随游戏版本继续完善。</li>
+        <li><strong class="step-title">选择难度。</strong>听试听片段，比较同一首歌的不同等级。初次游玩可以选 Standard。想记录成绩，先确认 Auto 已关闭。</li>
+        <li><strong class="step-title">看判定线。</strong>中轨音符向下落，左轨向左、右轨向右移动。在音符碰到对应判定线的位置操作。</li>
+      </ol>
+      <div class="callout"><p class="callout-title">版本和下载</p><p>离线游玩不需要登录。发行页没有对应平台的正式下载时，不要把开发测试包当作稳定发行版。</p></div>
+    </section>
+
+    <section id="controls" class="guide-section" data-keywords="三轨 操作 tap drag hold mixer mine mouse touch multitouch">
+      <p class="section-kicker">02 / 操作</p><h2>三条轨道，几种不同的音符</h2>
+      <p>游戏主要面向触屏游玩，用手指接触并跟随音符。中轨看左右位置，两侧轨看上下位置。遇到同时到线的音符，多点触控可以分别接住。Windows 目前用于开发，鼠标操作方便开发验证。</p>
+      <div class="table-wrap"><table><thead><tr><th scope="col">音符</th><th scope="col">操作提示</th></tr></thead><tbody>
+        <tr><td>TAP</td><td>在音符到达判定线附近时点击或触碰对应轨道。</td></tr>
+        <tr><td>DRAG</td><td>接触轨道并让输入经过音符。按住或持续触碰，跟随它经过判定线。</td></tr>
+        <tr><td>HOLD</td><td>按住起点并沿着路径保持输入，跟随长条经过节点和尾部。</td></tr>
+        <tr><td>MIXER</td><td>接住起点，沿路径滑动接收头。松手后接收头会停在原位。路径转弯时可以再点一下换位置，漏接后也能重新接住。</td></tr>
+        <tr><td>EX TAP</td><td>和 TAP 一样到线时按下，在有效窗口内命中就算 Perfect。</td></tr>
+        <tr><td>MINE</td><td>地雷到线时避开它。已经按住的手指也要移开。</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section id="modes" class="guide-section" data-keywords="模式 standard hardcore auto mirror bleed 分数 成绩">
+      <p class="section-kicker">03 / 模式</p><h2>按想要的方式游玩</h2>
+      <div class="two-col"><article class="mini-card"><h3>Standard 与 Hardcore</h3><p>Standard 使用标准判定；Hardcore 使用更严格的判定窗口。两种规则分别记录本地最佳成绩。</p></article><article class="mini-card"><h3>Mirror 与 Auto</h3><p>Mirror 镜像翻转轨道布局。Auto 自动演示谱面，用于观察音符和路径，不记录玩家成绩。</p></article></div>
+      <div class="two-col"><article class="mini-card"><h3>BLEED</h3><p>失误会扣血，血量耗尽会提前结束本局。Standard 可以自行开关 BLEED，Hardcore 强制开启。</p></article><article class="mini-card"><h3>结果页</h3><p>结束后查看判定数量和成绩。Auto 不会提交成绩；成绩上传只适用于符合条件的服务器下载谱面，并需要登录对应服务器。</p></article></div>
+      <p>这些模式改变游玩规则或展示方式。开始前可以在选曲和设置界面确认当前选择。</p>
+    </section>
+
+    <section id="settings" class="guide-section" data-keywords="设置 延迟 校准 落速 颜色 音量 calibration speed colors audio">
+      <p class="section-kicker">04 / 设置</p><h2>把节奏和画面调到适合自己</h2>
+      <ul>
+        <li><strong>判定偏移。</strong>多首歌都偏早或偏晚时，接上常用音频设备，跟随校准向导试打。建议值可以直接使用，无需再加上旧偏移。</li>
+        <li><strong>音符落速。</strong>10 档为原速。来不及看就调低，音符挤在一起可以试着调高。音乐和命中时间保持不变。</li>
+        <li><strong>画面辨识。</strong>可调整音符配色和亮度。命中闪光遮住下一颗音符时，可以降低打击特效或关闭残影。</li>
+      </ul>
+      <p>不同屏幕、触控设备和音频设备的响应会有差异。一个设备上合适的校准与落速，不一定适合另一个设备。</p>
+    </section>
+
+    <section id="library" class="guide-section" data-keywords="曲库 谱包 账号 商店 下载 上传 本地导入 移动端 offline account store score">
+      <p class="section-kicker">05 / 曲库与谱面</p><h2>获取曲目与导入谱面</h2>
+      <p>当前版本没有面向玩家的本地谱面导入入口，也没有推荐给玩家使用的文件路径。曲库和下载功能依赖游戏版本及所选服务器；可用内容以游戏内实际显示为准。</p>
+      <p>后续计划支持在移动设备上导入本地谱包，让玩家可以游玩自己取得的谱面。该功能尚未提供，目前请勿把 Windows 开发环境中的文件目录说明当作移动端导入步骤。</p>
+      <p>在线曲库需要在游戏中登录你选择的服务器；账号和曲库由对应服务管理。符合条件的成绩上传也需要使用对应服务器。各项在线功能是否开放，以该服务器和当前游戏版本为准。</p>
+      <div class="callout warning"><p class="callout-title">尊重音乐与谱面授权</p><p>谱包可能包含音频和封面。下载或分享前请查看作者与服务的授权说明。公开访问代码或下载谱面，不会自动授予重新分发音乐和封面的权利。</p></div>
+      <p>想制作自己的谱面，请查看 <a href="guide.html">DynaMaker UV 制谱 Manual</a>。制谱器目前是独立 Windows 应用，浏览器版尚未提供。</p>
+    </section>
+
+    <section id="faq" class="guide-section" data-keywords="问题 没声音 延迟 错过 判定 歌曲 下载 account">
+      <p class="section-kicker">06 / 排查</p><h2>遇到问题时</h2>
+      <div class="faq-list">
+        <details><summary>音乐和判定总是错开。</summary><p>检查当前音频设备和判定偏移，再用校准功能微调。若只在某首歌上出现，谱面 BPM 或音频偏移也可能需要作者检查。</p></details>
+        <details><summary>音符太快或看不清。</summary><p>先调低个人落速，再换成较简单的谱面。谱面编排、设备帧率和显示尺寸也会影响阅读体验。</p></details>
+        <details><summary>现在能从手机导入自己的谱包吗？</summary><p>目前没有面向玩家的本地导入入口。移动端本地谱包导入是后续计划，提供前请通过游戏内曲库和当前支持的服务器获取曲目。</p></details>
+        <details><summary>为什么不能登录或下载曲目？</summary><p>在线曲库依赖你选择的服务器及其账号状态；服务是否可用、当前版本是否包含相关功能，以该服务器和游戏内提示为准。</p></details>
+        <details><summary>如何报告游戏问题？</summary><p>在 <a href="https://github.com/6666a12/Dynamite-UV/issues">GitHub Issues</a> 描述平台、游戏版本、复现步骤、预期结果和实际表现。截图或日志里请遮住私人路径与账号信息。</p></details>
+      </div>
+    </section>
+    <a class="back-top" href="#main">回到页首 ↑</a>
+  </main>
+</div>
+<footer class="site-footer wrap"><a class="footer-brand" href="index.html">DYNAMITE <span>UNIVERSE</span></a><p>游戏入门</p><div><a href="guide.html">制谱 Manual</a><a href="https://github.com/6666a12/Dynamite-UV/issues">反馈问题</a></div></footer>
+</body>
+</html>

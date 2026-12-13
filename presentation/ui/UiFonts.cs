@@ -60,6 +60,4 @@ public static class UiFonts
         "D" => new Color("697F91"),
         _ => Dim,
     };
-
-    public static string DiffName(string diff) => diff.ToUpperInvariant();
 }

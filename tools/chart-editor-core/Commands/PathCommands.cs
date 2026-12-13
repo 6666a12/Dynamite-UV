@@ -22,8 +22,10 @@ public sealed class RenamePathNodeCommand(string noteId, string nodeId, string n
     }
 }
 
-public sealed class AddPathNodeCommand(string noteId, EditablePathNode node) : IEditorCommand
+public sealed class AddPathNodeCommand(string noteId, EditablePathNode node) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
     private readonly EditablePathNode _node = EditorCommandRules.CloneNode(node);
     private int _index;
 
@@ -59,6 +61,8 @@ public sealed class AddPathNodeCommand(string noteId, EditablePathNode node) : I
         candidate.Nodes.Insert(_index, EditorCommandRules.CloneNode(added));
         EditorCommandRules.ValidateNote(candidate, document.SelectedChart.CurveCache);
         note.Nodes.Insert(_index, added);
+        document.AttachNoteMutations(note);
+        note.NotifyStructureChanged();
         document.Select(new EditorSelection(EditorSelectionKind.PathNode, added.Id));
     }
 
@@ -68,6 +72,8 @@ public sealed class AddPathNodeCommand(string noteId, EditablePathNode node) : I
         if (_index >= note.Nodes.Count || note.Nodes[_index].Id != _node.Id)
             throw new InvalidOperationException("Added path node is no longer at its command-owned position.");
         note.Nodes.RemoveAt(_index);
+        document.AttachNoteMutations(note);
+        note.NotifyStructureChanged();
         document.Select(new EditorSelection(EditorSelectionKind.Note, noteId));
     }
 }
@@ -77,8 +83,10 @@ public sealed class EditPathNodeCommand(
     string nodeId,
     ExactBarTime time,
     double center,
-    double width) : IEditorCommand
+    double width) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
     private ExactBarTime _oldTime;
     private double _oldCenter;
     private double _oldWidth;
@@ -127,8 +135,10 @@ public sealed class EditPathNodeCommand(
     }
 }
 
-public sealed class DeletePathNodeCommand(string noteId, string nodeId) : IEditorCommand
+public sealed class DeletePathNodeCommand(string noteId, string nodeId) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
     private EditablePathNode? _deleted;
     private int _index;
     private (V2PathCurve? Curve, string? Expr) _promotedTailCurve;
@@ -167,6 +177,8 @@ public sealed class DeletePathNodeCommand(string noteId, string nodeId) : IEdito
                 promoted.Judge = true;
         }
         note.Nodes.RemoveAt(_index);
+        document.AttachNoteMutations(note);
+        note.NotifyStructureChanged();
         document.Select(new EditorSelection(EditorSelectionKind.Note, noteId));
     }
 
@@ -176,6 +188,8 @@ public sealed class DeletePathNodeCommand(string noteId, string nodeId) : IEdito
             throw new InvalidOperationException("Delete path node command has not executed.");
         var note = EditorCommandRules.RequirePathNote(document, noteId);
         note.Nodes.Insert(_index, EditorCommandRules.CloneNode(_deleted));
+        document.AttachNoteMutations(note);
+        note.NotifyStructureChanged();
         if (_changedPromotedTail)
         {
             var restoredPrevious = note.Nodes[_index - 1];

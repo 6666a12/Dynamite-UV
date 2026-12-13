@@ -50,10 +50,73 @@ internal static class SelectionContextVerification
             Label("NoteTitle") == text["Inspector.Tap"] && Label("NoteMeta") == text["Inspector.CenterStage"] &&
             Label("NoteIdLabel") == text["Inspector.NoteId"] && noteId.IsReadOnly && Visible("IdentityPanel") &&
             !Visible("NodeIdentity") && Visible("SinglePanel") && Visible("KindPanel") && !Visible("SinglePathPanel") &&
-            C<Button>("ApplyGeometryButton").IsEnabled && C<Button>("ApplyNoteKindButton").IsEnabled);
+            C<Control>("BarTimeValue").IsEnabled && C<Control>("NoteTypeChoice").IsEnabled);
         var tapNote = Read(tap); var oldHoldWidth = Read(hold).Width; var newWidth = tapNote.Width + .25;
         window.ApplyGeometryForVerification(ExactBarTimeText.Format(tapNote.Time), tapNote.Center, newWidth);
         check("A3: geometry writes to the surviving note, not the removed note", Read(tap).Width == newWidth && Read(hold).Width == oldHoldWidth);
+        Menu("Edit.Undo");
+        var geometry = C<TextBox>("WidthValue");
+        var initialWidth = Read(tap).Width;
+        var initialText = geometry.Text;
+        var geometryVersion = doc.ChangeVersion;
+        RegularEditVerification.Press(geometry);
+        check("Regular edit: unchanged geometry Enter has no history", doc.ChangeVersion == geometryVersion);
+        geometry.Text = "not width";
+        RegularEditVerification.Focus(geometry);
+        RegularEditVerification.Focus(C<TextBox>("PositionValue"));
+        Stage([hold], hold);
+        Stage([tap], tap);
+        check("Regular edit: blur and note navigation preserve the original geometry draft without saving",
+            geometry.Text == "not width" && doc.ChangeVersion == geometryVersion);
+        RegularEditVerification.Press(geometry);
+        check("Regular edit: invalid geometry stays local and editable", geometry.Text == "not width" && Visible("GeometryError") && doc.ChangeVersion == geometryVersion);
+        RegularEditVerification.Press(geometry, Key.Escape);
+        check("Regular edit: Escape restores geometry without history", geometry.Text == initialText && !Visible("GeometryError") && doc.ChangeVersion == geometryVersion);
+
+        geometry.Text = "3.00";
+        doc.Execute(new MoveNoteCommand(tap, Read(tap).Time, Read(tap).Center, initialWidth + .125));
+        Stage([tap], tap);
+        var staleVersion = doc.ChangeVersion;
+        RegularEditVerification.Press(geometry);
+        check("Regular edit: a draft cannot overwrite a newer geometry baseline", doc.ChangeVersion == staleVersion && geometry.Text == "3.00" &&
+            Label("GeometryError") == text["Edit.Stale"] && Read(tap).Width == initialWidth + .125);
+        RegularEditVerification.Press(geometry, Key.Escape);
+        check("Regular edit: Escape loads the live geometry after a stale rejection", doc.ChangeVersion == staleVersion && !Visible("GeometryError") && geometry.Text != "3.00");
+        Menu("Edit.Undo");
+
+        geometry.Text = "1.75";
+        var keys = RegularEditVerification.Focus(geometry);
+        var presenter = geometry.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().First();
+        geometryVersion = doc.ChangeVersion;
+        presenter.PreeditText = "組";
+        RegularEditVerification.Press(geometry);
+        presenter.PreeditText = null;
+        RegularEditVerification.Press(geometry, Key.Enter, RawInputModifiers.Shift);
+        check("Regular edit: composing and modified Enter do not submit", doc.ChangeVersion == geometryVersion);
+        keys.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        geometry.Text = "2.5";
+        keys.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        keys.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        check("Regular edit: holding Enter cannot submit another edit", doc.ChangeVersion == geometryVersion + 1 && Read(tap).Width == 1.75 && geometry.Text == "2.5");
+        RegularEditVerification.Press(geometry, Key.Escape);
+        Menu("Edit.Undo");
+
+        var typeChoice = C<ComboBox>("NoteTypeChoice");
+        var trackChoice = C<ComboBox>("TrackChoice");
+        typeChoice.SelectedIndex = (int)V2NoteType.Drag;
+        trackChoice.SelectedIndex = (int)EditorTrack.Right;
+        keys = RegularEditVerification.Focus(typeChoice);
+        typeChoice.IsDropDownOpen = true;
+        geometryVersion = doc.ChangeVersion;
+        keys.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        typeChoice.IsDropDownOpen = false;
+        RegularEditVerification.Focus(typeChoice);
+        keys.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        keys.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        check("Regular edit: Enter for an open dropdown and its repeats do not submit", doc.ChangeVersion == geometryVersion);
+        RegularEditVerification.Press(typeChoice);
+        check("Regular edit: a fresh Enter submits type and track together", doc.ChangeVersion == geometryVersion + 1 &&
+            Read(tap).Type == V2NoteType.Drag && Read(tap).Track == EditorTrack.Right);
         Menu("Edit.Undo");
         Stage([hold], hold);
         check("C1: a Hold head retains its outgoing curve and type/track editor, not a node judgement control",
@@ -64,11 +127,11 @@ internal static class SelectionContextVerification
         check("C1: a middle Hold node identifies its parent and node and exposes real curve and judgement editors",
             Label("NoteTitle") == text["Inspector.PathNode"] && Label("NoteMeta") == $"{text["Inspector.Hold"]} · {text["Inspector.CenterStage"]}" &&
             Label("NoteIdLabel") == text["Inspector.ParentNoteId"] && noteId.Text == hold && Visible("NodeIdentity") && nodeId.IsReadOnly &&
-            Visible("CurvePanel") && C<Button>("ApplyCurveButton").IsEnabled && Visible("HoldJudgePanel") &&
-            C<Button>("ApplyHoldJudgeButton").IsEnabled && !Visible("TailCurveState") && !Visible("HoldTailJudgeState") &&
+            Visible("CurvePanel") && C<Control>("CurveChoice").IsEnabled && Visible("HoldJudgePanel") &&
+            C<Control>("HoldJudgeValue").IsEnabled && !Visible("TailCurveState") && !Visible("HoldTailJudgeState") &&
             Label("SpatialWarnings")!.Contains(text["Risk.Sampled"], StringComparison.Ordinal));
         check("C2: path node exposes parent speed and geometry but not type or track edits", SpeedVisible() && Visible("ParentSpeedHint") &&
-            C<Button>("ApplyGeometryButton").IsEnabled && !Visible("KindPanel") && !C<Button>("ApplyNoteKindButton").IsEnabled);
+            C<Control>("BarTimeValue").IsEnabled && !Visible("KindPanel") && !C<Control>("NoteTypeChoice").IsEnabled);
 
         var choice = C<ComboBox>("CurveChoice");
         var formula = inspector.Formula;
@@ -82,8 +145,8 @@ internal static class SelectionContextVerification
         check("C1: a Hold tail shows read-only curve and judgement states but keeps geometry, speed and nudge",
             Label("NoteTitle") == text["Inspector.TailNode"] && nodeId.Text == tail.Id && noteId.Text == hold &&
             Visible("TailCurveState") && Visible("HoldTailJudgeState") && !Visible("CurvePanel") && !Visible("HoldJudgePanel") &&
-            !C<Button>("ApplyCurveButton").IsEnabled && !C<Button>("ApplyHoldJudgeButton").IsEnabled &&
-            C<Button>("ApplyGeometryButton").IsEnabled && nudge.IsVisible && nudge.IsExpanded && SpeedVisible() && Visible("ParentSpeedHint"));
+            !C<Control>("CurveChoice").IsEnabled && !C<Control>("HoldJudgeValue").IsEnabled &&
+            C<Control>("BarTimeValue").IsEnabled && nudge.IsVisible && nudge.IsExpanded && SpeedVisible() && Visible("ParentSpeedHint"));
         var tailVersion = doc.ChangeVersion;
         window.ApplyCurveForVerification(V2PathCurve.Hold);
         window.ApplyHoldJudgeForVerification(false);
@@ -131,7 +194,7 @@ internal static class SelectionContextVerification
         bool newBase = doc.SelectedChart.ScrollSpeeds.Count == 0;
         void AddScroll(string time) {
             timing.FindControl<TextBox>("ScrollTimeValue")!.Text = time;
-            timing.FindControl<NumericUpDown>("ScrollValueInput")!.Value = 1;
+            timing.FindControl<TextBox>("ScrollValueInput")!.Text = "1";
             timing.FindControl<Button>("AddScrollButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         if (newBase) AddScroll("0");
@@ -145,7 +208,7 @@ internal static class SelectionContextVerification
             var version = doc.ChangeVersion;
             var old = Bytes();
             check($"A4: {kind} row clears note focus and disables Inspector", doc.Selection.Kind == kind && window.SelectedNoteId is null &&
-                window.SelectedNoteIds.Count == 0 && !inspector.FindControl<Button>("ApplyGeometryButton")!.IsEnabled);
+                window.SelectedNoteIds.Count == 0 && !inspector.FindControl<Control>("BarTimeValue")!.IsEnabled);
             Menu("Edit.Delete"); Menu("Edit.CopyNotes"); window.ApplyGeometryForVerification("1", 2, 3);
             check($"A4: {kind} ignores note menu/shortcut Delete, copy and stale geometry", !window.ShortcutForVerification(Key.Delete) &&
                 !window.ShortcutForVerification(Key.C, KeyModifiers.Control) && doc.ChangeVersion == version && Bytes().SequenceEqual(old));
@@ -160,6 +223,7 @@ internal static class SelectionContextVerification
         window.UpdateLayout(); field.Focus(); field.Text = "abc"; field.SelectionStart = 0; field.SelectionEnd = 3;
         Press(Key.C, RawInputModifiers.Control, PhysicalKey.C); Press(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete);
         check("A4: text-input copy/delete stay in the focused editor", field.IsFocused && field.Text == "" && doc.SelectedChart.Notes.Count == oldCount);
+        RegularEditVerification.Press(field, Key.Escape);
         scroll.SelectedItem = scroll.Items.OfType<ListBoxItem>().Single(i => Equals(i.Tag, bar));
         timing.FindControl<Button>("DeleteScrollButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         check("A4: panel Delete targets Scroll; edit-menu Undo restores only the event", doc.SelectedChart.ScrollSpeeds.All(s => s.Time != bar));

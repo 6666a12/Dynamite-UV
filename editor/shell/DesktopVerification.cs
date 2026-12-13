@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using DynamiteUniverse.ChartEditor.Core;
+using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.Editor.Shell;
@@ -57,6 +58,18 @@ internal static class DesktopVerification
                 if (!window.Ready || !window.Stage.Host.Diagnostics().Embedded)
                     throw new InvalidOperationException("Initial native embedding failed");
                 lines.Add("PASS Godot startup stays hidden until native embedding");
+                if (Environment.GetEnvironmentVariable("DYNA_VERIFY_STAGE_VIEWS_ONLY") == "1")
+                {
+                    await StageViewsDesktopVerification.Run(window, lines.Add, name => Capture(window, outDir, name, activate: false),
+                        async () =>
+                        {
+                            var point = DesignPoint(window, 960, 986);
+                            await ClickNative(window, point.X, point.Y);
+                            await PressKey(0x28, extended: true);
+                        });
+                    result = 0;
+                    return;
+                }
                 if (Environment.GetEnvironmentVariable("DYNA_VERIFY_ACTIVATION_ONLY") == "1")
                 {
                     await VerifyActivation(window, lines.Add);
@@ -91,7 +104,7 @@ internal static class DesktopVerification
                     if (!window.LastStageInput.Contains("loaded chart=main notes=0 audio=True"))
                         throw new InvalidOperationException("The empty draft did not reach the live Godot stage: " + window.StatusMessage);
                     window.ConfigurePlacementForVerification(V2NoteType.Tap, EditorTrack.Center, 1);
-                    await ClickNative(window, 830, 714);
+                    await ClickNative(window, OnRail(window, .5, 2.5));
                     if (window.CurrentDocument?.SelectedChart.Notes.Count != 1)
                         throw new InvalidOperationException("The first Note could not be placed in an empty draft: " + window.StatusMessage);
                     Directory.CreateDirectory(draft);
@@ -108,7 +121,8 @@ internal static class DesktopVerification
                     result = 0;
                     return;
                 }
-                window.SeekForVerification(2); // Fixture coordinates target bar 2; D now moves seconds, not bars.
+                window.SetStageBarScaleForVerification(.4); // Keep the multi-bar mouse fixture in view.
+                window.SeekForVerification(1.75); // Leave the fixture just above the judgment line, clear of clipping.
                 await Task.Delay(700);
                 lines.Add("stage " + window.LastStageInput);
                 if (!window.LastStageInput.Contains("loaded chart=main notes=1 audio=True"))
@@ -117,44 +131,69 @@ internal static class DesktopVerification
                 {
                     var initialTrack = window.PlacementTrackForVerification;
                     var initialTool = window.CurrentTool;
-                    if (initialTrack == EditorTrack.Left) throw new InvalidOperationException("Hover fixture must start on a different track");
-                    await Task.Run(() =>
+                    var launchPoint = DesignPoint(window, 960, 336);
+                    var initialVersion = window.CurrentDocument!.ChangeVersion;
+                    async Task<PixelPoint> OpenContext()
                     {
-                        SetCursorPos(800, 450);
-                        mouse_event(1, 0, 0, 0, 0);
-                        Thread.Sleep(150);
-                        mouse_event(8, 0, 0, 0, 0);
-                        Thread.Sleep(60);
-                        mouse_event(16, 0, 0, 0, 0);
-                    });
-                    await Task.Delay(700);
-                    var detail = window.LastStageInput;
-                    if (!detail.StartsWith("context button=", StringComparison.Ordinal) || window.PlacementTrackForVerification != initialTrack || window.CurrentTool != initialTool)
-                        throw new InvalidOperationException("Menu did not open without changing tools: " + detail);
-                    lines.Add("context " + detail);
-                    await Capture(window, outDir, "context-en.png");
+                        // Activate the shell only BEFORE the click. The child acquires keyboard focus
+                        // on the native mouse activation; reactivating Shell afterward closes Godot's menu.
+                        var opened = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        void OnStageMessage(StageMessage message)
+                        {
+                            if (message.Event == "input" && message.Data.TryGetProperty("detail", out var value) &&
+                                value.GetString() is { } detail && detail.StartsWith("context button=", StringComparison.Ordinal))
+                                opened.TrySetResult(detail);
+                        }
+                        window.StageServiceForVerification.MessageReceived += OnStageMessage;
+                        string detail;
+                        try
+                        {
+                            ActivateWindow(window);
+                            await Task.Run(() =>
+                            {
+                                SetCursorPos(launchPoint.X, launchPoint.Y);
+                                mouse_event(1, 0, 0, 0, 0);
+                                Thread.Sleep(150);
+                                mouse_event(8, 0, 0, 0, 0);
+                                Thread.Sleep(60);
+                                mouse_event(16, 0, 0, 0, 0);
+                            });
+                            detail = await opened.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                            await Task.Delay(200);
+                        }
+                        finally { window.StageServiceForVerification.MessageReceived -= OnStageMessage; }
+                        if (window.PlacementTrackForVerification != initialTrack || window.CurrentTool != initialTool)
+                            throw new InvalidOperationException("Menu did not open without changing side or tool: " + detail);
+                        lines.Add("context " + detail);
+                        var coords = detail["context button=".Length..].Split(',')
+                            .Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                        return DesignPoint(window, coords[0] * 1920, coords[1] * 1080);
+                    }
+
+                    var tap = await OpenContext();
+                    await HoverNative(window, tap.X, tap.Y, activate: false);
+                    if (window.PlacementTrackForVerification != initialTrack || window.CurrentTool != initialTool ||
+                        window.CurrentDocument.ChangeVersion != initialVersion)
+                        throw new InvalidOperationException("Hovering TAP changed side, tool or chart");
+                    await Capture(window, outDir, "context-en.png", activate: false);
+                    await PressKey(0x1B); // Close before the language update can resize the embedded child.
+                    await PressKey(0x20); // Native Space reaches the transport only after the popup closes.
+                    if (!window.Playing) throw new InvalidOperationException("Escape did not return native keys to the workspace: " + window.LastStageInput);
+                    await PressKey(0x20);
+                    if (window.Playing) throw new InvalidOperationException("The native stage failed to pause before language verification");
+
                     WorkbenchLocalizer.Shared.SetLanguage("zh-CN");
                     await Task.Delay(500);
-                    await Capture(window, outDir, "context-zh.png");
-                    window.Stage.Host.FocusNative();
-                    var coords = detail["context button=".Length..].Split(',')
-                        .Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
-                    var host = window.Stage.Host;
-                    var scale = Math.Min(host.Bounds.Width / 1920d, host.Bounds.Height / 1080d);
-                    var left = host.PointToScreen(new Point((host.Bounds.Width - 1920 * scale) / 2 + coords[0] * 1920 * scale,
-                        (host.Bounds.Height - 1080 * scale) / 2 + coords[1] * 1080 * scale));
-                    await HoverNative(window, left.X, left.Y); // Move only; no mouse button down/up.
-                    for (var i = 0; i < 40 && window.PlacementTrackForVerification != EditorTrack.Left; i++) await Task.Delay(50);
-                    if (window.PlacementTrackForVerification != EditorTrack.Left || window.CurrentTool != initialTool)
-                        throw new InvalidOperationException("Unpressed pointer motion did not switch the side alone");
-                    await ClickNative(window, left.X, left.Y); // Explicit selection anchors keyboard navigation.
-                    await PressKey(0x09); await PressKey(0x09); await PressKey(0x09);
-                    await PressKey(0x0D); // First Note button: Tap.
-                    await Task.Delay(400);
-                    if (window.CurrentTool != "PLACE" || window.PlacementTypeForVerification != V2NoteType.Tap)
-                        throw new InvalidOperationException("Context Note request did not enter placement");
+                    launchPoint = DesignPoint(window, 960, 336);
+                    await OpenContext();
+                    await PressKey(0x09);
+                    await Capture(window, outDir, "context-zh.png", activate: false);
+                    await PressKey(0x0D); // Keyboard navigation begins at Tap.
+                    if (window.CurrentTool != "PLACE" || window.PlacementTypeForVerification != V2NoteType.Tap ||
+                        window.PlacementTrackForVerification != initialTrack || window.CurrentDocument.ChangeVersion != initialVersion)
+                        throw new InvalidOperationException($"Context Tab+Enter did not select TAP in place; tool={window.CurrentTool}, type={window.PlacementTypeForVerification}, side={window.PlacementTrackForVerification}; {window.LastStageInput}");
                     await PressKey(0x1B);
-                    lines.Add("PASS real context menu open without side change / language / unpressed side hover / Tab+Enter Note / Escape");
+                    lines.Add("PASS real context menu and hover preserve side / language / Tab+Enter Note / Escape");
                     result = 0;
                     return;
                 }
@@ -223,11 +262,13 @@ internal static class DesktopVerification
                     throw new InvalidOperationException("An invalid IPC command did not produce a recoverable stage error");
                 lines.Add("PASS invalid IPC command keeps the native stage alive");
                 await Capture(window, outDir, "01-package.png");
-                await ClickNative(window,830, 714);
+                var notePoint = OnRail(window, 2, 2.5);
+                var dragPoint = OnRail(window, 3, 2.5);
+                await ClickNative(window, notePoint);
                 lines.Add($"selection={window.SelectedNoteId}");
                 if (window.SelectedNoteId != "fixture-note")
                     throw new InvalidOperationException("Real Godot Note click did not select the document Note");
-                await DragNative(window, 760, 714, 760, 586);
+                await DragNative(window, notePoint, dragPoint);
                 var dragged = window.CurrentDocument?.SelectedChart.Notes.Single(note => note.Id == "fixture-note");
                 // Purely vertical centre-track drag: the Note time must change while its center
                 // stays fixed; a center-only change leaves a zero base delta and invalidates the
@@ -240,7 +281,7 @@ internal static class DesktopVerification
                 var restored = window.CurrentDocument?.SelectedChart.Notes.Single(note => note.Id == "fixture-note");
                 if (restored is null || restored.Time != ExactBarTime.FromFraction(2, 1) || restored.Center != 2.5)
                     throw new InvalidOperationException("Undo did not restore the native Note drag");
-                await DragNative(window, 827, 714, 890, 714);
+                await DragNative(window, OnRail(window, 2, 2.5 + .46), OnRail(window, 2, 2.5 + .82));
                 var resized = window.CurrentDocument?.SelectedChart.Notes.Single(note => note.Id == "fixture-note");
                 if (resized is null || resized.Width <= 1 || resized.Time != ExactBarTime.FromFraction(2, 1) ||
                     Math.Abs(resized.Center - resized.Width / 2d - 2d) > 1e-9)
@@ -257,7 +298,7 @@ internal static class DesktopVerification
                 window.ApplySpeedForVerification(1.35);
                 await Task.Delay(500);
                 if (window.CurrentDocument?.SelectedChart.Notes[0].ScrollSpeedMultiplier != 1.35 ||
-                    Math.Abs(window.CurrentBar - 2) > .02)
+                    Math.Abs(window.CurrentBar - 1.75) > .02)
                     throw new InvalidOperationException("Document speed command or playhead preservation failed");
                 await PressKey(0x51);
                 if (window.PlayerSpeed != .9) throw new InvalidOperationException("Q did not reduce player speed");
@@ -300,36 +341,39 @@ internal static class DesktopVerification
                     EditorPackageRepository.Open(source).SelectedChart.Notes[0].ScrollSpeedMultiplier != 1.4)
                     throw new InvalidOperationException("Ctrl+S did not save the document command");
                 lines.Add("PASS real Ctrl+S persisted Note speed");
-                window.SeekForVerification(2);
+                window.SeekForVerification(1.75);
                 await Task.Delay(400);
-                await DragNative(window, 760, 714, 760, 586);
+                await DragNative(window, notePoint, dragPoint);
                 var fastDragged = window.CurrentDocument?.SelectedChart.Notes.Single(note => note.Id == "fixture-note");
                 var fastDragDelta = fastDragged?.Time.ToDouble() - 2;
-                if (fastDragDelta is null || Math.Abs(fastDragDelta.Value - baseDragDelta / 1.4) > .07)
-                    throw new InvalidOperationException($"Per-Note speed produced the wrong drag delta: base={baseDragDelta:0.####} fast={fastDragDelta:0.####}");
+                if (fastDragDelta is null || Math.Abs(fastDragDelta.Value - baseDragDelta) > .07)
+                    throw new InvalidOperationException($"Authored drag changed with per-Note speed: base={baseDragDelta:0.####} fast={fastDragDelta:0.####}");
                 await PressCtrlKey(0x5A);
                 window.SeekForVerification(3);
                 await Task.Delay(400);
-                lines.Add("PASS native drag delta respects per-Note scroll speed");
+                lines.Add("PASS native authored drag is independent of per-Note speed");
                 window.ConfigurePlacementForVerification(V2NoteType.Hold, EditorTrack.Center, 1);
-                await HoverNative(window, 830, 714);
+                var headPoint = OnRail(window, 3.5, 2.5);
+                var tailPoint = OnRail(window, 5, 2.5);
+                await HoverNative(window, headPoint.X, headPoint.Y);
                 await Capture(window, outDir, "05-placement-ghost.png");
-                await ClickNative(window, 830, 714);
+                await ClickNative(window, headPoint);
                 if (window.CurrentDocument?.SelectedChart.Notes.Any(note => note.Type == V2NoteType.Hold) == true)
                     throw new InvalidOperationException("Hold was committed before its tail stage");
-                await HoverNative(window, 830, 620);
+                await HoverNative(window, tailPoint.X, tailPoint.Y);
                 await Capture(window, outDir, "05-hold-tail-ghost.png");
-                await ClickNative(window, 830, 620);
+                await ClickNative(window, tailPoint);
                 var hold = window.CurrentDocument?.SelectedChart.Notes.SingleOrDefault(note => note.Type == V2NoteType.Hold);
                 if (hold is null) throw new InvalidOperationException("Native two-stage placement did not add a Hold");
                 var holdId = hold.Id;
                 window.SelectToolForVerification("PATH");
                 await Capture(window, outDir, "05-hold-before-path.png");
-                await DoubleClickNative(window, 830, 650);
+                var middle = OnRail(window, 4.25, hold.Center);
+                await DoubleClickNative(window, middle.X, middle.Y);
                 var insertedHold = window.CurrentDocument!.SelectedChart.Notes.Single(note => note.Id == holdId);
                 if (insertedHold.Nodes.Count != 2) throw new InvalidOperationException("Native path double-click did not insert a node");
                 var oldCenter = insertedHold.Center;
-                await DragNative(window, 830, 721, 880, 721);
+                await DragNative(window, headPoint, OnRail(window, 3.5, 3));
                 var movedHold = window.CurrentDocument!.SelectedChart.Notes.Single(note => note.Id == holdId);
                 if (Math.Abs(movedHold.Center - oldCenter) < .001)
                     throw new InvalidOperationException($"Native path head drag did not move the Hold: before={oldCenter:0.###} after={movedHold.Center:0.###}; {window.StatusMessage}");
@@ -337,7 +381,7 @@ internal static class DesktopVerification
                 await Capture(window, outDir, "05-authoring.png");
                 window.SelectToolForVerification("PAN");
                 var panBefore = window.CurrentBar;
-                await DragNative(window, 700, 500, 700, 600);
+                await DragNative(window, DesignPoint(window, 800, 440), DesignPoint(window, 800, 540));
                 await Task.Delay(350);
                 if (window.CurrentBar <= panBefore)
                     throw new InvalidOperationException("Native PAN drag did not advance the preview clock");
@@ -349,9 +393,10 @@ internal static class DesktopVerification
                 window.SeekForVerification(1);
                 await Task.Delay(400);
                 window.ConfigurePlacementForVerification(V2NoteType.Tap, EditorTrack.Left, 1);
-                await HoverNative(window, 400, 500);
+                var leftAnchor = OnRail(window, 3, 2.5, EditorTrack.Left);
+                await HoverNative(window, leftAnchor.X, leftAnchor.Y);
                 await Capture(window, outDir, "06-side-ghost.png");
-                await ClickNative(window, 400, 500);
+                await ClickNative(window, leftAnchor);
                 var leftNote = window.CurrentDocument?.SelectedChart.Notes.SingleOrDefault(note =>
                     note.Track == EditorTrack.Left && note.Type == V2NoteType.Tap);
                 if (leftNote is null) throw new InvalidOperationException("Native left-track placement failed");
@@ -359,18 +404,18 @@ internal static class DesktopVerification
                 window.SelectToolForVerification("SELECT");
                 var leftTime = leftNote.Time;
                 var leftCenter = leftNote.Center;
-                await DragNative(window, 420, 500, 470, 550);
+                await DragNative(window, OnRail(window, leftTime.ToDouble(), leftCenter, EditorTrack.Left), OnRail(window, leftTime.ToDouble() + .5, leftCenter + .4, EditorTrack.Left));
                 leftNote = window.CurrentDocument?.SelectedChart.Notes.Single(note => note.Id == leftNote.Id);
                 if (leftNote is null || leftNote.Time == leftTime && leftNote.Center == leftCenter)
                     throw new InvalidOperationException("Native left-track drag did not update the Note");
                 await PressCtrlKey(0x5A);
-                await DragNative(window, 420, 530, 420, 590);
+                await DragNative(window, OnRail(window, leftTime.ToDouble(), leftCenter + .46, EditorTrack.Left), OnRail(window, leftTime.ToDouble(), leftCenter + .80, EditorTrack.Left));
                 leftNote = window.CurrentDocument?.SelectedChart.Notes.Single(note => note.Id == leftNote.Id);
                 if (leftNote is null || leftNote.Width <= 1)
                     throw new InvalidOperationException("Native left-track edge resize failed");
                 await PressCtrlKey(0x5A);
                 window.ConfigurePlacementForVerification(V2NoteType.Tap, EditorTrack.Right, 1);
-                await ClickNative(window, 1120, 500);
+                await ClickNative(window, OnRail(window, 3, 2.5, EditorTrack.Right));
                 if (window.CurrentDocument?.SelectedChart.Notes.Any(note =>
                     note.Track == EditorTrack.Right && note.Type == V2NoteType.Tap) != true)
                     throw new InvalidOperationException("Native right-track placement failed");
@@ -617,11 +662,12 @@ internal static class DesktopVerification
         SetForegroundWindow(window.TryGetPlatformHandle()?.Handle ?? 0);
     }
 
-    private static async Task Capture(Window window, string outDir, string name)
+    private static async Task Capture(Window window, string outDir, string name, bool activate = true)
     {
-        ActivateWindow(window);
+        if (activate && !window.IsActive) ActivateWindow(window);
         await Task.Delay(150);
-        var script = Path.GetFullPath(Path.Combine(outDir, "../../.tmp/ui-research/capture_frame.py"));
+        var script = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), ".tmp/ui-research/capture_frame.py"));
+        if (!File.Exists(script)) return; // The Windows smoke assertions do not depend on the optional local DXGI recorder.
         var start = new System.Diagnostics.ProcessStartInfo("python")
         {
             UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true,
@@ -634,9 +680,33 @@ internal static class DesktopVerification
             throw new InvalidOperationException("DXGI capture failed: " + await process.StandardError.ReadToEndAsync());
     }
 
-    private static async Task HoverNative(Window window, int x, int y)
+    // Independent desktop expectation for the shared single-view span and selected bar height.
+    private static PixelPoint OnRail(MainWindow window, double bar, double center, EditorTrack track = EditorTrack.Center)
     {
-        ActivateWindow(window);
+        var unit = track == EditorTrack.Center ? GameplayStageGeometry.CenterUnitPx
+            : GameplayStageGeometry.DesignWidth * GameplayStageGeometry.SideUnitPx / GameplayStageGeometry.DesignHeight;
+        var origin = track == EditorTrack.Center ? GameplayStageGeometry.CenterX0
+            : (GameplayStageGeometry.DesignHeight - GameplayStageGeometry.SideY0) * GameplayStageGeometry.DesignWidth / GameplayStageGeometry.DesignHeight;
+        // The authored rail runs from the 48 px header to the ruler above the 60 px footer.
+        const double judge = GameplayStageGeometry.DesignHeight - 60 - 52;
+        return DesignPoint(window, origin + center * unit, judge -
+            (bar - window.CurrentBar) * (judge - 48) * window.StageBarScaleForVerification / 1.6);
+    }
+
+    private static PixelPoint DesignPoint(MainWindow window, double x, double y)
+    {
+        var host = window.Stage.Host;
+        var scale = Math.Min(host.Bounds.Width / 1920, host.Bounds.Height / 1080);
+        return host.PointToScreen(new Point((host.Bounds.Width - 1920 * scale) / 2 + x * scale,
+            (host.Bounds.Height - 1080 * scale) / 2 + y * scale));
+    }
+
+    private static Task ClickNative(Window window, PixelPoint point) => ClickNative(window, point.X, point.Y);
+    private static Task DragNative(Window window, PixelPoint from, PixelPoint to) => DragNative(window, from.X, from.Y, to.X, to.Y);
+
+    private static async Task HoverNative(Window window, int x, int y, bool activate = true)
+    {
+        if (activate) ActivateWindow(window);
         await Task.Run(() =>
         {
             SetCursorPos(x, y);
@@ -696,13 +766,14 @@ internal static class DesktopVerification
         await Task.Delay(700);
     }
 
-    private static async Task PressKey(byte virtualKey)
+    private static async Task PressKey(byte virtualKey, bool extended = false)
     {
         await Task.Run(() =>
         {
-            keybd_event(virtualKey, 0, 0, 0);
+            uint flags = extended ? 1u : 0u;
+            keybd_event(virtualKey, 0, flags, 0);
             Thread.Sleep(60);
-            keybd_event(virtualKey, 0, 2, 0);
+            keybd_event(virtualKey, 0, flags | 2, 0);
         });
         await Task.Delay(400);
     }

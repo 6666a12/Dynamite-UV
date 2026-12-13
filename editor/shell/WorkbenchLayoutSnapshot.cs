@@ -9,6 +9,7 @@ internal sealed class WorkbenchLayoutSnapshot
 {
     public const string FileName = "layout.json";
     public int Version { get; set; } = 1;
+    public double? TimelineHeight { get; set; }
     public LayoutItem Root { get; set; } = new();
     public List<LayoutWindow> Windows { get; set; } = new();
     public static WorkbenchLayoutSnapshot Capture(IRootDock root) => new()

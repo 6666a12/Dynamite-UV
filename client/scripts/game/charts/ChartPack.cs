@@ -147,8 +147,6 @@ public sealed class ChartPack
         IsLegacyRegularFile(DirPath, JoinPath(DirPath, Cover), out _);
     public ChartPreview? PreviewFor(ChartDiff diff) => diff.Preview ?? Preview;
 
-    public ChartDiff? DiffOf(string difficulty) =>
-        Charts.FirstOrDefault(chart => chart.Difficulty == difficulty);
     public ChartDiff? ChartOf(string chartId) =>
         Charts.FirstOrDefault(chart => chart.ChartId == chartId);
 
@@ -170,12 +168,6 @@ public sealed class ChartPack
             return false;
         }
     }
-
-    /// <summary>Derived gameplay duration; never reads legacy Baked_TotalMainNote.</summary>
-    public double LoadDurationSec(ChartDiff diff) => LoadChart(diff).DurationSec;
-
-    /// <summary>Derived main judgement count; never reads legacy Baked_TotalMainNote.</summary>
-    public int LoadNoteCount(ChartDiff diff) => LoadChart(diff).NoteCount;
 
     public static List<ChartPack> ScanAll() => ChartCatalog.ScanAll();
 

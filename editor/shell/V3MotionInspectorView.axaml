@@ -93,10 +93,10 @@
              AutomationProperties.Name="{local:Tr Curve.Custom}" IsVisible="False" />
     <TextBlock x:Name="DraftError" Classes="pink" FontSize="12" AutomationProperties.LiveSetting="Polite"
                TextWrapping="Wrap" IsVisible="False" />
-    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+    <TextBlock Classes="caption" Text="{local:Tr Timeline.EnterHint}" TextWrapping="Wrap" />
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
       <Button x:Name="DeleteKeyButton" Content="{local:Tr Timing.Delete}" Classes="danger" Click="RemoveKey" />
       <Button x:Name="ResetButton" Grid.Column="2" Content="{local:Tr V3.Motion.Reset}" Classes="secondary" Click="Reset" />
-      <Button x:Name="ApplyButton" Grid.Column="3" Content="{local:Tr Timing.Apply}" Classes="primary" Click="Apply" />
     </Grid>
   </StackPanel>
 </UserControl>

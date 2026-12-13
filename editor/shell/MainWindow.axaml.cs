@@ -65,8 +65,9 @@ public sealed partial class MainWindow : Window
         _preferences = new WorkbenchPreferenceSession(_userStore, CapturePreferences, Report);
         AvaloniaXamlLoader.Load(this);
         _timeline = this.FindControl<TimelineView>("Timeline")!;
+        _timeline.StageMode = StageViewMode.Center;
         _rhythmTimeline = new(_timeline);
-        _clock = new(_timeline, _timing, this.FindControl<TextBlock>("TimeLabel")!, _text);
+        _clock = new(_timeline, _timing, null, _text);
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         _editing = new ShellChartEditor(_text, () => RefreshDocument(), Report);
         _timingKeys = new(_timing, _service.Send, Report, _text);
@@ -78,19 +79,31 @@ public sealed partial class MainWindow : Window
         };
         Deactivated += (_, _) => _timingKeys.ResetHeld();
         LostFocus += (_, _) => _timingKeys.ResetHeld();
-        _factory = new WorkbenchFactory(_stageView, _inspector, _tools, _timing);
+        _factory = new WorkbenchFactory(_stageView, AssemblePropertiesPanel(), _tools, _timing);
         _modal = new(this, this.FindControl<Grid>("WorkbenchBody")!, this.FindControl<Border>("WorkbenchModalLayer")!,
             this.FindControl<ContentControl>("WorkbenchModalSlot")!, _factory.FloatingWindows, (blocked, epoch, pausePlayback) =>
             {
                 if (blocked) _timingKeys.ResetHeld();
                 _factory.ModalActive = blocked;
-                _stageView.Host.SetOccluded(blocked || ShortcutsVisible);
+                _stageView.Host.SetOccluded(blocked || ShortcutsVisible || _stageMenuOpen);
                 _service.Send(new { command = "workbenchModal", blocked, epoch, pausePlayback });
             });
-        _curves = new(_inspector.Formula, _timing.Formula, this.FindControl<Button>("DiscardFormulaDrafts")!, _modal, _text, Report);
+        var discardDrafts = this.FindControl<Button>("DiscardFormulaDrafts")!;
+        _curves = new(_inspector.Formula, _timing.Formula, discardDrafts, _modal, _text, Report);
+        _timeline.DraftStateChanged += RefreshDraftNotice;
+        _inspector.SubmissionDraftsChanged += RefreshDraftNotice;
+        _timing.SubmissionDraftsChanged += RefreshDraftNotice;
+        discardDrafts.Click += (_, _) =>
+        {
+            _inspector.DiscardSubmissionDrafts();
+            _timing.DiscardSubmissionDrafts();
+            _timeline.DiscardDraft();
+            RefreshDraftNotice();
+        };
         _difficulty = new(_session, _modal, () => { RefreshDocument(); Report(_text.Format("Message.ChartAdded", CurrentDocument!.SelectedChartId)); });
         _bpmImport = new(_session, _modal, () => RefreshDocument(refreshChartChoices: false), Report, _text);
-        _layoutSession = new WorkbenchLayoutSession(_userStore, _factory, Report);
+        _layoutSession = new WorkbenchLayoutSession(_userStore, _factory, Report, RestoreTimelineHeight, CaptureTimelineHeight);
+        WorkbenchGrid.SizeChanged += (_, _) => UpdateTimelineHeightLimit();
         _workspace = new(this, _layoutSession, _stageView, launchStage ?? (() =>
         {
             if (Environment.GetEnvironmentVariable("DYNA_WORKBENCH_NO_GODOT") != "1")
@@ -101,7 +114,9 @@ public sealed partial class MainWindow : Window
         _stageView.FloatRequested += FloatStage;
         _stageView.DockRequested += DockStage;
         _stageView.PlayRequested += TogglePlayback;
-        _stageView.GamePreviewChanged += enabled => _service.Send(new { command = "gamePreview", enabled });
+        _stageView.ViewRequested += mode => RequestStageView(mode);
+        _stageView.BarScaleRequested += SetStageBarScale;
+        _stageView.ViewMenuVisibilityChanged += SetStageMenuOpen;
         _inspector.BatchEditRequested = edit =>
         {
             if (_ioBusy || CurrentDocument is not { } document) return _text["Batch.Unavailable"];
@@ -135,13 +150,15 @@ public sealed partial class MainWindow : Window
             }
             catch (Exception error) when (error is not OutOfMemoryException) { return error.Message; }
         };
-        _inspector.SpeedChanged += (id, speed) => _editing.ApplySpeed(CurrentDocument, _selectedNoteIds, id, speed);
+        _inspector.SpeedCommitRequested = (id, speed) => _editing.ApplySpeed(CurrentDocument, _selectedNoteIds, id, speed);
         _inspector.LocateRequested += (id, nodeId) =>
         {
             if (CurrentDocument is not { } document) return;
             if (nodeId is not null && !_selection.SelectPathNode(document, id, nodeId)) return;
             if (nodeId is null) _selection.SelectNote(document, id);
+            _timeline.ClearEventSelection();
             _selection.Show(document, _inspector);
+            SyncTimelineSelection(document);
             _timing.ClearRowSelection();
             _stageBinding.ShellSelectionChanged();
             var note = document.SelectedChart.Notes.Single(n => n.Id == id);
@@ -149,12 +166,12 @@ public sealed partial class MainWindow : Window
             SendDocument();
         };
         _inspector.CurveChangeRequested = (id, nodeId, curve, expr) => _editing.ApplyCurve(CurrentDocument, id, nodeId, curve, expr);
-        _inspector.HoldJudgeChanged += (id, nodeId, judge) => _editing.ApplyHoldJudge(CurrentDocument, id, nodeId, judge);
+        _inspector.HoldJudgeCommitRequested = (id, nodeId, judge) => _editing.ApplyHoldJudge(CurrentDocument, id, nodeId, judge);
         _inspector.NudgeRequested += (time, position) => _editing.NudgeSelection(
             CurrentDocument, SelectedNoteId, _selectedNoteIds, _snapDenominator, time, position);
-        _inspector.GeometryApplyRequested += (id, nodeId, time, center, width) =>
+        _inspector.GeometryCommitRequested = (id, nodeId, time, center, width) =>
             _editing.ApplyGeometry(CurrentDocument, id, nodeId, time, center, width);
-        _inspector.NoteKindApplyRequested += (id, type, track) =>
+        _inspector.NoteKindCommitRequested = (id, type, track) =>
             _editing.ApplyNoteKind(CurrentDocument, id, type, track);
         _tools.ToolSelected += tool =>
         {
@@ -169,12 +186,12 @@ public sealed partial class MainWindow : Window
         _timing.RowSelectionChanged += selection =>
         {
             if (CurrentDocument is not { } document) return;
+            _timeline.ClearEventSelection();
             _selection.SelectTiming(document, selection);
             _selection.Show(document, _inspector);
+            SyncTimelineSelection(document);
             _stageBinding.ShellSelectionChanged();
-            var clock = _stageBinding.SelectionClock;
-            _service.Send(new { command = "setSelection", revision = _stageRevision, selection = _selection.StageIds(document),
-                shellSelection = clock.Shell, stageSelection = clock.Stage });
+            PublishWorkbenchSelection(document);
         };
         _timing.CommandRequested = command => _editing.ApplyTiming(CurrentDocument, command);
         _timing.ErrorRequested += Report;
@@ -185,6 +202,8 @@ public sealed partial class MainWindow : Window
         var preferences = _preferences.Initial;
         _snapDenominator = preferences.Grid;
         WheelReversed = preferences.WheelReversed;
+        _stageBarScale = preferences.StageBarScale;
+        _stageView.SetBarScale(_stageBarScale);
         _previewVolume = preferences.Volume;
         _previewEffects = preferences.Effects;
         _tools.RestorePreferences(preferences);
@@ -211,7 +230,7 @@ public sealed partial class MainWindow : Window
     {
         if (_modal.IsOpen) { e.Cancel = true; _modal.Close(); return; }
         if (_ioBusy || _closePending) { e.Cancel = true; return; }
-        if (!_closeApproved && (CurrentDocument?.HasUnsavedChanges == true || _curves.HasDraft))
+        if (!_closeApproved && (CurrentDocument?.HasUnsavedChanges == true || HasPendingInputs))
         {
             e.Cancel = true;
             CloseDecisionForVerification = ConfirmClose();
@@ -230,7 +249,7 @@ public sealed partial class MainWindow : Window
         _closePending = true;
         var document = CurrentDocument;
         var version = document?.ChangeVersion;
-        var draftRevision = _curves.Revision;
+        var draftRevision = (_curves.Revision, _draftEpoch);
         var close = false;
         try
         {
@@ -241,10 +260,10 @@ public sealed partial class MainWindow : Window
             if (choice == UnsavedCloseChoice.Save)
             {
                 await SavePackage(false);
-                close = ReferenceEquals(document, CurrentDocument) && document?.HasUnsavedChanges != true && !_curves.HasDraft;
+                close = ReferenceEquals(document, CurrentDocument) && document?.HasUnsavedChanges != true && !HasPendingInputs;
             }
             else if (choice == UnsavedCloseChoice.Discard)
-                close = document?.ChangeVersion == version && _curves.Revision == draftRevision;
+                close = document?.ChangeVersion == version && (_curves.Revision, _draftEpoch) == draftRevision;
         }
         catch (Exception ex) { Report(_text.Format("Message.FileError", ex.Message)); }
         finally { _closePending = false; }
@@ -274,7 +293,6 @@ public sealed partial class MainWindow : Window
     internal V2NoteType PlacementTypeForVerification => _tools.PlacementType;
     internal EditorTrack PlacementTrackForVerification => _tools.PlacementTrack;
     internal bool ShortcutsVisible => this.FindControl<Border>("ShortcutOverlay")!.IsVisible;
-    internal void CaptureStage(string path) => _service.Capture(path);
     internal void SeekForVerification(double bar) => SeekBar(bar);
     internal bool ShortcutForVerification(Key key, KeyModifiers modifiers = KeyModifiers.None) => HandleShortcut(key, modifiers, null);
     internal async Task OpenPackageForVerification(string path) => await OpenPackage(path);
@@ -298,9 +316,11 @@ public sealed partial class MainWindow : Window
     private void SelectNotes(params string[] ids)
     {
         if (CurrentDocument is not { } document) return;
+        _timeline.ClearEventSelection();
         _selection.FromParents(document, ids);
         _stageBinding.ShellSelectionChanged();
         _selection.Show(document, _inspector);
+        SyncTimelineSelection(document);
         _timing.ClearRowSelection();
     }
     internal async Task CreatePackageForVerification(EditorCreateForm form) => await CreatePackage(form);
@@ -325,11 +345,11 @@ public sealed partial class MainWindow : Window
     internal StageMediaSource? StageMediaForVerification => _stageBinding.Media;
     internal void StageEventForVerification(string name, string json, bool stampCurrentEpoch = true) =>
         StageEvent(Verification.StageFixtureMessage(name, json, stampCurrentEpoch ? _modal.Epoch : null,
-            _stageBinding.Target, _stageRevision, _stageBinding.AppliedPlacementThrough));
+            _stageBinding.Target, _stageRevision, _stageBinding.AppliedPlacementThrough, _viewSession.AcceptedRequest));
 
     private async Task CreatePackage(EditorCreateForm? form = null)
     {
-        if (_ioBusy || _curves.BlockPending()) return;
+        if (_ioBusy || BlockUnsubmittedReplacement()) return;
         if (CurrentDocument?.HasUnsavedChanges == true)
         {
             Report(_text["Message.SaveBeforeOpen"]);
@@ -349,7 +369,7 @@ public sealed partial class MainWindow : Window
             else result = EditorCreateRequest.Build(EditorCreateMode.NewPackage, form, _snapDenominator);
             if (result?.DraftRequest is null || !ReferenceEquals(previous, CurrentDocument) ||
                 previous?.ChangeVersion != version) return;
-            if (_curves.BlockPending()) return;
+            if (BlockUnsubmittedReplacement()) return;
             if (CurrentDocument?.HasUnsavedChanges == true) { Report(_text["Message.SaveBeforeOpen"]); return; }
             await _curves.ReplaceDocument(() => _session.CreateDraftAsync(result.DraftRequest));
             _clock.ShowPosition(0, 0);
@@ -401,9 +421,10 @@ public sealed partial class MainWindow : Window
     {
         if (CurrentDocument is not { } current || _factory.IsShuttingDown) return;
         if (_modal.Blocks(message) || StageDocumentBinding.IsInteraction(message.Event) &&
-            (!Ready || !_stageBinding.Accepts(current, message, _modal.Epoch)))
+            (!Ready || !_stageBinding.Accepts(current, message, _modal.Epoch) || !AcceptsNativeViewEvent(message)))
         {
             if (message.Event == "place") RejectStagePlacement(message.Data, _text["Placement.ContextChanged"]);
+            else CompleteStageGeometry(message.Data, _text["Placement.ContextChanged"]);
             return;
         }
         var data = message.Data;
@@ -412,22 +433,33 @@ public sealed partial class MainWindow : Window
             case "ready":
                 _clock.ResetSession();
                 _stageBinding.StartStage();
+                _viewSession.Disconnect();
                 _stageView.Host.SetGodotHandle((nint)data.GetProperty("hwnd").GetInt64(), TryGetPlatformHandle()?.Handle ?? 0);
                 _service.Send(new { command = "workbenchModal", blocked = _modal.IsOpen, epoch = _modal.Epoch, pausePlayback = _modal.PausePlayback });
                 _workspace.Ready();
                 _timingKeys.Sync();
                 SendDocument();
+                SendStageBarScale();
+                RequestStageView(_viewSession.Desired, force: true);
                 SendContextText();
                 SendPreviewPreferences();
                 SendAuthoring();
                 _service.Send(new { command = "wheelDirection", reversed = WheelReversed });
                 break;
+            case "stageViewReady":
+                if (_viewSession.Accept(data)) _stageView.SetView(_viewSession.Desired, pending: false);
+                break;
+            case "stageGuide":
+                _timeline.StageGuide = data.TryGetProperty("bar", out var guide) && guide.ValueKind == JsonValueKind.Number &&
+                    guide.TryGetDouble(out var beat) && double.IsFinite(beat) && beat >= 0 ? beat : null;
+                break;
             case "contextAction":
                 var kind = data.GetProperty("kind").GetString();
                 var value = data.GetProperty("value").GetString();
-                if (kind == "track" && Enum.TryParse<EditorTrack>(value, out var track)) _tools.SelectTrack(track);
+                if (kind == "view" && Enum.TryParse<StageViewMode>(value, out var mode) && Enum.IsDefined(mode) && mode.ToString() == value)
+                    RequestStageView(mode, fromMenu: true);
                 else if (kind == "type" && Enum.TryParse<V2NoteType>(value, out var type)) _tools.SelectPlacementType(type);
-                else if (kind == "tool" && value is "SELECT" or "PATH") _tools.SelectTool(value);
+                else if (kind == "tool" && value is "SELECT" or "PATH" or "PAN") _tools.SelectTool(value);
                 else if (kind == "volume" && double.TryParse(value, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var volume) && double.IsFinite(volume))
                     _previewVolume = Math.Clamp(volume, 0, 100);
@@ -436,10 +468,12 @@ public sealed partial class MainWindow : Window
                 break;
             case "selection":
                 if (!_stageBinding.AcceptStageSelection(data)) break;
+                _timeline.ClearEventSelection();
                 _selection.FromStage(current, data);
                 _selection.Show(current, _inspector);
+                SyncTimelineSelection(current);
                 _timing.ClearRowSelection();
-                _stageView.Host.FocusNative();
+                // The native pointer normally already focused its HWND. Do not steal text focus from a late event.
                 Report(_text.Format("Message.SelectionSynced", _selectedNoteIds.Length));
                 break;
             case "place":
@@ -455,9 +489,9 @@ public sealed partial class MainWindow : Window
                 else RejectStagePlacement(data, placement.Error ?? _text["Placement.ContextChanged"]);
                 break;
             case "pathAdd": _editing.AddPathNode(current, data); break;
-            case "pathMove": _editing.MovePathPoint(current, data); break;
-            case "noteMove": _editing.MoveNote(current, _selectedNoteIds, data); break;
-            case "noteResize": _editing.ResizeNote(current, data); break;
+            case "pathMove": SettleStageGeometry(current, data, () => _editing.MovePathPoint(current, data)); break;
+            case "noteMove": SettleStageGeometry(current, data, () => _editing.MoveNote(current, _selectedNoteIds, data)); break;
+            case "noteResize": SettleStageGeometry(current, data, () => _editing.ResizeNote(current, data)); break;
             case "timelineDuration":
                 if (data.GetProperty("revision").GetInt64() == _stageRevision)
                     _rhythmTimeline.SetAudioDuration(data.GetProperty("seconds").GetDouble());
@@ -475,12 +509,22 @@ public sealed partial class MainWindow : Window
                 break;
             case "key": HandleStageKey(data); break;
             case "size": _stageView.Host.QueueSync(); break;
+            case "snapshotRequired":
+                if (Ready && data.GetProperty("revision").GetInt64() == _stageRevision)
+                {
+                    _stageBinding.RequireLoad();
+                    SendDocument();
+                }
+                break;
             case "error":
                 _stageBinding.RequireLoad();
                 Report("Stage error · " + data.GetProperty("message").GetString());
                 break;
             case "exited":
+                _timeline.StageGuide = null;
                 _stageBinding.StopStage();
+                _viewSession.Disconnect();
+                _stageView.SetView(_viewSession.Desired, pending: false);
                 _stageView.Host.SetGodotHandle(0);
                 _clock.ResetSession();
                 _rates.StageStopped();
@@ -490,6 +534,23 @@ public sealed partial class MainWindow : Window
                 Report(_text["Status.GodotStopped"]);
                 break;
         }
+    }
+
+    private void SettleStageGeometry(EditorDocument document, JsonElement data, Action change)
+    {
+        var before = document.ChangeVersion;
+        var status = StatusMessage;
+        change(); // A successful edit queues its document snapshot before acknowledging the ghost.
+        CompleteStageGeometry(data, before != document.ChangeVersion ? null :
+            status != StatusMessage ? StatusMessage : _text["Placement.ContextChanged"]);
+    }
+
+    private void CompleteStageGeometry(JsonElement data, string? reason)
+    {
+        if (_stageBinding.Target is not { } target ||
+            !StageDocumentTarget.Int64Field(data, "editRequest", out var editRequest) || editRequest <= 0 ||
+            !data.TryGetProperty("target", out var from) || !target.Matches(from)) return;
+        _service.Send(new { command = "geometryResult", editRequest, loadRevision = target.Load, reason });
     }
 
     private void RejectStagePlacement(JsonElement data, string reason)
@@ -513,12 +574,14 @@ public sealed partial class MainWindow : Window
         if (data.GetProperty("ctrl").GetBoolean()) modifiers |= KeyModifiers.Control;
         if (data.GetProperty("shift").GetBoolean()) modifiers |= KeyModifiers.Shift;
         if (data.GetProperty("alt").GetBoolean()) modifiers |= KeyModifiers.Alt;
+        if (_viewSession.Desired is StageViewMode.Unfolded or StageViewMode.Effects &&
+            ((key is Key.Delete or Key.Back) || modifiers.HasFlag(KeyModifiers.Control) && key is Key.V or Key.X)) return;
         HandleShortcut(key, modifiers, null, native: true, echo: data.TryGetProperty("echo", out var e) && e.ValueKind == JsonValueKind.True);
     }
 
     private async Task OpenPackage(string? path = null)
     {
-        if (_ioBusy || _curves.BlockPending()) return;
+        if (_ioBusy || BlockUnsubmittedReplacement()) return;
         if (CurrentDocument?.HasUnsavedChanges == true)
         {
             Report(_text["Message.SaveBeforeOpen"]);
@@ -532,7 +595,7 @@ public sealed partial class MainWindow : Window
             var directory = path ?? await (PickOpenFolderForVerification?.Invoke() ?? PickFolder("File.Open"));
             if (directory is null || !ReferenceEquals(previous, CurrentDocument) ||
                 previous?.ChangeVersion != version) return;
-            if (_curves.BlockPending()) return;
+            if (BlockUnsubmittedReplacement()) return;
             if (CurrentDocument?.HasUnsavedChanges == true) { Report(_text["Message.SaveBeforeOpen"]); return; }
             CheckRecoveryPackagePath(directory);
             await _curves.ReplaceDocument(() => _session.OpenAsync(directory));
@@ -562,6 +625,7 @@ public sealed partial class MainWindow : Window
             catch (Exception ex) { warnings.Add(ex.Message); } // Already committed: preview failure is not save failure.
             var message = _text.Format(!result.DocumentAdopted || CurrentDocument?.HasUnsavedChanges == true || _curves.HasDraft
                 ? "Message.SavedWithNewEdits" : "Message.Saved", result.DestinationDirectory);
+            if (HasPendingInputs) warnings.Add(_text["Stage.UnsavedInputs"]);
             Report(warnings.Count == 0 ? message : message + " · " + string.Join("; ", warnings));
         }
         catch (Exception ex) { Report(_text.Format("Message.FileError", ex.Message)); }
@@ -588,6 +652,7 @@ public sealed partial class MainWindow : Window
         _selection.Show(document, _inspector);
         _timing.SetDocument(document);
         _rhythmTimeline.Refresh(document?.SelectedChart);
+        SyncTimelineSelection(document);
         if (document is not null) document.GridDivisor = _snapDenominator;
         if (refreshChartChoices) RefreshChartChoices();
         UpdateDocumentChrome();
@@ -598,6 +663,12 @@ public sealed partial class MainWindow : Window
     private void RefreshChartChoices()
     {
         var choice = this.FindControl<ComboBox>("ChartChoice")!;
+        if (CurrentDocument is { } doc && choice.SelectedItem is ComboBoxItem { Tag: string selected } &&
+            selected == doc.SelectedChartId && choice.Items.Count == doc.Charts.Count &&
+            choice.Items.OfType<ComboBoxItem>().Zip(doc.Charts).All(pair =>
+                Equals(pair.First.Tag, pair.Second.Id) &&
+                Equals(pair.First.Content, $"{pair.Second.Id} · {pair.Second.Difficulty} {pair.Second.Level?.ToString() ?? "—"}")))
+            return;
         _refreshingCharts = true;
         try
         {
@@ -642,10 +713,9 @@ public sealed partial class MainWindow : Window
     private void SendDocument()
     {
         if (!Ready || CurrentDocument is not { } document) return;
-        var chart = document.BuildStageSnapshot(document.SelectedChartId);
         var media = CurrentStageMedia();
         _rhythmTimeline.SetAudioSource(media.Path);
-        LastStageUpdateIncremental = _stageBinding.Publish(document, media);
+        LastStageUpdateIncremental = _stageBinding.Publish(document, media, out var chart, out var direct);
         if (!LastStageUpdateIncremental)
         {
             _timingKeys.ResetHeld();
@@ -654,18 +724,15 @@ public sealed partial class MainWindow : Window
         _service.SendDocument(LastStageUpdateIncremental, _stageBinding.Target!, media,
             chart, document.Title, document.Artist, _clock.Bar, _stageRevision, _selection.StageIds(document),
             document.SelectedChart.Difficulty.ToString(), document.SelectedChart.Level, _stageBinding.AppliedPlacementThrough,
-            _stageBinding.SelectionClock);
-        if (!LastStageUpdateIncremental)
-        {
-            SendAuthoring();
-            _service.Send(new { command = "gamePreview", enabled = _stageView.GamePreviewEnabled });
-        } // Tool/view changes have their own ordered commands. Do not insert barriers after every note edit.
+            _stageBinding.SelectionClock, direct);
+        // Tool/view changes have their own ordered commands. Do not insert barriers after every note edit.
+        if (!LastStageUpdateIncremental) SendAuthoring();
     }
 
     private WorkbenchPreferences CapturePreferences() => new()
     {
         Language = _text.CurrentLanguage, Grid = _snapDenominator, WheelReversed = WheelReversed,
-        ObjectSnap = _tools.ObjectSnapEnabled,
+        ObjectSnap = _tools.ObjectSnapEnabled, StageBarScale = _stageBarScale,
         PositionSnap = _tools.PositionSnapEnabled, PlacementWidth = _tools.PlacementWidth,
         Volume = _previewVolume, Effects = _previewEffects,
         Motion = this.FindControl<ComboBox>("MotionChoice")!.SelectedIndex,
@@ -676,6 +743,7 @@ public sealed partial class MainWindow : Window
 
     private void SendAuthoring()
     {
+        SyncTrackView();
         _timeline.Track = _tools.PlacementTrack;
         _preferences.Changed();
         _service.Send(new { command = "objectSnap", enabled = _tools.ObjectSnapEnabled });
@@ -826,12 +894,25 @@ public sealed partial class MainWindow : Window
     private void SendContextText()
     {
         var keys = new[] { "Context.Left", "Context.Center", "Context.Right", "Context.Volume", "Context.Effects",
-            "Context.Off", "Context.Reduced", "Context.Full", "Tools.Select", "Tools.Path",
+            "Context.Off", "Context.Reduced", "Context.Full", "Tools.Select", "Tools.Path", "Tools.Pan",
+            "Stage.Mode.Left", "Stage.Mode.Center", "Stage.Mode.Right", "Stage.Mode.Unfolded", "Stage.Mode.Effects",
+            "Placement.Pickup", "Placement.Outside", "Stage.FullWidth",
             "Placement.Resize", "Placement.Tail", "Placement.TailTooEarly", "Placement.TimeRange", "Placement.PastJudgeLine",
             "Placement.Pending", "Placement.NotApplied", "Placement.V3Time", "Placement.V3Candidates",
             "Placement.V3Plateau", "Placement.V3PlateauMore", "Placement.V3Many", "Placement.V3Drag", "Placement.V3PathInsert" }
             .Concat(Enum.GetNames<V2NoteType>().Select(type => "Inspector." + type));
-        _service.Send(new { command = "contextText", labels = keys.ToDictionary(key => key, key => _text[key]) });
+        var labels = keys.ToDictionary(key => key, key => _text[key]);
+        labels["stageTime"] = _text["Stage.Readout.Time"];
+        labels["stageBar"] = _text["Stage.Readout.Bar"];
+        labels["stagePlayerSpeed"] = _text["Stage.Readout.PlayerSpeed"];
+        labels["stagePlaybackRate"] = _text["Stage.Readout.PlaybackRate"];
+        labels["stageLeft"] = _text["Stage.Mode.Left"];
+        labels["stageCenter"] = _text["Stage.Mode.Center"];
+        labels["stageRight"] = _text["Stage.Mode.Right"];
+        labels["stageSameRail"] = _text["Stage.SameRail"];
+        labels["stagePathOrder"] = _text["Stage.PathOrder"];
+        labels["stagePathInsert"] = _text["Stage.PathInsert"];
+        _service.Send(new { command = "contextText", labels });
     }
 
     private void UpdateLocalizedState()
@@ -840,34 +921,30 @@ public sealed partial class MainWindow : Window
         _workspace.UpdateCaption();
         UpdateDocumentChrome();
         _clock.RefreshReadout();
+        _stageView.RenderView();
         UpdateSnapText();
         UpdatePlaybackText();
         UpdatePlaybackParameters();
     }
 
-    private void UpdateSnapText() => this.FindControl<TextBlock>("SnapText")!.Text = _text.Format("Transport.Snap", _snapDenominator);
-    private void UpdatePlaybackParameters()
+    private void UpdateSnapText()
     {
-        this.FindControl<TextBlock>("PlayerSpeedText")!.Text = _text.Format("Transport.PlayerSpeed", _rates.PlayerSpeed);
-        this.FindControl<TextBlock>("PlaybackRateText")!.Text = _text.Format("Transport.PlaybackRate", _rates.PlaybackRate);
+        _timeline.GridDivisor = CurrentDocument?.SnapEnabled != false ? _snapDenominator : null;
+        _timeline.SnapCaption = _timeline.GridDivisor is { } divisor ? _text.Format("Transport.Snap", divisor) : "";
     }
+    private void UpdatePlaybackParameters() => _stageView.SetRates(_rates.PlayerSpeed, _rates.PlaybackRate);
 
-    private void UpdatePlaybackText()
-    {
-        _stageView.SetPlaying(_clock.Playing);
-        this.FindControl<IconButton>("TransportButton")!.Content = _text[_clock.Playing ? "Transport.Pause" : "Transport.Play"];
-    }
+    private void UpdatePlaybackText() => _stageView.SetPlaying(_clock.Playing);
 
     private void ToggleShortcuts()
     {
         var overlay = this.FindControl<Border>("ShortcutOverlay")!;
         _timingKeys.ResetHeld();
         overlay.IsVisible = !overlay.IsVisible;
-        _stageView.Host.SetOccluded(overlay.IsVisible);
+        _stageView.Host.SetOccluded(overlay.IsVisible || _stageMenuOpen);
     }
 
     private void Report(string message) => this.FindControl<TextBlock>("StatusText")!.Text = message;
-    private void PlayClicked(object? sender, RoutedEventArgs e) => TogglePlayback();
     private void RestoreClicked(object? sender, RoutedEventArgs e)
     {
         _factory.RestoreWorkspace();
@@ -979,7 +1056,13 @@ public sealed partial class MainWindow : Window
             return false;
         }
         if (modifiers is not (KeyModifiers.None or KeyModifiers.Shift)) return false;
-        if (_timingKeys.Press(key, modifiers, native, echo, _ioBusy || _closePending || !IsEffectivelyEnabled)) return true;
+        if (!native && key == Key.Escape && _timeline.IsEventEditorOpen && _timeline.CancelInteraction()) return true;
+        if (!native && key is Key.Delete or Key.Back && _timeline.IsEventEditorOpen)
+        {
+            if (_timeline.IsFocused) _timeline.DeleteSelectedEvent();
+            return true;
+        }
+        if (_timingKeys.Press(key, modifiers, native, echo, _ioBusy || _closePending || !IsEffectivelyEnabled, _viewSession.Desired)) return true;
         switch (key)
         {
             case Key.Space when source is not Button: TogglePlayback(); return true;

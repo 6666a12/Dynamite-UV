@@ -14,7 +14,7 @@ internal static class WorkbenchPersistenceVerification
         Directory.CreateDirectory(directory);
         var store = new WorkbenchUserStore(directory);
         var preferences = new WorkbenchPreferences { Language = "zh-CN", Grid = 5, PlacementWidth = 2.35,
-            ObjectSnap = true, PositionSnap = false, WheelReversed = true, Volume = 37, Effects = "Reduced", Motion = 1 };
+            ObjectSnap = true, PositionSnap = false, WheelReversed = true, Volume = 37, Effects = "Reduced", Motion = 1, StageBarScale = 1.5 };
         check("Rounded decimal upper bound is rejected", !(preferences with { PlacementWidth = (double)decimal.MaxValue }).IsValid);
         check("Largest convertible double width is accepted", (preferences with { PlacementWidth = Math.BitDecrement((double)decimal.MaxValue) }).IsValid);
         var toolsView = new ToolsView();
@@ -32,7 +32,9 @@ internal static class WorkbenchPersistenceVerification
         var window = new MainWindow(directory);
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        check("Preferences restored before interaction", window.SnapDenominator == 5 && window.WheelReversed &&
+        check("Authored bar height rejects invalid scales and old preferences default to 100 percent", !(preferences with { StageBarScale = double.NaN }).IsValid &&
+            !(preferences with { StageBarScale = 0 }).IsValid && new WorkbenchPreferences().StageBarScale == 1);
+        check("Preferences restored before interaction", window.StageBarScaleForVerification == 1.5 && window.SnapDenominator == 5 && window.WheelReversed &&
             window.FindControl<ComboBox>("LanguageChoice")!.SelectedIndex == 1);
         await window.OpenPackageForVerification(source);
         Dispatcher.UIThread.RunJobs();

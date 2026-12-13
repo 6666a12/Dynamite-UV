@@ -4,9 +4,9 @@ Dynamix 风格的 **clean-room 社区音游重实现**。游戏可离线游玩�
 
 > 无项目级 LICENSE，原创代码与资产保留所有权利。公开可见不等于获得复制/修改/再分发授权；第三方见 [通知](<THIRD_PARTY_NOTICES.md>)。
 
-## 项目网页与制谱入门
+## 项目网页、游戏入门与制谱手册
 
-- 项目首页：[中文](site/index.html) / [English](site/en/index.html)。DynaMaker UV 制谱教程：[中文](site/guide.html) / [English](site/en/guide.html)。两种语言都可以跟着同一段练习节拍，从放第一颗音符做到保存和重新打开谱包。
+- 项目首页 [中文](site/index.html) / [English](site/en/index.html) · 游戏入门 [中文](site/play.html) / [English](site/en/play.html) · DynaMaker UV 制谱手册 [中文](site/guide.html) / [English](site/en/guide.html)。
 - 本地预览：`python -m http.server 8765 --bind 127.0.0.1 --directory site`，然后打开 `http://127.0.0.1:8765/`。
 - [网页维护与 GitHub Pages 部署](docs/website.md)。部署工作流只发布 `site/`，不将内部文档、开发数据或本地测试软件包公开；配置完成前不视为已上线。
 
@@ -21,7 +21,7 @@ Dynamix 风格的 **clean-room 社区音游重实现**。游戏可离线游玩�
 | [游戏](docs/handoff.md#21-游戏) | 首页 → 选曲/试听 → 三轨游玩 → 结算；支持 Hold/Mixer、校准、Mirror/Auto、BLEED 血条。Standard 与 Hardcore 分开保存本机最佳成绩。 | 选曲筛选/排序仍是占位，Hit/UI 与结果音效不完整；BLEED 失败仍复用普通结算页。低端性能未验收，专项暂缓。 |
 | [Windows 制谱器](docs/dyna-maker-uv.md) | Avalonia 工作台嵌入 Godot 舞台；可新建、打开、保存和预览本地目录工作包，编辑 Note、路径及 BPM/Scroll；支持 [v2.1 自定义缓动](docs/chart-format-v2.1.md)与 [v3 本地运动轨道](docs/chart-format-v3.md)。 | 保存不等于通过严格游玩校验，不直接读写 ZIP；[Windows 测试包基线](docs/verification.md#当前-windows-编辑器测试包基线)不是公开发行批准。 |
 | [网络服务](server/README.md) | 游戏可注册/登录、从谱面商店首次下载安装、上传符合条件的本局成绩；管理员可发布/下架谱包。离线游玩不要求账号。 | 属于开发阶段，生产部署未验收；暂无更新/删除已安装谱包、排行榜、段位或多人联机。 |
-| [项目网站](docs/website.md) | 中英文首页和制谱教程共用工作台截图与练习音频。 | Pages 工作流只发布网页；本地检查不证明网站已经上线，也不代表游戏或制谱器已公开发行。 |
+| [项目网站](docs/website.md) | 提供双语首页、游戏入门和可搜索的制谱手册。 | Pages 工作流只发布网页；本地检查不证明网站已经上线，也不代表游戏或制谱器已公开发行。 |
 
 [交接 §4](docs/handoff.md#4-仍需处理) 区分真实缺口、暂缓项和未覆盖的设备场景，不是排期。构建、真实窗口操作、用户反馈与产物身份分别查[验证记录](docs/verification.md)。
 
@@ -37,7 +37,7 @@ Dynamix 风格的 **clean-room 社区音游重实现**。游戏可离线游玩�
 | [shared](<shared/>) | Godot-free 格式、精确时间、判定、计分和安全包读写 |
 | [chart-editor-core](<tools/chart-editor-core/>) | 文档、命令、会话、画布投影和草稿模型 |
 | [server](server/) | 独立账号、曲库和成绩 API；[接口合同](server/API.md) |
-| [site](site/) | 可独立部署的静态首页和制谱教程，无游戏运行时依赖 |
+| [site](site/) | 可独立部署的静态首页、游戏入门和制谱手册，无游戏运行时依赖 |
 | [core-tests](tools/core-tests/) / [chart-editor-tests](tools/chart-editor-tests/) / [server-tests](tools/server-tests/) | 规则、编辑器和网络回归；真实数据库另跑专项 |
 | [工具索引](<tools/README.md>) | 测试、构建、发布和资产工具的命令、依赖与输出；工具不进入 APK |
 | [release](<release/>) / [schemas](<schemas/chart-format-v2/>) | 内容/签名/身份策略、资产来源和 v2 机器合同 |

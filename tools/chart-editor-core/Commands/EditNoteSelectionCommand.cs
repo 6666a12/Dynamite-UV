@@ -68,6 +68,14 @@ public sealed class EditNoteSelectionCommand : IEditorCommand
     {
         var indices = notes.Select(n => document.SelectedChart.Notes.FindIndex(old => old.Id == n.Id)).ToArray();
         if (indices.Any(i => i < 0)) throw new InvalidOperationException("Selection changed before command execution.");
-        for (var i = 0; i < notes.Length; i++) document.SelectedChart.Notes[indices[i]] = notes[i].Clone();
+        for (var i = 0; i < notes.Length; i++)
+        {
+            var replacement = notes[i].Clone();
+            document.SelectedChart.Notes[indices[i]] = replacement;
+            document.AttachNoteMutations(replacement);
+        }
+        // Replacing rows changes object identity while preserving IDs. Refresh the chart's
+        // ID index and make consumers rebuild any indexes that retain row references.
+        document.SelectedChart.MarkStructureChanged();
     }
 }

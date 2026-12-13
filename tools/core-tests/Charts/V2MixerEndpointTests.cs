@@ -1,4 +1,5 @@
 using DynamiteUniverse.Shared.Chart.V2;
+using DynamiteUniverse.Shared.Judge;
 using static CoreTests.CoreTestSupport;
 
 namespace CoreTests;
@@ -45,6 +46,22 @@ internal static class V2MixerEndpointTests
         Check(Reject(chart with { AudioOffsetSec = -.125 }, 1).Contains("at 0+1/10 maps before audio start", StringComparison.Ordinal),
             "Mixer head is the first checked judgement even when all subsequent ticks are after audio start");
 
+        foreach (var version in new[] { V2Format.FormatVersion, V2Format.MotionVersion })
+        {
+            var other = Mixer(head, Bar(59, 20));
+            var mixed = chart with { FormatVersion = version, NotesRight =
+                [other with { Id = "Mixer", Nodes = [other.Nodes.Single() with { Id = "other-tail" }] }] };
+            var runtime = V2RuntimeAdapter.Adapt(mixed);
+            var plan = JudgePlan.Build(runtime.RuntimeChart, JudgeSettings.ForPreset(JudgePreset.Hard));
+            var expected = mixed.AllNotes.SelectMany(item =>
+                V2MixerTicks.Enumerate((V2PathNote)item.Note).Select(tick =>
+                    (runtime.Metadata.BpmTimeline.ToSeconds(tick), item.Track, runtime.RuntimeIdsBySourceId[item.Note.Id])))
+                .OrderBy(item => item.Item1);
+            Check(plan.Units.Where(u => u.Category == ScoreCategory.MixerHolding)
+                    .Select(u => (u.Time, u.Track, u.NoteId)).SequenceEqual(expected) &&
+                plan.HeadlineUnitCount == V2SemanticValidator.CountMainJudgements(mixed),
+                $"v{version} Mixer ticks keep exact tempo, rail, identity, ties and count across tracks");
+        }
         var shortMixer = chart with { NotesLeft = [Mixer(head, Bar(11, 50))] };
         _ = Validate(shortMixer, .051);
         Check(V2SemanticValidator.CountMainJudgements(shortMixer) == 1,

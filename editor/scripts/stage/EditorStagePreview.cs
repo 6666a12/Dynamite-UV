@@ -13,7 +13,17 @@ public partial class EditorStagePreview : Control
     private readonly EditorStaticStageDisplay _staticDisplay;
     private readonly EditorPlacementOverlay _placementOverlay;
     private readonly EditorBarGuides _barGuides = new();
-    public void SetBarGuides(int left, int center, int right) => _barGuides.SetLevels(left, center, right);
+    public void SetBarGuides(int left, int center, int right)
+    {
+        _barGuides.SetLevels(left, center, right);
+        _authored.SetGuides(left, center, right);
+    }
+    private readonly EditorAuthoredCanvas _authored;
+    private readonly EditorStageClockReadout _clockReadout;
+    internal StageViewMode? ViewMode { get; private set; }
+    internal bool UsesAuthoredProjection => ViewMode is not null and not StageViewMode.Effects;
+    internal EditorAuthoredCanvas AuthoredCanvas => _authored;
+    internal EditorStageClockReadout ClockReadout => _clockReadout;
     private readonly Node2D _playbackRoot;
     private readonly EditorAutoPreview _autoPreview;
     private readonly Node2D _hudRoot;
@@ -32,7 +42,7 @@ public partial class EditorStagePreview : Control
     private bool _marqueeTimeValid = true;
     private EditorTrack _selectionTrack = EditorTrack.Center;
     private EditorMarqueeSelection.Candidate[] _marqueeCandidates = Array.Empty<EditorMarqueeSelection.Candidate>();
-    internal IReadOnlySet<int> MarqueePreview => _marquee.Preview;
+    internal IReadOnlySet<int> MarqueePreview => UsesAuthoredProjection ? _authored.MarqueePreview : _marquee.Preview;
     public event Action<IReadOnlySet<int>>? NotesBoxSelected;
     private IReadOnlyList<Note> _notes = Array.Empty<Note>();
     private IReadOnlySet<int> _selection = new HashSet<int>();
@@ -52,12 +62,22 @@ public partial class EditorStagePreview : Control
     private readonly Dictionary<long, (EditorPlacementVisual Visual, long Context)> _pendingPlacements = [];
     private Vector2? _placementPointer;
     private (bool FreeTime, double PositionStep, double WidthStep) _placementModifiers;
-    internal int PendingPlacementCount => _pendingPlacements.Count;
-    internal EditorPlacementVisual? PlacementPreview => _authoring.PlacementPreview;
-    internal void SetPlacementText(IReadOnlyDictionary<string, string> text) => _placementOverlay.SetText(text);
+    internal int PendingPlacementCount => ViewMode is null ? _pendingPlacements.Count : _authored.PendingCount;
+    internal EditorPlacementVisual? PlacementPreview => ViewMode is null ? _authoring.PlacementPreview : _authored.Placement;
+    internal void SetPlacementText(IReadOnlyDictionary<string, string> text)
+    {
+        _placementOverlay.SetText(text);
+        _authored.SetText(text);
+        _clockReadout.SetText(text);
+    }
+    internal void ReadClock(double second, double bar, double playerSpeed, double playbackRate) =>
+        _clockReadout.Sample(second, bar, playerSpeed, playbackRate);
+
+    internal void CompleteGeometry(long request, string? reason) => _authored.CompleteGeometry(request, reason);
 
     internal void RejectPlacement(long id, string reason)
     {
+        if (ViewMode is not null) { _authored.RejectPlacement(id, reason); return; }
         if (!_pendingPlacements.Remove(id, out var placement)) return;
         _placementOverlay.RemovePending(id);
         _authoring.RestoreRejectedTail(placement.Visual, placement.Context);
@@ -79,6 +99,7 @@ public partial class EditorStagePreview : Control
 
     public void CancelGesture()
     {
+        if (ViewMode is not null) { _authored.CancelGesture(); return; }
         _marquee.Cancel();
         if (_panOrigin is { } start)
         {
@@ -109,8 +130,10 @@ public partial class EditorStagePreview : Control
         }
     }
 
-    public bool HasActiveDrag => _authoring.HasActiveDrag || _marquee.Active;
-    internal bool CapturesPointer => _authoring.CapturesPointer || _marquee.Active;
+    public bool HasActiveDrag => ViewMode is null ? _authoring.HasActiveDrag || _marquee.Active : _authored.HasActiveGesture;
+    internal bool CapturesPointer => ViewMode is null ? _authoring.CapturesPointer || _marquee.Active : _authored.CapturesPointer;
+    internal void LoseNativePointer() { if (ViewMode is not null) _authored.LoseCapture(); }
+    internal void ClearNativeChartGestures() { if (ViewMode is not null) _authored.ClearChartGestures(); else CancelGesture(); }
 
     public EditorStagePreview()
     {
@@ -162,12 +185,30 @@ public partial class EditorStagePreview : Control
         _selectionOverlay = new Control { MouseFilter = MouseFilterEnum.Ignore, ZIndex = 10 };
         AddChild(_selectionOverlay);
         _selectionOverlay.Draw += DrawSelection;
+        _authored = new() { Name = "AuthoredCanvas", Visible = false };
+        AddChild(_authored);
+        _authored.NotePicked += (id, additive) => NotePressed?.Invoke(id, additive);
+        _authored.PathPicked += id => PathNotePicked?.Invoke(id);
+        _authored.BoxSelected += ids => NotesBoxSelected?.Invoke(ids);
+        _authored.PlaceRequested += intent => PlaceRequested?.Invoke(intent);
+        _authored.PathAddRequested += request => PathAddRequested?.Invoke(request);
+        _authored.PathMoveRequested += request => PathMoveRequested?.Invoke(request);
+        _authored.NoteMoveRequested += request => NoteMoveRequested?.Invoke(request);
+        _authored.NoteResizeRequested += request => NoteResizeRequested?.Invoke(request);
+        _authored.PanStarted += () => PanStarted?.Invoke();
+        _authored.PanCanceled += () => PanCanceled?.Invoke();
+        _authored.PanEnded += () => PanEnded?.Invoke();
+        _authored.PanTimeDelta += delta => PanTimeDelta?.Invoke(delta);
+        _authored.ContextRequested += point => ContextRequested?.Invoke(point);
+        _clockReadout = new() { Name = "StageClock", ZIndex = 25, Visible = false };
+        AddChild(_clockReadout);
         _hudRoot = new Node2D { Name = "EditorHud", ZIndex = 15 };
         AddChild(_hudRoot);
-        Resized += LayoutStage;
-        VisibilityChanged += RefreshStaticDisplay;
+        Resized += () => { LoseNativePointer(); LayoutStage(); };
+        VisibilityChanged += () => { if (!IsVisibleInTree()) LoseNativePointer(); RefreshStaticDisplay(); };
         MouseExited += () =>
         {
+            if (ViewMode is not null) { _authored.ClearPointer(); return; }
             if (CapturesPointer) return;
             _placementPointer = null;
             RefreshPlacementPreview();
@@ -186,16 +227,66 @@ public partial class EditorStagePreview : Control
     public override void _Ready()
     {
         _hud = new EditorPreviewHud(_hudRoot, () => PauseRequested?.Invoke(), () => TransportRequested?.Invoke());
-        GetViewport().SizeChanged += RefreshStaticDisplay; // Canvas stretch can change without a logical Control resize.
+        _hud.SetGamePreview(_gamePreview, UsesAuthoredProjection);
+        // Canvas stretch can change even without a logical Control resize.
+        GetViewport().SizeChanged += OnViewportSizeChanged;
         LayoutStage();
     }
 
-    public void SetHudChart(V2RuntimeAdapterResult chart, string title, string difficulty, int? level, double audioLength) =>
-        _hud?.SetChart(chart, title, difficulty, level, audioLength);
+    public override void _ExitTree() => GetViewport().SizeChanged -= OnViewportSizeChanged;
+
+    private void OnViewportSizeChanged()
+    {
+        LoseNativePointer();
+        RefreshStaticDisplay();
+    }
+
+    private (V2RuntimeAdapterResult Chart, string Title, string Difficulty, int? Level, double Duration)? _pendingHud;
+    public void SetHudChart(V2RuntimeAdapterResult chart, string title, string difficulty, int? level, double audioLength)
+    {
+        if (UsesAuthoredProjection) _pendingHud = (chart, title, difficulty, level, audioLength);
+        else
+        {
+            _pendingHud = null;
+            _hud?.SetChart(chart, title, difficulty, level, audioLength);
+        }
+    }
+
+    internal void SetStageView(StageViewMode mode)
+    {
+        if (ViewMode == mode) return;
+        _authored.SetView(mode); // Ends an old capture while the old projection is still installed.
+        ViewMode = mode;
+        _gamePreview = mode == StageViewMode.Effects;
+        _stageRoot.Visible = _gamePreview;
+        _authored.Visible = !_gamePreview;
+        _hudRoot.Visible = _gamePreview;
+        _clockReadout.Authored = !_gamePreview;
+        _clockReadout.QueueRedraw();
+        _clockReadout.Visible = true;
+        _barGuides.Hide(); _selectionOverlay.Hide(); _placementOverlay.Hide();
+        if (_gamePreview && _pendingHud is { } pending)
+            SetHudChart(pending.Chart, pending.Title, pending.Difficulty, pending.Level, pending.Duration);
+        _hud?.SetGamePreview(_gamePreview, UsesAuthoredProjection);
+        _scrubbing = false;
+        if (_gamePreview && _adapted is not null)
+            _autoPreview.Reset(_adapted, _currentTime, _playerSpeed);
+        SetPlaybackVisible(_gamePreview && _adapted is not null);
+        _autoPreview.SetPaused(!_gamePreview || !_playing);
+        _authored.SetClock(_currentBar);
+        LayoutStage();
+    }
+
+    internal void MaterializeEffects(V2RuntimeAdapterResult chart, double second)
+    {
+        if (_pendingHud is { } pending)
+            SetHudChart(chart, pending.Title, pending.Difficulty, pending.Level, pending.Duration);
+        SetChart(chart, preserveCurrentBar: true, second: second);
+    }
 
     public void SetGamePreview(bool enabled)
     {
-        if (_gamePreview == enabled) return;
+        if (ViewMode is not null || _gamePreview == enabled) return;
         CancelGesture();
         _gamePreview = enabled;
         _hud?.SetGamePreview(enabled);
@@ -210,11 +301,15 @@ public partial class EditorStagePreview : Control
         LayoutStage();
     }
 
-    public void SetPlacementAnchor(ExactBarTime? anchor) => _authoring.PlacementAnchor = anchor;
+    public void SetPlacementAnchor(ExactBarTime? anchor)
+    {
+        if (ViewMode is not null) _authored.SetAnchor(anchor);
+        else _authoring.PlacementAnchor = anchor;
+    }
 
     internal bool CyclePlacementCandidate(int direction)
     {
-        if (!_authoring.CyclePlacementCandidate(direction)) return false;
+        if (ViewMode is not null || !_authoring.CyclePlacementCandidate(direction)) return false;
         RefreshPlacementPreview(resolvePointer: false);
         return true;
     }
@@ -222,19 +317,22 @@ public partial class EditorStagePreview : Control
     public double CurrentBar
     {
         get => _currentBar;
-        set
-        {
-            _scrubbing = false;
-            _currentBar = value;
-            _currentTime = _metadata?.BpmTimeline.RuntimeSecondsAt(value) ?? value * 1.6;
-            // Assignments are discontinuities (seek/PAN/edit), never playback ticks.
-            if ((_playing || _gamePreview) && _adapted is not null) _autoPreview.Reset(_adapted, _currentTime, _playerSpeed);
-            SetPlaybackVisible(_playing || _gamePreview);
-            if (_gamePreview) _autoPreview.SetPaused(!_playing);
-            RefreshStaticDisplay();
-            RefreshPlacementPreview();
-            _selectionOverlay.QueueRedraw();
-        }
+        set => SetCurrentClock(_metadata?.BpmTimeline.RuntimeSecondsAt(value) ?? value * 1.6, value);
+    }
+
+    internal void SetCurrentClock(double second, double bar)
+    {
+        _scrubbing = false;
+        _currentBar = bar;
+        _currentTime = second;
+        if (UsesAuthoredProjection) { _authored.SetClock(bar); return; }
+        // Assignments are discontinuities (seek/PAN/edit), never playback ticks.
+        if ((_playing || _gamePreview) && _adapted is not null) _autoPreview.Reset(_adapted, second, _playerSpeed);
+        SetPlaybackVisible(_playing || _gamePreview);
+        if (_gamePreview) _autoPreview.SetPaused(!_playing);
+        RefreshStaticDisplay();
+        RefreshPlacementPreview();
+        _selectionOverlay.QueueRedraw();
     }
 
     private bool _objectSnap;
@@ -245,6 +343,7 @@ public partial class EditorStagePreview : Control
     public void SetAuthoring(string tool, V2NoteType type, EditorTrack track, double width, int gridDivisor,
         bool positionSnap = true)
     {
+        if (ViewMode is not null) { _authored.Configure(tool, type, width, gridDivisor, positionSnap); return; }
         _marquee.Cancel();
         _selectionTrack = track;
         _authoring.Configure(tool, type, track, width, gridDivisor, positionSnap);
@@ -255,6 +354,15 @@ public partial class EditorStagePreview : Control
     public void SetChart(V2RuntimeAdapterResult adapted, bool preserveCurrentBar = false, double? second = null,
         long appliedPlacementThrough = 0)
     {
+        if (ViewMode is not null)
+        {
+            _adapted = adapted;
+            _metadata = adapted.Metadata;
+            _authored.SetChart(adapted, preserveCurrentBar, appliedPlacementThrough);
+            var nativeBar = second is { } nativeTime ? _metadata.BpmTimeline.RuntimeBarAt(nativeTime) : preserveCurrentBar ? _currentBar : 0;
+            SetCurrentClock(second ?? _metadata.BpmTimeline.RuntimeSecondsAt(nativeBar), nativeBar);
+            return;
+        }
         _marquee.Cancel();
         _authoring.Cancel(keepPlacement: preserveCurrentBar);
         _authoring.ObserveAppliedPlacements(appliedPlacementThrough);
@@ -311,6 +419,7 @@ public partial class EditorStagePreview : Control
 
     public void SetPlaying(bool playing)
     {
+        if (UsesAuthoredProjection) { _playing = playing; _scrubbing = false; return; }
         if (playing && !_playbackVisible && _adapted is not null)
         {
             _autoPreview.Reset(_adapted, _currentTime, _playerSpeed);
@@ -328,6 +437,7 @@ public partial class EditorStagePreview : Control
         if (!_playing || _adapted is null) return;
         _currentTime = second;
         _currentBar = _adapted.Metadata.BpmTimeline.RuntimeBarAt(second);
+        if (UsesAuthoredProjection) { _authored.SetClock(_currentBar); return; }
         _autoPreview.Advance(second, delta);
         RefreshPlacementPreview();
         _selectionOverlay.QueueRedraw();
@@ -336,6 +446,7 @@ public partial class EditorStagePreview : Control
     public void ScrubTo(double second)
     {
         if (_adapted is null || second == _currentTime) return;
+        if (UsesAuthoredProjection) { SetCurrentClock(second, _adapted.Metadata.BpmTimeline.RuntimeBarAt(second)); return; }
         if (!_playbackVisible || second < _currentTime)
             _autoPreview.Reset(_adapted, Math.Min(second, _currentTime), _playerSpeed);
         if (second > _currentTime) _autoPreview.ScrubForward(second);
@@ -350,12 +461,13 @@ public partial class EditorStagePreview : Control
 
     public override void _Process(double delta)
     {
-        if (!_gamePreview && _authoring.Tool == "PLACE")
+        if (UsesAuthoredProjection) _authored.RefreshModifiers();
+        if (ViewMode is null && !_gamePreview && _authoring.Tool == "PLACE")
         {
             var modifiers = (Input.IsKeyPressed(Key.Z), _authoring.PositionStep, _authoring.WidthStep);
             if (modifiers != _placementModifiers) RefreshPlacementPreview();
         }
-        if (_hud is not null)
+        if (_hud is not null && !UsesAuthoredProjection)
         {
             _hud.Playing = _playing;
             _hud.Update(_currentTime, delta, _renderer);
@@ -366,7 +478,7 @@ public partial class EditorStagePreview : Control
         _selectionOverlay.QueueRedraw();
     }
 
-    public void SuspendPlayback(bool suspended) => _autoPreview.SetPaused(suspended || (!_playing && !_scrubbing));
+    public void SuspendPlayback(bool suspended) => _autoPreview.SetPaused(UsesAuthoredProjection || suspended || (!_playing && !_scrubbing));
 
     private void SetPlaybackVisible(bool visible)
     {
@@ -378,6 +490,7 @@ public partial class EditorStagePreview : Control
     public void SetSelection(IReadOnlySet<int> selection)
     {
         _selection = selection;
+        _authored.SetSelection(selection);
         _selectionOverlay.QueueRedraw();
     }
 
@@ -387,6 +500,7 @@ public partial class EditorStagePreview : Control
 
     private void RefreshPlacementPreview(bool resolvePointer = true)
     {
+        if (ViewMode is not null) return;
         _barGuides.SetClock(_metadata, _currentTime, _playerSpeed);
         _authoring.PlacementUsesPlaybackProjection = _playbackVisible;
         if (!_gamePreview && _authoring.Tool == "PLACE" && _metadata is { } metadata)
@@ -409,7 +523,7 @@ public partial class EditorStagePreview : Control
 
     private void RefreshStaticDisplay()
     {
-        if (_metadata is null) return;
+        if (ViewMode is not null || _metadata is null) return;
         // ClipContents clips the entire Control, not the inner 16:9 design rectangle. Use
         // the actual renderer-to-Control transform including both PAN axes and the 40px rail offset.
         var visible = !_playbackVisible && IsVisibleInTree() && Size.X > 0 && Size.Y > 0;
@@ -436,6 +550,11 @@ public partial class EditorStagePreview : Control
         _stageRect = new Rect2((Size - stageSize) * .5f, stageSize);
         _hudRoot.Position = _stageRect.Position;
         _hudRoot.Scale = Vector2.One * scale;
+        _authored.Position = _stageRect.Position;
+        _authored.Scale = Vector2.One * scale;
+        _clockReadout.Position = _stageRect.Position;
+        _clockReadout.Size = new Vector2(EditorAuthoredProjection.DesignWidth, EditorAuthoredProjection.DesignHeight);
+        _clockReadout.Scale = Vector2.One * scale;
         _stageRoot.Position = _stageRect.Position + (_gamePreview ? Vector2.Zero : new Vector2(_panOffsetX * scale, _panOffsetY * scale));
         _stageRoot.Scale = Vector2.One * scale;
         var visibleStage = scale > 0 ? new Rect2(-_stageRoot.Position / scale - _renderer.Position, Size / scale) : default;
@@ -469,7 +588,8 @@ public partial class EditorStagePreview : Control
         return bounds is { } rect && clip.Intersects(rect) ? rect : null;
     }
 
-    internal Rect2? SelectionBounds(Note note) => SelectableBounds(note)?.Grow(10);
+    internal Rect2? SelectionBounds(Note note) => ViewMode is null ? SelectableBounds(note)?.Grow(10) :
+        UsesAuthoredProjection ? _authored.BodyOf(note.Id) : null;
 
     private void DrawSelection()
     {
@@ -680,14 +800,21 @@ public partial class EditorStagePreview : Control
 
     public void HandlePointerInput(InputEvent input, bool viewportCoordinates = false)
     {
-        if (_metadata is null || _gamePreview) return;
+        if (_metadata is null || ViewMode is null && _gamePreview) return;
         if (input is InputEventMouseButton { Pressed: true } wheel &&
             wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
             if (!CapturesPointer)
             {
-                if (_authoring.Tool == "PLACE") _placementPointer = viewportCoordinates
+                var localWheel = viewportCoordinates
                     ? GetGlobalTransformWithCanvas().AffineInverse() * wheel.Position : wheel.Position;
+                if (ViewMode is null && _authoring.Tool == "PLACE") _placementPointer = localWheel;
+                else if (UsesAuthoredProjection && _stageScale > 0 &&
+                    _authored.ObserveWheel((localWheel - _stageRect.Position) / _stageScale, wheel))
+                {
+                    AcceptEvent();
+                    return;
+                }
                 WheelSteps?.Invoke((wheel.ButtonIndex == MouseButton.WheelDown ? 1d : -1d) * wheel.Factor *
                     (WheelReversed ? -1d : 1d));
             }
@@ -708,6 +835,18 @@ public partial class EditorStagePreview : Control
             _ => null,
         };
         if (localPosition is not { } position || _stageScale <= 0) return;
+        if (ViewMode is not null)
+        {
+            if (ViewMode == StageViewMode.Effects && input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+            {
+                if (HasActiveDrag) CancelGesture();
+                else ContextRequested?.Invoke(position);
+                AcceptEvent();
+            }
+            else if (UsesAuthoredProjection && _authored.Handle(input, (position - _stageRect.Position) / _stageScale, position) && IsInsideTree())
+                AcceptEvent();
+            return;
+        }
         if (input is InputEventMouseMotion or InputEventMouseButton { ButtonIndex: MouseButton.Left })
         {
             _placementPointer = IsPointerInside(position) ? position : null;

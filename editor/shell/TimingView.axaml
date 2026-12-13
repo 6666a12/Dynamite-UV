@@ -32,7 +32,7 @@
     <Style Selector="ListBox.timing-events ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="#1C3955" />
     </Style>
-    <Style Selector="TextBox.invalid, ComboBox.invalid, NumericUpDown.invalid /template/ TextBox">
+    <Style Selector="TextBox.invalid, ComboBox.invalid">
       <Setter Property="BorderBrush" Value="{DynamicResource Pink}" />
     </Style>
   </UserControl.Styles>
@@ -43,6 +43,7 @@
         <TextBlock Grid.Column="1" x:Name="PlayheadCaption" Classes="cyan" FontSize="11" VerticalAlignment="Center" />
       </Grid>
       <Border Height="1" Background="{DynamicResource Line}" />
+      <TextBlock Classes="caption" Text="{local:Tr Edit.Keys}" TextWrapping="Wrap" />
       <StackPanel Spacing="8">
         <StackPanel Orientation="Horizontal" Spacing="4">
           <TextBlock Classes="section" Text="{local:Tr Timing.OffsetTitle}" VerticalAlignment="Center" />
@@ -52,11 +53,8 @@
         <TextBlock Classes="caption" Text="{local:Tr Timing.OffsetScope}" TextWrapping="Wrap" />
         <StackPanel Spacing="4">
           <TextBlock Classes="eyebrow" Text="{local:Tr Timing.OffsetValue}" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBox x:Name="OffsetMsInput" Classes="workbench-field" PlaceholderText="+0" VerticalAlignment="Stretch" />
-            <Button x:Name="OffsetApplyButton" Grid.Column="1" Classes="secondary" Content="{local:Tr Timing.OffsetApply}"
-                    VerticalAlignment="Stretch" Click="ApplyOffset" />
-          </Grid>
+          <TextBox x:Name="OffsetMsInput" Classes="workbench-field" PlaceholderText="+0"
+                   AutomationProperties.Name="{local:Tr Timing.OffsetValue}" />
           <TextBlock x:Name="OffsetError" Classes="pink" FontSize="12" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
         </StackPanel>
       </StackPanel>
@@ -104,15 +102,12 @@
           <TextBlock Grid.Column="1" Classes="eyebrow" Text="{local:Tr Timing.BpmLabel}" />
           <TextBox Grid.Row="1" x:Name="BpmTimeValue" Classes="workbench-field" PlaceholderText="{local:Tr Timing.TimePlaceholder}"
                    AutomationProperties.Name="{local:Tr Timing.TimeLabel}" />
-          <NumericUpDown Grid.Row="1" Grid.Column="1" x:Name="BpmValueInput" Classes="workbench-field" Increment="0.5" FormatString="G"
-                         AutomationProperties.Name="{local:Tr Timing.BpmLabel}" />
+          <TextBox Grid.Row="1" Grid.Column="1" x:Name="BpmValueInput" Classes="workbench-field"
+                   AutomationProperties.Name="{local:Tr Timing.BpmLabel}" />
         </Grid>
         <TextBlock x:Name="BpmBaseLocked" Classes="caption" Text="{local:Tr Timing.BaseLocked}" TextWrapping="Wrap" IsVisible="False" />
         <TextBlock x:Name="BpmError" Classes="pink" FontSize="12" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-          <Button x:Name="DeleteBpmButton" Content="{local:Tr Timing.Delete}" Classes="danger" Click="DeleteBpm" />
-          <Button x:Name="ApplyBpmButton" Grid.Column="2" Content="{local:Tr Timing.Apply}" Classes="primary" Click="ApplyBpm" />
-        </Grid>
+        <Button x:Name="DeleteBpmButton" Content="{local:Tr Timing.Delete}" Classes="danger" HorizontalAlignment="Left" Click="DeleteBpm" />
       </StackPanel>
     </ScrollViewer>
 
@@ -155,8 +150,8 @@
         <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
           <TextBlock Classes="eyebrow" Text="{local:Tr Timing.ValueLabel}" />
           <TextBlock Grid.Column="1" Classes="eyebrow" Text="{local:Tr Timing.CurveLabel}" />
-          <NumericUpDown Grid.Row="1" x:Name="ScrollValueInput" Classes="workbench-field" Maximum="64" Increment="0.05"
-                         FormatString="G" Value="1" VerticalAlignment="Stretch" AutomationProperties.Name="{local:Tr Timing.ValueLabel}" />
+          <TextBox Grid.Row="1" x:Name="ScrollValueInput" Classes="workbench-field" Text="1"
+                   VerticalAlignment="Stretch" AutomationProperties.Name="{local:Tr Timing.ValueLabel}" />
           <ComboBox Grid.Row="1" Grid.Column="1" x:Name="ScrollCurveChoice" Classes="localized workbench-field" SelectedIndex="1"
                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.Name="{local:Tr Timing.CurveLabel}">
             <ComboBoxItem Tag="None" Content="{local:Tr Timing.CurveNone}" />
@@ -177,10 +172,7 @@
         <local:CustomCurveEditor x:Name="ScrollFormula" />
         <TextBlock x:Name="ScrollBaseLocked" Classes="caption" Text="{local:Tr Timing.BaseLocked}" TextWrapping="Wrap" IsVisible="False" />
         <TextBlock x:Name="ScrollError" Classes="pink" FontSize="12" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-          <Button x:Name="DeleteScrollButton" Content="{local:Tr Timing.Delete}" Classes="danger" Click="DeleteScroll" />
-          <Button x:Name="ApplyScrollButton" Grid.Column="2" Content="{local:Tr Timing.Apply}" Classes="primary" Click="ApplyScroll" />
-        </Grid>
+        <Button x:Name="DeleteScrollButton" Content="{local:Tr Timing.Delete}" Classes="danger" HorizontalAlignment="Left" Click="DeleteScroll" />
       </StackPanel>
     </ScrollViewer>
   </Grid>

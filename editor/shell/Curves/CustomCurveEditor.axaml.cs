@@ -11,7 +11,8 @@ public sealed partial class CustomCurveEditor : UserControl
 {
     private const string Custom = "Custom";
     private readonly record struct Target(EditorEntityKey Chart, EditorEntityKey Point);
-    private sealed record Draft(string Choice, string Expr, string ChartId, string PointLabel, string? ApplyError = null);
+    private sealed record Draft(string Choice, string Expr, string ChartId, string PointLabel,
+        (string Choice, string Expr) Baseline, bool Dirty, bool ProtectFormula, string? ApplyError = null);
     private readonly Dictionary<Target, Draft> _drafts = [];
     private readonly IWorkbenchLocalizer _text = WorkbenchLocalizer.Shared;
     private readonly TextBox _input;
@@ -27,13 +28,21 @@ public sealed partial class CustomCurveEditor : UserControl
     private bool _binding;
     internal bool Locked { get; set; }
     internal event Action? DraftsChanged;
-    internal bool HasDraft => _drafts.Count != 0;
+    internal TextBox Input => _input;
+    internal bool HasDraft => _drafts.Values.Any(draft => draft.ProtectFormula);
+    internal bool HasSubmissionDraft => _drafts.Values.Any(draft => draft.Dirty);
+    internal void DiscardSubmissionDrafts()
+    {
+        if (_drafts.Count == 0) return;
+        _drafts.Clear(); Notify(); Restore();
+    }
     internal string? PendingLocation
     {
         get
         {
             foreach (var (target, draft) in _drafts)
             {
+                if (!draft.ProtectFormula) continue;
                 // Resolve the current chart ID even when the draft is hidden during a rename.
                 var chart = _document?.Charts.FirstOrDefault(c => c.Key == target.Chart);
                 return $"{chart?.Id ?? draft.ChartId} / {draft.PointLabel}";
@@ -51,7 +60,7 @@ public sealed partial class CustomCurveEditor : UserControl
         _notice = this.FindControl<TextBlock>("FormulaNotice")!;
         _discard = this.FindControl<Button>("DiscardFormula")!;
         _input.PropertyChanged += (_, e) => { if (!_binding && e.Property == TextBox.TextProperty && _target.HasValue && _chosen == Custom) Change(_chosen, _input.Text ?? ""); };
-        _discard.Click += (_, _) => { if (_target is { } t && _drafts.Remove(t)) { Notify(); Restore(); } };
+        _discard.Click += (_, _) => Revert();
         AttachedToVisualTree += (_, _) => { _text.LanguageChanged += RenderState; RenderState(); };
         DetachedFromVisualTree += (_, _) => _text.LanguageChanged -= RenderState;
         IsVisible = false;
@@ -69,11 +78,16 @@ public sealed partial class CustomCurveEditor : UserControl
 
     internal void ShowTarget(EditorDocument? doc, EditorEntityKey? key, string? point, string originalChoice, string? originalExpr)
     {
-        if (!ReferenceEquals(doc, _document)) { _drafts.Clear(); _document = doc; }
-        _target = doc is not null && key is { } id ? new(doc.SelectedChart.Key, id) : null;
+        var documentChanged = !ReferenceEquals(doc, _document);
+        var dropped = documentChanged && _drafts.Count != 0;
+        if (documentChanged) { _drafts.Clear(); _document = doc; }
+        Target? target = doc is not null && key is { } id ? new(doc.SelectedChart.Key, id) : null;
+        if (documentChanged || target != _target) _previewExpr = null;
+        _target = target;
         _pointLabel = point ?? "";
         _originalChoice = originalChoice; _originalExpr = originalExpr ?? "t";
         Restore();
+        if (dropped) Notify();
     }
 
     private void Restore()
@@ -96,30 +110,37 @@ public sealed partial class CustomCurveEditor : UserControl
         if (Locked) { Restore(); return; }
         var target = _target!.Value;
         _chosen = choice; _expr = expr;
+        var draft = _drafts.GetValueOrDefault(target);
         if (_chosen == _originalChoice && _expr == _originalExpr) _drafts.Remove(target);
-        else if (choice == Custom || _originalChoice == Custom || _drafts.ContainsKey(target)) _drafts[target] = new(choice, expr, _document!.SelectedChartId, _pointLabel);
+        else _drafts[target] = Capture(draft, null);
         Notify(); RenderState();
+    }
+
+    private Draft Capture(Draft? previous, string? error)
+    {
+        var dirty = previous?.Dirty == true || (_chosen, _expr) != (_originalChoice, _originalExpr);
+        return new(_chosen, _expr, _document!.SelectedChartId, _pointLabel, previous?.Baseline ?? (_originalChoice, _originalExpr), dirty,
+            dirty && (previous?.ProtectFormula == true || _chosen == Custom || _originalChoice == Custom), error);
     }
 
     private void RenderState()
     {
         var custom = _target.HasValue && _chosen == Custom;
-        _discard.IsVisible = _target is { } t && _drafts.ContainsKey(t);
+        var draft = _target is { } t ? _drafts.GetValueOrDefault(t) : null;
+        _discard.IsVisible = draft?.ProtectFormula == true;
         this.FindControl<StackPanel>("FormulaFields")!.IsVisible = custom;
-        IsVisible = custom || _discard.IsVisible;
-        if (!custom) return;
-        if (_previewExpr != _expr)
+        if (custom && _previewExpr != _expr)
         {
             _previewExpr = _expr;
             // Reopening an existing formula uses its chart's verified table; new text is a draft.
             try { _plot.Show(_document!.SelectedChart.CurveCache.Resolve(_expr)); _error = null; }
             catch (FormatException ex) { _plot.Show(null); _error = ex.Message; }
         }
-        var curve = _plot.Curve;
-        var applyError = _target is { } target ? _drafts.GetValueOrDefault(target)?.ApplyError : null;
-        _notice.Text = (_error ?? applyError) is { } message ? _text.Format("Curve.Invalid", message) :
-            curve is not null && (curve.Minimum < 0 || curve.Maximum > 1) ? _text.Format("Curve.Overshoot", curve.Minimum, curve.Maximum) : "";
+        var curve = custom ? _plot.Curve : null;
+        _notice.Text = custom && _error is { } parseError ? _text.Format("Curve.Invalid", parseError) : draft?.ApplyError ??
+            (curve is not null && (curve.Minimum < 0 || curve.Maximum > 1) ? _text.Format("Curve.Overshoot", curve.Minimum, curve.Maximum) : "");
         _notice.IsVisible = !string.IsNullOrEmpty(_notice.Text);
+        IsVisible = custom || _discard.IsVisible || _notice.IsVisible;
     }
 
     // Add can copy the current inputs but does not own this target's draft or diagnostics.
@@ -132,22 +153,37 @@ public sealed partial class CustomCurveEditor : UserControl
 
     internal void Submit(Func<string?, string?> apply)
     {
-        if (!TryReadInput(out var expression)) return;
+        if (Locked || !TryReadInput(out var expression)) return;
         var target = _target;
-        // The command can refresh/reselect the panel synchronously. Capture the submitting owner first.
-        var submitted = expression is null ? null : new Draft(_chosen, expression, _document!.SelectedChartId, _pointLabel);
-        if (apply(expression) is { } error)
+        // The callback may refresh/reselect synchronously. Capture the submitting owner first.
+        var draft = target is { } t ? _drafts.GetValueOrDefault(t) : null;
+        var submitted = target.HasValue ? Capture(draft, null) : null;
+        if (draft is not null && draft.Baseline != (_originalChoice, _originalExpr))
         {
-            if (submitted is not null && target is { } rejected) { _drafts[rejected] = submitted with { ApplyError = error }; Notify(); RenderState(); }
+            StoreError(target, submitted, _text["Edit.Stale"]);
             return;
         }
-        if (target is { } t && _drafts.Remove(t)) { Notify(); Restore(); }
+        if (apply(expression) is { } error) { StoreError(target, submitted, error); return; }
+        if (target is { } owner && _drafts.Remove(owner)) { Notify(); Restore(); }
+    }
+
+    private void StoreError(Target? target, Draft? submitted, string error)
+    {
+        if (submitted is null || target is not { } owner) return;
+        _drafts[owner] = submitted with { ApplyError = error };
+        Notify(); RenderState();
+    }
+
+    internal void Revert()
+    {
+        if (_target is { } target && _drafts.Remove(target)) { Notify(); Restore(); }
     }
 
     internal void DiscardAll()
     {
-        if (_drafts.Count == 0) return;
-        _drafts.Clear(); Notify(); Restore();
+        if (!HasDraft) return;
+        foreach (var key in _drafts.Where(pair => pair.Value.ProtectFormula).Select(pair => pair.Key).ToArray()) _drafts.Remove(key);
+        Notify(); Restore();
     }
 
     private void Notify() { Revision++; DraftsChanged?.Invoke(); }

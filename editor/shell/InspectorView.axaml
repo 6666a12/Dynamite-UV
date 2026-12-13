@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:DynamiteUniverse.Editor.Shell"
-             xmlns:animations="clr-namespace:SukiUI.ControlsAnimation;assembly=SukiUI"
              x:Class="DynamiteUniverse.Editor.Shell.InspectorView" Classes="workbench-sidebar">
   <ScrollViewer Padding="14,12" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="16">
@@ -10,6 +9,7 @@
       <StackPanel Spacing="4">
         <TextBlock x:Name="NoteTitle" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock x:Name="NoteMeta" Classes="cyan" FontSize="12" TextWrapping="Wrap" IsVisible="False" />
+        <TextBlock x:Name="EditKeyHint" Classes="caption" Text="{local:Tr Edit.Keys}" TextWrapping="Wrap" IsVisible="False" />
       </StackPanel>
       <StackPanel x:Name="IdentityPanel" Spacing="6" IsVisible="False">
         <StackPanel Spacing="2">
@@ -39,24 +39,22 @@
           <TextBlock Classes="section" Text="{local:Tr Inspector.GeometrySection}" />
           <StackPanel Spacing="4">
             <TextBlock Classes="eyebrow" Text="{local:Tr Inspector.BarTime}" />
-            <TextBox x:Name="BarTimeValue" Classes="workbench-field" />
+            <TextBox x:Name="BarTimeValue" AutomationProperties.Name="{local:Tr Inspector.BarTime}" Classes="workbench-field" />
           </StackPanel>
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
             <TextBlock Classes="eyebrow" Text="{local:Tr Inspector.Width}" />
             <TextBlock Grid.Column="1" Classes="eyebrow" Text="{local:Tr Inspector.Position}" />
-            <TextBox Grid.Row="1" x:Name="WidthValue" Classes="workbench-field" />
-            <TextBox Grid.Row="1" Grid.Column="1" x:Name="PositionValue" Classes="workbench-field" />
+            <TextBox Grid.Row="1" x:Name="WidthValue" AutomationProperties.Name="{local:Tr Inspector.Width}" Classes="workbench-field" />
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="PositionValue" AutomationProperties.Name="{local:Tr Inspector.Position}" Classes="workbench-field" />
           </Grid>
-          <Button x:Name="ApplyGeometryButton" Content="{local:Tr Inspector.ApplyGeometry}" Classes="primary"
-                  HorizontalAlignment="Stretch" animations:SukiPressMotion.Enable="True" Click="ApplyGeometry" />
-          <TextBlock x:Name="GeometryError" Classes="caption" TextWrapping="Wrap" IsVisible="False" />
+          <TextBlock x:Name="GeometryError" Classes="pink" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
         </StackPanel>
         <StackPanel x:Name="KindPanel" Spacing="8" IsVisible="False">
           <TextBlock Classes="section" Text="{local:Tr Inspector.KindSection}" />
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
             <TextBlock Classes="eyebrow" Text="{local:Tr Inspector.NoteType}" />
             <TextBlock Grid.Column="1" Classes="eyebrow" Text="{local:Tr Inspector.Track}" />
-            <ComboBox Grid.Row="1" x:Name="NoteTypeChoice" Classes="localized workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch">
+            <ComboBox Grid.Row="1" x:Name="NoteTypeChoice" AutomationProperties.Name="{local:Tr Inspector.NoteType}" Classes="localized workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch">
               <ComboBoxItem Content="{local:Tr Inspector.Tap}" />
               <ComboBoxItem Content="{local:Tr Inspector.Drag}" />
               <ComboBoxItem Content="{local:Tr Inspector.ExTap}" />
@@ -65,20 +63,19 @@
               <ComboBoxItem Content="{local:Tr Inspector.Mine}" />
               <ComboBoxItem Content="{local:Tr Inspector.BarLine}" />
             </ComboBox>
-            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="TrackChoice" Classes="localized workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch">
+            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="TrackChoice" AutomationProperties.Name="{local:Tr Inspector.Track}" Classes="localized workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch">
               <ComboBoxItem Content="{local:Tr Inspector.LeftStage}" />
               <ComboBoxItem Content="{local:Tr Inspector.CenterStage}" />
               <ComboBoxItem Content="{local:Tr Inspector.RightStage}" />
             </ComboBox>
           </Grid>
-          <Button x:Name="ApplyNoteKindButton" Content="{local:Tr Inspector.ApplyNoteKind}" Classes="secondary"
-                  HorizontalAlignment="Stretch" animations:SukiPressMotion.Enable="True" Click="ApplyNoteKind" />
+          <TextBlock x:Name="NoteKindError" Classes="pink" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
         </StackPanel>
         <StackPanel x:Name="SinglePathPanel" Spacing="8" IsVisible="False">
           <TextBlock Classes="section" Text="{local:Tr Inspector.PathSection}" />
           <StackPanel x:Name="CurvePanel" Spacing="4" IsVisible="False">
             <TextBlock Classes="eyebrow" Text="{local:Tr Inspector.PathCurve}" />
-            <ComboBox x:Name="CurveChoice" Classes="localized workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch">
+            <ComboBox x:Name="CurveChoice" AutomationProperties.Name="{local:Tr Inspector.PathCurve}" Classes="localized workbench-field" SelectedIndex="0" HorizontalAlignment="Stretch">
               <ComboBoxItem Tag="Linear" Content="{local:Tr Inspector.Linear}" />
               <ComboBoxItem Tag="Hold" Content="{local:Tr Inspector.Hold}" />
               <ComboBoxItem Tag="EaseInQuad" Content="{local:Tr Inspector.EaseInQuad}" />
@@ -94,13 +91,12 @@
               <ComboBoxItem Tag="Custom" Content="{local:Tr Curve.Custom}" />
             </ComboBox>
             <local:CustomCurveEditor x:Name="PathFormula" />
-            <Button x:Name="ApplyCurveButton" Content="{local:Tr Inspector.ApplyCurve}" Classes="secondary" HorizontalAlignment="Stretch" Click="ApplyCurve" />
           </StackPanel>
           <TextBlock x:Name="TailCurveState" Classes="caption" Text="{local:Tr Inspector.TailNoOutgoing}" TextWrapping="Wrap" IsVisible="False" />
           <StackPanel x:Name="HoldJudgePanel" Spacing="4" IsVisible="False">
             <TextBlock Classes="eyebrow" Text="{local:Tr Inspector.HoldJudge}" />
             <CheckBox x:Name="HoldJudgeValue" Content="{local:Tr Inspector.HoldJudgeHint}" />
-            <Button x:Name="ApplyHoldJudgeButton" Content="{local:Tr Inspector.ApplyHoldJudge}" HorizontalAlignment="Stretch" Click="ApplyHoldJudge" />
+            <TextBlock x:Name="HoldJudgeError" Classes="pink" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
           </StackPanel>
           <StackPanel x:Name="HoldTailJudgeState" Spacing="4" IsVisible="False">
             <TextBlock Classes="eyebrow" Text="{local:Tr Inspector.HoldJudge}" />
@@ -113,11 +109,10 @@
         <TextBlock Classes="section" Text="{local:Tr Inspector.SpeedSection}" />
         <StackPanel Spacing="4">
           <TextBlock Classes="eyebrow" Text="{local:Tr Inspector.ScrollSpeed}" />
-          <NumericUpDown x:Name="SpeedValue" Classes="workbench-field" Minimum="0.05" Maximum="4" Increment="0.05" Value="1.0" FormatString="0.00" />
+          <TextBox x:Name="SpeedValue" Classes="workbench-field" AutomationProperties.Name="{local:Tr Inspector.ScrollSpeed}" />
           <TextBlock x:Name="ParentSpeedHint" Classes="caption" Text="{local:Tr Inspector.ParentSpeedHint}" TextWrapping="Wrap" IsVisible="False" />
         </StackPanel>
-        <Button Content="{local:Tr Inspector.ApplySpeed}" Classes="secondary" HorizontalAlignment="Stretch"
-                animations:SukiPressMotion.Enable="True" Click="ApplySpeed" />
+        <TextBlock x:Name="SpeedError" Classes="pink" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" IsVisible="False" />
       </StackPanel>
       <Expander x:Name="ExistingBatchTools" HorizontalContentAlignment="Stretch" IsVisible="False">
         <Expander.Header>

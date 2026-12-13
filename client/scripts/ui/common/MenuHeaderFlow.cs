@@ -11,7 +11,6 @@ internal sealed partial class MenuHeaderFlow : Control
     private readonly ShaderMaterial _material = new();
     private readonly float[] _quietStrength = new float[3];
     private readonly Vector4[] _quietAreas = new Vector4[3];
-    private bool _pageActive = true;
     private bool _animating;
     private UiMotionMode? _appliedMotionMode;
 
@@ -58,12 +57,6 @@ internal sealed partial class MenuHeaderFlow : Control
         }
     }
 
-    internal void SetPageActive(bool active)
-    {
-        _pageActive = active;
-        RefreshMotion();
-    }
-
     public override void _Process(double delta)
     {
         RefreshMotion();
@@ -88,7 +81,7 @@ internal sealed partial class MenuHeaderFlow : Control
             _appliedMotionMode = next;
             _material.SetShaderParameter("flowing", next == UiMotionMode.Full);
         }
-        var animate = IsVisibleInTree() && GetWindow().HasFocus() && _pageActive &&
+        var animate = IsVisibleInTree() && GetWindow().HasFocus() &&
             next == UiMotionMode.Full && !Engine.IsEditorHint();
         if (_animating == animate) return;
         _animating = animate;

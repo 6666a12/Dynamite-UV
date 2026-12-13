@@ -99,6 +99,7 @@ public sealed partial class MainWindow
                 });
                 return result; // SavePackage refreshes only after a successful write.
             }
+            if (BlockUnsubmittedReplacement()) return null;
             var mode = choice == DiskChoice.Reload ? EditorConflictResolution.ReloadDisk : EditorConflictResolution.Merge;
             await _curves.ReplaceDocument(() => _session.ResolveDiskReviewAsync(change.Review, mode));
             var message = _text[choice == DiskChoice.Merge ? "Conflict.Merged" : "Conflict.Reloaded"];

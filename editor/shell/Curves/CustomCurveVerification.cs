@@ -30,6 +30,7 @@ internal static class CustomCurveVerification
         try
         {
             w.Show(); await w.OpenPackageForVerification(pack); Dispatcher.UIThread.RunJobs();
+            RegularEditVerification.ActivateTiming(w);
             w.StageEventForVerification("ready", "{\"hwnd\":0}");
             var doc = w.CurrentDocument!; var version = doc.ChangeVersion;
             var timing = w.Timing; var inspector = w.GetVisualDescendants().OfType<InspectorView>().Single();
@@ -39,7 +40,7 @@ internal static class CustomCurveVerification
             var plot = scroll.FindControl<CurvePlot>("PreviewPlot")!; var notice = scroll.FindControl<TextBlock>("FormulaNotice")!;
             Scroll(Bar(2)); check("Custom: tail Scroll has no outgoing editor", !sc.IsEnabled && !scroll.IsVisible);
             Scroll(Bar(0)); var originalPreset = Tag(sc); Choose(sc, "Custom"); expr.Text = "unknown(t)";
-            Click(timing, "ApplyScrollButton");
+            RegularEditVerification.Press(expr);
             check("Custom: invalid text shows a compiler diagnostic and does not execute a command", doc.ChangeVersion == version && scroll.IsVisible && notice.IsVisible && plot.Curve is null);
             w.SelectNoteForVerification("ribbon");
             check("Custom: original Smooth stays selected; Custom follows Smooth in the path menu", Tag(pc) == "Smooth" && !ribbon.IsVisible && pc.Items.OfType<ComboBoxItem>().Last().Tag as string == "Custom");
@@ -77,18 +78,18 @@ internal static class CustomCurveVerification
             w.ShortcutForVerification(Key.Z, KeyModifiers.Control); Scroll(Bar(0));
             check("Custom: returning to the source after undo Add restores its editable draft", doc.SelectedChart.ScrollSpeeds.Count == 2 && expr.Text == Rebound && scroll.FindControl<Button>("DiscardFormula")!.IsVisible);
             version = doc.ChangeVersion;
-            Click(timing, "ApplyScrollButton");
-            check("Custom: Scroll Apply commits the formula exactly once", doc.ChangeVersion == version + 1 && doc.SelectedChart.ScrollSpeeds[0].CustomExpr == Rebound && !w.FindControl<Button>("DiscardFormulaDrafts")!.IsVisible);
+            RegularEditVerification.Press(expr);
+            check("Custom: Scroll Enter commits the formula exactly once", doc.ChangeVersion == version + 1 && doc.SelectedChart.ScrollSpeeds[0].CustomExpr == Rebound && !w.FindControl<Button>("DiscardFormulaDrafts")!.IsVisible);
             w.ShortcutForVerification(Key.Z, KeyModifiers.Control);
             check("Custom: one undo restores the original scroll without a stale draft", doc.SelectedChart.ScrollSpeeds[0].CustomExpr is null && !scroll.IsVisible);
             w.ShortcutForVerification(Key.Y, KeyModifiers.Control);
             w.SelectNoteForVerification("ribbon"); Choose(pc, "Custom"); pathExpr.Text = Rebound;
-            version = doc.ChangeVersion; Click(inspector, "ApplyCurveButton");
-            check("Custom: actual negative width rejects Apply without discarding the entered formula", version == doc.ChangeVersion && pathExpr.Text == Rebound && ribbon.PendingLocation is not null);
-            pathExpr.Text = "t^1.5"; Click(inspector, "ApplyCurveButton");
+            version = doc.ChangeVersion; RegularEditVerification.Press(pathExpr);
+            check("Custom: actual negative width rejects Enter without discarding the entered formula", version == doc.ChangeVersion && pathExpr.Text == Rebound && ribbon.PendingLocation is not null);
+            pathExpr.Text = "t^1.5"; RegularEditVerification.Press(pathExpr);
             check("Custom: Inspector stores fractional power on the head", doc.SelectedChart.Notes.Single(n => n.Id == "ribbon").CustomExpr == "t^1.5" && ribbon.PendingLocation is null);
             w.StageEventForVerification("selection", "{\"ids\":[\"knee\"],\"nodeId\":\"knee\",\"parentId\":\"ribbon\"}");
-            Choose(pc, "Custom"); pathExpr.Text = Rebound; Click(inspector, "ApplyCurveButton");
+            Choose(pc, "Custom"); pathExpr.Text = Rebound; RegularEditVerification.Press(pathExpr);
             w.StageEventForVerification("selection", "{\"ids\":[\"tip\"],\"nodeId\":\"tip\",\"parentId\":\"ribbon\"}");
             check("Custom: independent node expression; tail remains disabled", doc.SelectedChart.Notes.Single(n=>n.Id=="ribbon").Nodes[0].CustomExpr == Rebound && !pc.IsEnabled && !ribbon.IsVisible);
             var cancelled = w.SavePackageForVerification(); Respond("CancelCurveUpgrade"); await cancelled;

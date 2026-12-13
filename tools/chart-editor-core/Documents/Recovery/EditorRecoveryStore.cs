@@ -4,6 +4,7 @@ using System.Text.Json;
 using DynamiteUniverse.Shared.Chart.V2;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ChartEditorTests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DynaMakerUv.Editor.Shell")]
 
 namespace DynamiteUniverse.ChartEditor.Core;
 

@@ -145,40 +145,4 @@ public static class GameplayVisualMapper
         WriteLinkPolygon(track, a, b, wa, wb, buffer);
         buffer[4] = buffer[0];
     }
-
-    public static Vector2[] LinkRibbon(Track track, IReadOnlyList<Vector2> points, IReadOnlyList<float> halfWidths)
-    {
-        if (points.Count != halfWidths.Count || points.Count < 2) return Array.Empty<Vector2>();
-        var polygon = new Vector2[points.Count * 2];
-        for (var i = 0; i < points.Count; i++)
-        {
-            var point = points[i];
-            var half = halfWidths[i];
-            if (track == Track.Center)
-            {
-                polygon[i] = new Vector2(point.X - half, point.Y);
-                polygon[polygon.Length - 1 - i] = new Vector2(point.X + half, point.Y);
-            }
-            else
-            {
-                polygon[i] = new Vector2(point.X, point.Y - half);
-                polygon[polygon.Length - 1 - i] = new Vector2(point.X, point.Y + half);
-            }
-        }
-        return polygon;
-    }
-
-    public static Vector2[] LinkRibbonFrame(Track track, IReadOnlyList<Vector2> points, IReadOnlyList<float> halfWidths)
-    {
-        if (points.Count != halfWidths.Count || points.Count < 2) return Array.Empty<Vector2>();
-        var edge = new Vector2[points.Count * 2];
-        for (var i = 0; i < points.Count; i++)
-        {
-            var point = points[i];
-            var half = halfWidths[i];
-            edge[i] = track == Track.Center ? new Vector2(point.X - half, point.Y) : new Vector2(point.X, point.Y - half);
-            edge[edge.Length - 1 - i] = track == Track.Center ? new Vector2(point.X + half, point.Y) : new Vector2(point.X, point.Y + half);
-        }
-        return edge;
-    }
 }

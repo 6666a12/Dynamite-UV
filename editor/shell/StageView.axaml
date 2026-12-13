@@ -4,11 +4,29 @@
              xmlns:animations="clr-namespace:SukiUI.ControlsAnimation;assembly=SukiUI"
              xmlns:u="https://irihi.tech/ursa"
              x:Class="DynamiteUniverse.Editor.Shell.StageView">
-  <Grid RowDefinitions="44,*" Background="{DynamicResource Bg}">
+  <Grid RowDefinitions="68,*" Background="{DynamicResource Bg}">
     <Border Grid.Row="0" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,5">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
-        <TextBlock Classes="cyan" Text="{local:Tr Stage.Live}" VerticalAlignment="Center" FontSize="11" />
-        <u:IconButton x:Name="PlayButton" Grid.Column="2" Content="{local:Tr Transport.Play}" Classes="ghost" MinWidth="80"
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock x:Name="PlayerSpeedText" Classes="caption" FontSize="11" ToolTip.Tip="Q / E" />
+            <TextBlock x:Name="PlaybackRateText" Classes="caption" FontSize="11" ToolTip.Tip="W / S" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Classes="caption" Text="{local:Tr Stage.BarHeight}" VerticalAlignment="Center" />
+            <ComboBox x:Name="BarHeightChoice" Width="96" MinHeight="26" Padding="6,1" FontSize="12"
+                      AutomationProperties.Name="{local:Tr Stage.BarHeight}" ToolTip.Tip="{local:Tr Stage.BarHeightHint}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal">
+          <Button x:Name="CycleViewButton" Classes="ghost" MinWidth="120" Click="CycleViewClicked"
+                  ToolTip.Tip="{local:Tr Stage.CycleView}" />
+          <Button x:Name="PickViewButton" Classes="ghost" Padding="8,4" Content="▾"
+                  AutomationProperties.Name="{local:Tr Stage.ChooseView}">
+            <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedRight" OverlayDismissEventPassThrough="False" /></Button.Flyout>
+          </Button>
+        </StackPanel>
+        <u:IconButton x:Name="PlayButton" Grid.Column="2" Content="{local:Tr Transport.Play}" Classes="ghost" MinWidth="72"
                       animations:SukiPressMotion.Enable="True" Click="PlayClicked" ToolTip.Tip="SPACE" />
         <Button x:Name="FloatButton" Grid.Column="3" Content="{local:Tr Stage.Float}" Classes="ghost" Click="FloatClicked" ToolTip.Tip="CTRL + SHIFT + F" />
         <Button x:Name="DockButton" Grid.Column="4" Content="{local:Tr Stage.Dock}" Classes="ghost" Click="DockClicked" ToolTip.Tip="CTRL + SHIFT + D" />

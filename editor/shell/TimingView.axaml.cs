@@ -16,7 +16,17 @@ internal sealed record TimingEventRow(string Bar, string Value, string Curve = "
 /// </summary>
 public sealed partial class TimingView : UserControl
 {
-    internal CustomCurveEditor Formula => this.FindControl<CustomCurveEditor>("ScrollFormula")!;
+    private readonly Action _draftsChanged;
+    internal event Action? SubmissionDraftsChanged;
+    internal CustomCurveEditor Formula => C<CustomCurveEditor>("ScrollFormula");
+    internal bool HasSubmissionDraft => _offset.HasDraft() || _bpm.HasDraft(target => target.Event is not null) ||
+        _scroll.HasDraft(target => target.Event is not null) || Formula.HasSubmissionDraft;
+    internal void DiscardSubmissionDrafts()
+    {
+        UpdateOffset(); UpdateEnabledState();
+        _offset.DiscardAll(); _bpm.DiscardAll(); _scroll.DiscardAll(); Formula.DiscardSubmissionDrafts();
+        _draftsChanged();
+    }
 
     private readonly IWorkbenchLocalizer _text = WorkbenchLocalizer.Shared;
     private EditorDocument? _document;
@@ -25,10 +35,11 @@ public sealed partial class TimingView : UserControl
     private enum Area { Offset, Bpm, Scroll }
     private bool _updating;
     private readonly Dictionary<Area, Control> _invalidFields = [];
-    private double? _loadedBpm;
-    private decimal? _displayedBpm;
-    private double? _loadedScroll;
-    private decimal? _displayedScroll;
+    private readonly record struct EventTarget(EditorEntityKey Chart, EditorEntityKey? Event);
+    private readonly record struct EventFields(string Time, string Value);
+    private readonly RegularEditDraft<EventTarget, EventFields, EventFields> _bpm, _scroll;
+    private readonly RegularEditDraft<EditorEntityKey, double, string> _offset;
+    private readonly Dictionary<EditorEntityKey, string> _bpmAddValue = [], _scrollAddValue = [];
 
     public Func<IEditorCommand, string?>? CommandRequested { get; set; }
     public event Action<EditorSelection>? RowSelectionChanged;
@@ -37,7 +48,23 @@ public sealed partial class TimingView : UserControl
     public TimingView()
     {
         AvaloniaXamlLoader.Load(this);
-        Formula.AttachChoice(this.FindControl<ComboBox>("ScrollCurveChoice")!);
+        var offset = C<TextBox>("OffsetMsInput");
+        var bpmTime = C<TextBox>("BpmTimeValue");
+        var bpmValue = C<TextBox>("BpmValueInput");
+        var scrollTime = C<TextBox>("ScrollTimeValue");
+        var scrollValue = C<TextBox>("ScrollValueInput");
+        var curve = C<ComboBox>("ScrollCurveChoice");
+        _offset = new(() => offset.Text ?? "", value => offset.Text = value, error => DisplayError(Area.Offset, error));
+        _bpm = new(() => new(bpmTime.Text ?? "", bpmValue.Text ?? ""), fields => (bpmTime.Text, bpmValue.Text) = (fields.Time, fields.Value),
+            error => DisplayError(Area.Bpm, error));
+        _scroll = new(() => new(scrollTime.Text ?? "", scrollValue.Text ?? ""), fields => (scrollTime.Text, scrollValue.Text) = (fields.Time, fields.Value),
+            error => DisplayError(Area.Scroll, error));
+        Formula.AttachChoice(curve);
+        RegularEditKeys.Bind(CommitOffset, ResetOffset, offset);
+        RegularEditKeys.Bind(CommitBpm, ResetBpm, bpmTime, bpmValue);
+        RegularEditKeys.Bind(CommitScroll, ResetScroll, scrollTime, scrollValue, curve, Formula.Input);
+        _draftsChanged = RegularEditDraftSignal.Observe(() => SubmissionDraftsChanged?.Invoke(), offset, bpmTime, bpmValue, scrollTime, scrollValue);
+        Formula.DraftsChanged += _draftsChanged;
         _text.LanguageChanged += OnLanguageChanged;
         Tabs.SelectionChanged += (_, _) => UpdateEventTab();
         UpdateEventTab();
@@ -47,17 +74,17 @@ public sealed partial class TimingView : UserControl
     /// <summary>Swaps the document shown by the panel; call again after every executed command.</summary>
     public void SetDocument(EditorDocument? document)
     {
-        var switched = !ReferenceEquals(_document, document) || _offsetChartId != document?.SelectedChartId;
-        if (switched) EndOffsetNudge();
+        var documentChanged = !ReferenceEquals(_document, document);
+        var chartKey = document?.SelectedChart.Key;
+        if (documentChanged || _offsetChartKey != chartKey) EndOffsetNudge();
+        if (documentChanged)
+        {
+            _offset.Clear(); _bpm.Clear(); _scroll.Clear();
+            _bpmAddValue.Clear(); _scrollAddValue.Clear();
+        }
         _document = document;
-        // For v3 retain what the author typed and report out-of-range values; do not clamp them.
-        var scrollInput = this.FindControl<NumericUpDown>("ScrollValueInput")!;
-        var motionChart = Chart?.FormatVersion == V2Format.MotionVersion;
-        scrollInput.Minimum = motionChart ? (decimal)-V2Format.MaxMotionSpeed : 0m;
-        scrollInput.Maximum = motionChart ? decimal.MaxValue : (decimal)V2Format.MaxMotionSpeed;
-        scrollInput.Increment = motionChart ? (decimal)V2Format.MotionSpeedPrecision : 0.05m;
-        _offsetChartId = document?.SelectedChartId;
-        UpdateOffset(switched);
+        _offsetChartKey = chartKey;
+        UpdateOffset();
         UpdateView();
     }
 
@@ -69,6 +96,7 @@ public sealed partial class TimingView : UserControl
         UpdatePlayheadCaption();
     }
 
+    private T C<T>(string name) where T : Control => this.FindControl<T>(name)!;
     private EditableChart? Chart => _document?.SelectedChart;
     private ListBox BpmListBox => this.FindControl<ListBox>("BpmList")!;
     private ListBox ScrollListBox => this.FindControl<ListBox>("ScrollList")!;
@@ -83,7 +111,7 @@ public sealed partial class TimingView : UserControl
         this.FindControl<ScrollViewer>("ScrollPage")!.IsVisible = showScroll;
     }
 
-    private string? _offsetChartId, _offsetShown;
+    private EditorEntityKey? _offsetChartKey;
     private ChartOffsetNudge? _offsetNudge;
     public event Action? OffsetPreviewChanged;
 
@@ -94,44 +122,49 @@ public sealed partial class TimingView : UserControl
         _offsetNudge ??= _document.BeginChartOffsetNudge();
         try { if (!_offsetNudge.Step(direction * (fine ? .001 : .010))) return false; }
         catch (Exception ex) when (ex is ArithmeticException or ArgumentException or InvalidOperationException)
-        { EndOffsetNudge(); ShowError(Area.Offset, ex.Message); return false; }
-        UpdateOffset(false); ClearError(Area.Offset); OffsetPreviewChanged?.Invoke(); return true;
+        { EndOffsetNudge(); ShowError(Area.Offset, ex.Message, report: true); return false; }
+        UpdateOffset(); OffsetPreviewChanged?.Invoke(); return true;
     }
 
-    private void UpdateOffset(bool replaceDraft)
+    private void UpdateOffset()
     {
-        var field = this.FindControl<TextBox>("OffsetMsInput")!;
         var chart = Chart;
         var display = chart is null ? "" : ChartOffsetUnits.FormatMilliseconds(chart.AudioOffsetSec, signed: true);
-        this.FindControl<TextBlock>("OffsetReadout")!.Text = chart is null ? "—" : _text.Format("Timing.OffsetStatus", chart.Id, display);
-        if (replaceDraft || field.Text == _offsetShown || _offsetShown == null) field.Text = display;
-        _offsetShown = display;
-        field.IsEnabled = this.FindControl<Button>("OffsetApplyButton")!.IsEnabled = chart is not null;
+        C<TextBlock>("OffsetReadout").Text = chart is null ? "—" : _text.Format("Timing.OffsetStatus", chart.Id, display);
+        if (chart is null) _offset.Unbind();
+        else _offset.Bind(chart.Key, chart.AudioOffsetSec, display);
+        C<TextBox>("OffsetMsInput").IsEnabled = chart is not null;
+        _draftsChanged();
     }
 
-    private void ApplyOffset(object? sender, RoutedEventArgs e)
+    private void CommitOffset()
     {
-        if (_document is null) return;
-        EndOffsetNudge();
-        var field = this.FindControl<TextBox>("OffsetMsInput")!;
+        if (_document is null || Chart is not { } chart || !_offset.IsCurrent(chart.Key, chart.AudioOffsetSec, _text["Edit.Stale"])) return;
+        var field = C<TextBox>("OffsetMsInput");
         var input = field.Text?.Trim();
         ClearError(Area.Offset);
-        if (input == _offsetShown) return; // Do not round-trip a previously loaded binary64 value.
+        // Do not round-trip a previously loaded binary64 value.
+        if (input == ChartOffsetUnits.FormatMilliseconds(chart.AudioOffsetSec, signed: true)) { _offset.Revert(); return; }
         if (!ChartOffsetUnits.TryParseMilliseconds(input, out var seconds))
         { ShowError(Area.Offset, _text["Timing.Error.InvalidOffset"], field); return; }
-        var changed = seconds != _document.SelectedChart.AudioOffsetSec;
-        if (changed) _document.Execute(new EditChartOffsetCommand(seconds));
-        UpdateOffset(true); if (changed) OffsetPreviewChanged?.Invoke();
+        if (seconds == chart.AudioOffsetSec) { _offset.Revert(); return; }
+        EndOffsetNudge();
+        try { _document.Execute(new EditChartOffsetCommand(seconds)); }
+        catch (Exception error) when (error is not OutOfMemoryException) { ShowError(Area.Offset, error.Message); return; }
+        UpdateOffset();
+        _offset.Complete(chart.Key);
+        OffsetPreviewChanged?.Invoke();
     }
+
+    private void ResetOffset() { UpdateOffset(); _offset.Revert(); }
 
     private void OnLanguageChanged()
     {
         UpdatePlayheadCaption();
-        UpdateOffset(false);
+        UpdateOffset();
         foreach (var item in ScrollListBox.Items.OfType<ListBoxItem>())
             if (item.Content is TimingEventRow row) item.Content = row with { Curve = CurveLabel(row.CurveKind, row.IsTail) };
         UpdateEditTargets();
-        ClearErrors();
     }
 
     private void UpdatePlayheadCaption()
@@ -159,7 +192,6 @@ public sealed partial class TimingView : UserControl
         }
         RestoreSelection(beforeBpm, beforeScroll);
         UpdateEnabledState();
-        ClearErrors();
     }
 
     private void FillBpmList()
@@ -221,8 +253,6 @@ public sealed partial class TimingView : UserControl
         try
         {
             list.SelectedItem = row;
-            if (selection.Kind == EditorSelectionKind.Bpm) LoadBpm(time);
-            else LoadScroll(time);
         }
         finally { _updating = false; }
         if (!same) Tabs.SelectedIndex = selection.Kind == EditorSelectionKind.Bpm ? 0 : 1;
@@ -251,16 +281,14 @@ public sealed partial class TimingView : UserControl
         // The base event time stays editable: the same field also serves Add, and the core
         // commands reject moving a bar 0 base event, so Apply surfaces that error honestly.
         this.FindControl<TextBox>("BpmTimeValue")!.IsReadOnly = !hasDocument;
-        this.FindControl<NumericUpDown>("BpmValueInput")!.IsEnabled = hasDocument;
+        C<TextBox>("BpmValueInput").IsEnabled = hasDocument;
         this.FindControl<TextBox>("ScrollTimeValue")!.IsReadOnly = !hasDocument;
-        this.FindControl<NumericUpDown>("ScrollValueInput")!.IsEnabled = hasDocument;
+        C<TextBox>("ScrollValueInput").IsEnabled = hasDocument;
         this.FindControl<TextBlock>("BpmBaseLocked")!.IsVisible = bpmBase;
         this.FindControl<TextBlock>("ScrollBaseLocked")!.IsVisible = scrollBase;
         this.FindControl<Button>("AddBpmButton")!.IsEnabled = hasDocument;
-        this.FindControl<Button>("ApplyBpmButton")!.IsEnabled = bpmSelected;
         this.FindControl<Button>("DeleteBpmButton")!.IsEnabled = bpmSelected && !bpmBase;
         this.FindControl<Button>("AddScrollButton")!.IsEnabled = hasDocument;
-        this.FindControl<Button>("ApplyScrollButton")!.IsEnabled = scrollSelected;
         this.FindControl<Button>("DeleteScrollButton")!.IsEnabled = scrollSelected &&
             !(scrollBase && Chart!.ScrollSpeeds.Count > 1);
 
@@ -268,9 +296,12 @@ public sealed partial class TimingView : UserControl
         var scrollTail = hasDocument && scrollSelected && Chart!.ScrollSpeeds.Count > 0 &&
             Chart.ScrollSpeeds.Max(item => item.Time) == scrollTime!.Value;
         this.FindControl<ComboBox>("ScrollCurveChoice")!.IsEnabled = hasDocument && scrollSelected && !scrollTail;
-        var current = scrollSelected ? Chart?.ScrollSpeeds.FirstOrDefault(s => s.Time == scrollTime!.Value) : null;
+        var current = SelectedScroll;
+        BindBpm();
+        BindScroll();
         Formula.ShowTarget(_document, scrollTail ? null : current?.Key, current is null ? null : "Scroll " + ExactBarTimeText.Format(current.Time),
             current?.CurveToNext?.ToString() ?? "None", current?.CustomExpr);
+        _draftsChanged();
     }
 
     private ExactBarTime? SelectedBpmTime =>
@@ -279,22 +310,30 @@ public sealed partial class TimingView : UserControl
     private ExactBarTime? SelectedScrollTime =>
         ScrollListBox.SelectedItem is ListBoxItem { Tag: ExactBarTime time } ? time : null;
 
-    private void LoadBpm(ExactBarTime time)
+    private EditableBpm? SelectedBpm => SelectedBpmTime is { } time ? Chart?.Bpms.SingleOrDefault(i => i.Time == time) : null;
+    private EditableScroll? SelectedScroll => SelectedScrollTime is { } time ? Chart?.ScrollSpeeds.SingleOrDefault(i => i.Time == time) : null;
+
+    private static EventFields Fields(ExactBarTime time, double value) => new(ExactBarTimeText.Format(time), value.ToString("R", CultureInfo.InvariantCulture));
+    private EventTarget Target(EditorEntityKey? key) => new(Chart!.Key, key);
+
+    private void BindBpm()
     {
-        if (Chart?.Bpms.SingleOrDefault(item => item.Time == time) is not { } bpm) return;
-        this.FindControl<TextBox>("BpmTimeValue")!.Text = ExactBarTimeText.Format(time);
-        _loadedBpm = bpm.Bpm;
-        _displayedBpm = DisplayValue(bpm.Bpm);
-        this.FindControl<NumericUpDown>("BpmValueInput")!.Value = _displayedBpm;
+        if (Chart is null) { _bpm.Unbind(); return; }
+        var bpm = SelectedBpm;
+        var key = Chart.Key;
+        var fields = bpm is null ? new EventFields("", _bpmAddValue.GetValueOrDefault(key, "")) : Fields(bpm.Time, bpm.Bpm);
+        if (bpm is not null) _bpmAddValue[key] = fields.Value;
+        _bpm.Bind(Target(bpm?.Key), fields, fields);
     }
 
-    private void LoadScroll(ExactBarTime time)
+    private void BindScroll()
     {
-        if (Chart?.ScrollSpeeds.SingleOrDefault(item => item.Time == time) is not { } scroll) return;
-        this.FindControl<TextBox>("ScrollTimeValue")!.Text = ExactBarTimeText.Format(time);
-        _loadedScroll = scroll.Value;
-        _displayedScroll = DisplayValue(scroll.Value);
-        this.FindControl<NumericUpDown>("ScrollValueInput")!.Value = _displayedScroll;
+        if (Chart is null) { _scroll.Unbind(); return; }
+        var scroll = SelectedScroll;
+        var key = Chart.Key;
+        var fields = scroll is null ? new EventFields("", _scrollAddValue.GetValueOrDefault(key, "1")) : Fields(scroll.Time, scroll.Value);
+        if (scroll is not null) _scrollAddValue[key] = fields.Value;
+        _scroll.Bind(Target(scroll?.Key), fields, fields);
     }
 
     private void BpmSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -302,7 +341,6 @@ public sealed partial class TimingView : UserControl
         if (_updating) return;
         if (SelectedBpmTime is { } time)
         {
-            LoadBpm(time);
             Tabs.SelectedIndex = 0;
             if (_document?.Selection is not { Kind: EditorSelectionKind.Bpm, Id: var current } || current != ExactBarTimeText.Format(time))
                 RowSelectionChanged?.Invoke(new EditorSelection(EditorSelectionKind.Bpm, ExactBarTimeText.Format(time)));
@@ -313,7 +351,6 @@ public sealed partial class TimingView : UserControl
         }
         ClearOtherTimingSelection(ScrollListBox);
         UpdateEnabledState();
-        ClearError(Area.Bpm);
     }
 
     private void ScrollSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -321,7 +358,6 @@ public sealed partial class TimingView : UserControl
         if (_updating) return;
         if (SelectedScrollTime is { } time)
         {
-            LoadScroll(time);
             Tabs.SelectedIndex = 1;
             if (_document?.Selection is not { Kind: EditorSelectionKind.Scroll, Id: var current } || current != ExactBarTimeText.Format(time))
                 RowSelectionChanged?.Invoke(new EditorSelection(EditorSelectionKind.Scroll, ExactBarTimeText.Format(time)));
@@ -332,7 +368,6 @@ public sealed partial class TimingView : UserControl
         }
         ClearOtherTimingSelection(BpmListBox);
         UpdateEnabledState();
-        ClearError(Area.Scroll);
     }
 
     internal void ClearRowSelection()
@@ -356,16 +391,23 @@ public sealed partial class TimingView : UserControl
     {
         if (!RequireDocument(Area.Bpm) || !TryReadTime(Area.Bpm, "BpmTimeValue", out var time)) return;
         if (!TryReadBpm(out var bpm)) return;
-        Raise(Area.Bpm, new AddBpmCommand(time, bpm));
+        var source = Target(SelectedBpm?.Key);
+        if (Raise(Area.Bpm, new AddBpmCommand(time, bpm)) is null) _bpm.Complete(source);
     }
 
-    private void ApplyBpm(object? sender, RoutedEventArgs e)
+    private void CommitBpm()
     {
-        if (!RequireDocument(Area.Bpm) || SelectedBpmTime is not { } original) return;
-        if (!TryReadTime(Area.Bpm, "BpmTimeValue", out var time)) return;
-        if (!TryReadBpm(out var bpm, preserveLoaded: true)) return;
-        Raise(Area.Bpm, new EditBpmCommand(original, time, bpm));
+        // Enter never acts as Add. Without an existing row, only the explicit button creates one.
+        if (SelectedBpm is not { } original) return;
+        var target = Target(original.Key);
+        if (!_bpm.IsCurrent(target, Fields(original.Time, original.Bpm), _text["Edit.Stale"])) return;
+        ClearError(Area.Bpm);
+        if (!TryReadTime(Area.Bpm, "BpmTimeValue", out var time) || !TryReadBpm(out var bpm)) return;
+        if (time == original.Time && bpm == original.Bpm || Raise(Area.Bpm, new EditBpmCommand(original.Time, time, bpm)) is null)
+        { BindBpm(); _bpm.Complete(target); }
     }
+
+    private void ResetBpm() { BindBpm(); _bpm.Revert(); }
 
     private void DeleteBpm(object? sender, RoutedEventArgs e)
     {
@@ -377,15 +419,32 @@ public sealed partial class TimingView : UserControl
     {
         if (!RequireDocument(Area.Scroll) || !TryReadTime(Area.Scroll, "ScrollTimeValue", out var time)) return;
         if (!TryReadScrollValue(out var value) || !TryReadCurve(time, out var curve) || !Formula.TryReadInput(out var expr)) return;
-        Raise(Area.Scroll, new AddScrollCommand(time, value, curve, expr));
+        var source = Target(SelectedScroll?.Key);
+        if (Raise(Area.Scroll, new AddScrollCommand(time, value, curve, expr)) is null) _scroll.Complete(source);
     }
 
-    private void ApplyScroll(object? sender, RoutedEventArgs e)
+    private void CommitScroll()
     {
-        if (!RequireDocument(Area.Scroll) || SelectedScrollTime is not { } original) return;
-        if (!TryReadTime(Area.Scroll, "ScrollTimeValue", out var time)) return;
-        if (!TryReadScrollValue(out var value, preserveLoaded: true) || !TryReadCurve(time, out var curve)) return;
-        Formula.Submit(expr => Raise(Area.Scroll, new EditScrollCommand(original, time, value, curve, expr)));
+        if (SelectedScroll is not { } original) return;
+        var target = Target(original.Key);
+        if (!_scroll.IsCurrent(target, Fields(original.Time, original.Value), _text["Edit.Stale"])) return;
+        ClearError(Area.Scroll);
+        if (!TryReadTime(Area.Scroll, "ScrollTimeValue", out var time) ||
+            !TryReadScrollValue(out var value) || !TryReadCurve(time, out var curve, original.Key)) return;
+        Formula.Submit(expr =>
+        {
+            if ((time, value, curve, expr) != (original.Time, original.Value, original.CurveToNext, original.CustomExpr) &&
+                Raise(Area.Scroll, new EditScrollCommand(original.Time, time, value, curve, expr)) is { } error) return error;
+            BindScroll(); _scroll.Complete(target);
+            return null;
+        });
+    }
+
+    private void ResetScroll()
+    {
+        UpdateEnabledState();
+        _scroll.Revert();
+        Formula.Revert();
     }
 
     private void DeleteScroll(object? sender, RoutedEventArgs e)
@@ -417,41 +476,32 @@ public sealed partial class TimingView : UserControl
         return false;
     }
 
-    // NumericUpDown uses decimal, while the chart domain uses all finite positive doubles.
-    // Retain the loaded value when Apply changes only time/curve, including underflow and overflow.
-    private static decimal DisplayValue(double value) => value >= (double)decimal.MaxValue
-        ? decimal.MaxValue : value <= (double)decimal.MinValue ? decimal.MinValue : (decimal)value;
+    private static bool TryReadNumber(TextBox field, out double value) =>
+        double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
 
-    private bool TryReadBpm(out double bpm, bool preserveLoaded = false)
+    private bool TryReadBpm(out double bpm)
     {
-        var field = this.FindControl<NumericUpDown>("BpmValueInput")!;
-        var input = field.Value;
-        bpm = preserveLoaded && _loadedBpm is { } original && input == _displayedBpm
-            ? original : (double)(input ?? 0m);
-        if (double.IsFinite(bpm) && bpm > 0) return true;
+        var field = C<TextBox>("BpmValueInput");
+        if (TryReadNumber(field, out bpm) && bpm > 0) return true;
         ShowError(Area.Bpm, _text["Timing.Error.InvalidBpm"], field);
         return false;
     }
 
-    private bool TryReadScrollValue(out double value, bool preserveLoaded = false)
+    private bool TryReadScrollValue(out double value)
     {
-        var field = this.FindControl<NumericUpDown>("ScrollValueInput")!;
-        var input = field.Value;
-        value = preserveLoaded && _loadedScroll is { } original && input == _displayedScroll
-            ? original : (double)(input ?? 0m);
+        var field = C<TextBox>("ScrollValueInput");
         var v3 = Chart?.FormatVersion == V2Format.MotionVersion;
-        if (input.HasValue && double.IsFinite(value) &&
-            (v3 ? V2Format.IsValidMotionSpeed(value) : value <= V2Format.MaxMotionSpeed && value > 0)) return true;
+        if (TryReadNumber(field, out value) && (v3 ? V2Format.IsValidMotionSpeed(value) : value <= V2Format.MaxMotionSpeed && value > 0)) return true;
         ShowError(Area.Scroll, _text[v3 ? "V3.Scroll.Invalid" : "Timing.Error.InvalidScroll"], field);
         return false;
     }
 
-    private bool TryReadCurve(ExactBarTime time, out V2ScrollCurve? curve)
+    private bool TryReadCurve(ExactBarTime time, out V2ScrollCurve? curve, EditorEntityKey? except = null)
     {
         var field = this.FindControl<ComboBox>("ScrollCurveChoice")!;
         var tag = (field.SelectedItem as ComboBoxItem)?.Tag as string;
         curve = Enum.TryParse<V2ScrollCurve>(tag, out var selected) ? selected : null;
-        if (Chart?.ScrollSpeeds.Any(item => item.Time > time) != true)
+        if (Chart?.ScrollSpeeds.Any(item => item.Key != except && item.Time > time) != true)
         {
             if (curve == V2ScrollCurve.Custom) { ShowError(Area.Scroll, _text["Curve.Tail"], field); return false; }
             curve = null;
@@ -468,11 +518,10 @@ public sealed partial class TimingView : UserControl
 
     private TextBlock ErrorBlock(Area area) => this.FindControl<TextBlock>($"{area}Error")!;
 
-    private void ShowError(Area area, string message, Control? field = null, bool report = true)
+    private void ShowError(Area area, string message, Control? field = null, bool report = false)
     {
+        SetError(area, message);
         var block = ErrorBlock(area);
-        block.Text = message;
-        block.IsVisible = true;
         if (field is not null)
         {
             _invalidFields[area] = field;
@@ -485,18 +534,23 @@ public sealed partial class TimingView : UserControl
         if (report) ErrorRequested?.Invoke(message);
     }
 
-    private void ClearError(Area area)
+    private void SetError(Area area, string? error)
     {
-        if (_invalidFields.Remove(area, out var field)) field.Classes.Remove("invalid");
-        var block = ErrorBlock(area);
-        block.Text = string.Empty;
-        block.IsVisible = false;
+        switch (area)
+        {
+            case Area.Offset: _offset.Error(error); break;
+            case Area.Bpm: _bpm.Error(error); break;
+            case Area.Scroll: _scroll.Error(error); break;
+        }
     }
 
-    private void ClearErrors()
+    private void ClearError(Area area) => SetError(area, null);
+
+    private void DisplayError(Area area, string? error)
     {
-        ClearError(Area.Offset);
-        ClearError(Area.Bpm);
-        ClearError(Area.Scroll);
+        if (error is null && _invalidFields.Remove(area, out var field)) field.Classes.Remove("invalid");
+        var block = ErrorBlock(area);
+        block.Text = error ?? "";
+        block.IsVisible = error is not null;
     }
 }

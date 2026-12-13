@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using DynamiteUniverse.ChartEditor.Core;
@@ -28,6 +29,16 @@ public sealed partial class V3MotionInspectorView : UserControl
 
     internal Func<EditorDocument, EditableNote, EditablePathNode?, V3EditorMotionTrack,
         IReadOnlyList<V3MotionKey>, string?>? ApplyRequested { get; set; }
+    internal bool HasSubmissionDraft => _pending.Count != 0;
+    internal event Action? SubmissionDraftsChanged;
+
+    internal void DiscardSubmissionDrafts()
+    {
+        if (_pending.Count == 0) return;
+        _pending.Clear();
+        BindTarget();
+        SubmissionDraftsChanged?.Invoke();
+    }
 
     private T C<T>(string name) where T : Control => this.FindControl<T>(name)!;
     private ListBox EventList => C<ListBox>("KeyList");
@@ -41,6 +52,8 @@ public sealed partial class V3MotionInspectorView : UserControl
         AttachTextSync("OffsetInput", () => ChangeSelected(row => row.Offset = C<TextBox>("OffsetInput").Text ?? ""));
         AttachTextSync("ValueInput", () => ChangeSelected(row => row.Value = C<TextBox>("ValueInput").Text ?? ""));
         AttachTextSync("ExpressionInput", () => ChangeSelected(row => row.Expression = C<TextBox>("ExpressionInput").Text ?? ""));
+        RegularEditKeys.Bind(SubmitDraft, ResetDraft, C<TextBox>("OffsetInput"), C<TextBox>("ValueInput"),
+            C<TextBox>("ExpressionInput"), C<ComboBox>("CurveChoice"));
         _refreshing = false;
         AttachedToVisualTree += (_, _) => { _text.LanguageChanged += Localize; Localize(); };
         DetachedFromVisualTree += (_, _) => _text.LanguageChanged -= Localize;
@@ -48,12 +61,14 @@ public sealed partial class V3MotionInspectorView : UserControl
 
     internal void Show(EditorDocument? document, EditableNote? note, EditablePathNode? node)
     {
-        if (!ReferenceEquals(_document, document)) _pending.Clear();
+        var dropped = !ReferenceEquals(_document, document) && _pending.Count != 0;
+        if (dropped) _pending.Clear();
         _document = document;
         _chart = document?.SelectedChart.Key;
         _note = note;
         _node = node;
         BindTrackChoice();
+        if (dropped) SubmissionDraftsChanged?.Invoke();
     }
 
     private void BindTrackChoice()
@@ -241,7 +256,10 @@ public sealed partial class V3MotionInspectorView : UserControl
 
     private void StoreDraft()
     {
-        if (CurrentKey is { } key && _draft is { } draft) _pending[key] = draft;
+        if (CurrentKey is not { } key || _draft is not { } draft) return;
+        var added = !_pending.ContainsKey(key);
+        _pending[key] = draft;
+        if (added) SubmissionDraftsChanged?.Invoke();
     }
 
     private void AddKey(object? sender, RoutedEventArgs e)
@@ -269,7 +287,7 @@ public sealed partial class V3MotionInspectorView : UserControl
         _selectedRow = draft.Rows.Count == 0 ? null : draft.Rows[Math.Min(index, draft.Rows.Count - 1)];
         StoreDraft();
         RenderRows();
-        if (draft.Rows.Count == 0) C<Button>("AddKeyButton").Focus();
+        if (draft.Rows.Count == 0) C<TextBox>("OffsetInput").Focus();
     }
 
     private static string FormatOffset(ExactBarTime time) => time.ImproperNumerator.ToString(CultureInfo.InvariantCulture) +
@@ -287,7 +305,7 @@ public sealed partial class V3MotionInspectorView : UserControl
         C<TextBlock>("EmptyHint").IsVisible = draft is { Rows.Count: 0 };
         C<TextBlock>("EmptyHint").Text = _text[_target?.Track == V3EditorMotionTrack.Speed ? "V3.Motion.SpeedHelp" : "V3.Motion.PositionHelp"];
         EventList.IsVisible = draft is { Rows.Count: > 0 };
-        C<Button>("ApplyButton").IsEnabled = false;
+        CanSubmitDraft = false;
         ShowError(null);
         if (draft is null) return;
         draft.Intent = null;
@@ -305,7 +323,7 @@ public sealed partial class V3MotionInspectorView : UserControl
                 if (parsed.Any(keyframe => keyframe.Offset > maximum)) throw new FormatException(_text["V3.Motion.AfterEndpoint"]);
             }
             draft.Intent = parsed;
-            C<Button>("ApplyButton").IsEnabled = !parsed.SequenceEqual(draft.Baseline.Keys);
+            CanSubmitDraft = !parsed.SequenceEqual(draft.Baseline.Keys);
             ShowError(draft.ApplyError);
         }
         catch (FormatException error) { ShowError(error.Message); }
@@ -327,9 +345,18 @@ public sealed partial class V3MotionInspectorView : UserControl
         return V3MotionTrackText.Parse(string.Join(Environment.NewLine, lines));
     }
 
-    private void Apply(object? sender, RoutedEventArgs e)
+    internal bool CanSubmitDraft { get; private set; }
+
+    private void ResetDraft()
     {
-        if (!C<Button>("ApplyButton").IsEnabled || _document is not { } document || _note is not { } note ||
+        if (CurrentKey is not { } key || !_pending.Remove(key)) return;
+        BindTarget();
+        SubmissionDraftsChanged?.Invoke();
+    }
+
+    private void SubmitDraft()
+    {
+        if (!CanSubmitDraft || _document is not { } document || _note is not { } note ||
             CurrentKey is not { } key || _draft is not { Intent: { } intent } draft) return;
         if (!draft.Baseline.Matches(ReadCurrent(document, key))) { UpdateValidity(); return; }
         var error = ApplyRequested is null ? _text["Batch.Unavailable"] :
@@ -337,12 +364,10 @@ public sealed partial class V3MotionInspectorView : UserControl
         if (error is not null) { draft.ApplyError = error; UpdateValidity(); return; }
         _pending.Remove(key);
         BindTarget();
+        SubmissionDraftsChanged?.Invoke();
     }
 
-    private void Reset(object? sender, RoutedEventArgs e)
-    {
-        if (CurrentKey is { } key && _pending.Remove(key)) BindTarget();
-    }
+    private void Reset(object? sender, RoutedEventArgs e) => ResetDraft();
 
     private void ShowError(string? error)
     {

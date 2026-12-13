@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamiteUniverse.ChartEditor.Core;
+using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.Editor.Shell;
 
@@ -39,6 +40,7 @@ internal sealed class StageDocumentBinding
     private Guid _stageSession, _documentId;
     private EditorDocument? _document;
     private bool _requireLoad;
+    private long _publishedVersion;
     internal StageDocumentTarget? Target { get; private set; }
     internal StageMediaSource? Media { get; private set; }
     internal long Revision { get; private set; }
@@ -64,10 +66,13 @@ internal sealed class StageDocumentBinding
     internal bool IsCurrent(EditorDocument doc) => ReferenceEquals(doc, _document) && Target is { } target &&
         target.Chart == doc.SelectedChartId && target.ChartKey == doc.SelectedChart.Key.ToString();
 
-    internal bool Publish(EditorDocument doc, StageMediaSource media)
+    internal bool Publish(EditorDocument doc, StageMediaSource media, out V2Chart snapshot, out StageNotePatch? direct)
     {
         if (_stageSession == Guid.Empty) throw new InvalidOperationException("The stage has not started.");
         var incremental = !_requireLoad && IsCurrent(doc) && Media == media;
+        direct = incremental ? doc.BuildStagePatch(_publishedVersion) : null;
+        snapshot = direct?.Changes ?? doc.CaptureStageBaseline();
+        _publishedVersion = doc.ChangeVersion;
         if (!ReferenceEquals(doc, _document)) _documentId = Guid.NewGuid();
         Revision = checked(Revision + 1);
         if (!incremental)
@@ -83,7 +88,7 @@ internal sealed class StageDocumentBinding
     }
 
     internal static bool IsInteraction(string name) => name is "selection" or "place" or "pathAdd" or "pathMove"
-        or "noteMove" or "noteResize" or "key" or "contextAction";
+        or "noteMove" or "noteResize" or "key" or "contextAction" or "stageGuide";
 
     internal bool Accepts(EditorDocument doc, StageMessage message, long epoch)
     {
@@ -93,8 +98,12 @@ internal sealed class StageDocumentBinding
             !data.TryGetProperty("target", out var sent) || !target.Matches(sent) ||
             !StageDocumentTarget.Int64Field(data, "baseRevision", out var baseline) || baseline < target.Load || baseline > Revision)
             return false;
-        // Placement and relative moves are intents on this chart, not CAS writes against a
-        // whole-chart snapshot. Absolute edge resize alone relies on a fixed opposite edge.
+        // Native resolved coordinates describe the preview of one installed snapshot. Do not
+        // apply them on top of edits that occurred while the gesture was queued.
+        var resolved = (message.Event is "noteMove" or "pathMove") && data.TryGetProperty("barDelta", out _) ||
+            message.Event == "noteResize" && data.TryGetProperty("center", out _);
+        if (resolved) return baseline == Revision;
+        // Placement keeps its exact requested position. Legacy resize diagnostics carry an edge baseline.
         return message.Event != "noteResize" || baseline == Revision || StillHasFixedEdge(doc.SelectedChart, data);
     }
 

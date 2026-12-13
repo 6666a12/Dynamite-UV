@@ -15,13 +15,8 @@ public partial class GameplayStageRenderer : Node2D
 
     private readonly Dictionary<int, NoteView> _views = new();
     private readonly List<(Note From, Note To, Polygon2D Body, SustainOutline? Frame)> _links = new();
-    private int _curvedLinkCount;
     private IReadOnlyList<Note> _notes = Array.Empty<Note>();
-    private IReadOnlySet<int> _ghostNoteIds = new HashSet<int>();
     private float _remainingScale = 1f;
-    private double _previewBar;
-    private double _previewTime;
-    private Func<Note, double, float>? _previewDistanceProvider;
     private static readonly Color IdleLineColor = new(.35f, .35f, .4f);
     private static readonly Color ActiveLineColor = new(.82f, .85f, .91f);
     private readonly ColorRect?[] _judgmentLines = new ColorRect?[3];
@@ -47,48 +42,10 @@ public partial class GameplayStageRenderer : Node2D
         _notes = notes;
         _remainingScale = remainingScale;
         Rebuild();
-        SetPreviewBar(_previewBar);
-    }
-
-    /// <summary>Marks editor-only preview notes so they use the original ghost alpha.</summary>
-    public void SetGhostNoteIds(IReadOnlySet<int>? ids)
-    {
-        _ghostNoteIds = ids ?? new HashSet<int>();
-        Rebuild();
-        SetPreviewTime(_previewTime);
-    }
-
-    /// <summary>Uses the runtime visual-distance equation for previews that have an audio timeline.</summary>
-    public void SetPreviewDistanceProvider(Func<Note, double, float>? provider)
-    {
-        _previewDistanceProvider = provider;
-        UpdatePreviewPositions();
-    }
-
-    public void SetPreviewBar(double currentBar)
-    {
-        _previewBar = currentBar;
-        UpdatePreviewPositions();
-    }
-
-    public void SetPreviewTime(double currentTime)
-    {
-        _previewTime = currentTime;
-        UpdatePreviewPositions();
-    }
-
-    private void UpdatePreviewPositions()
-    {
-        foreach (var note in _notes)
-            if (_views.TryGetValue(note.Id, out var view))
-                view.Position = GameplayVisualMapper.PositionAt(note, Remaining(note), MirrorEnabled);
-        foreach (var link in _links)
-            UpdateLink(link);
     }
 
     public int RenderedNoteCount => _views.Count;
     public int RenderedLinkCount => _links.Count;
-    public int RenderedCurvedLinkCount => _curvedLinkCount;
 
     public Vector2I StaticBackdropPixels => _backdropRoot?.GetChildOrNull<GameplayBackdrop>(0)?.StaticCachePixelSize ?? Vector2I.Zero;
 
@@ -173,19 +130,14 @@ public partial class GameplayStageRenderer : Node2D
         foreach (var child in _noteRoot!.GetChildren()) child.Free();
         _views.Clear();
         _links.Clear();
-        _curvedLinkCount = 0;
         var byId = _notes.ToDictionary(note => note.Id);
         foreach (var note in _notes)
         {
             if (!ShowControlNodes && note.Type is NoteType.HoldNode or NoteType.MixerNode) continue;
             if (NoteVisibilityFilter?.Invoke(note) == false) continue;
-            var ghost = _ghostNoteIds.Contains(note.Id);
-            var remaining = Remaining(note);
-            if (ghost && !ShouldRenderGhost(note, remaining, byId)) continue;
-            var view = NoteView.Create(note, GameplayVisualMapper.SizeFor(note), GameplayVisualMapper.ColorFor(note), ghost: ghost);
-            view.SetDepthAlpha(ghost ? 0.6f : 1f);
-            var drawRemaining = ghost && note.Type == NoteType.HoldHead ? Mathf.Max(0f, remaining) : remaining;
-            view.Position = GameplayVisualMapper.PositionAt(note, drawRemaining, MirrorEnabled);
+            var view = NoteView.Create(note, GameplayVisualMapper.SizeFor(note), GameplayVisualMapper.ColorFor(note), ghost: false);
+            view.SetDepthAlpha(1f);
+            view.Position = GameplayVisualMapper.PositionAt(note, Remaining(note), MirrorEnabled);
             _noteRoot.AddChild(view);
             _views[note.Id] = view;
         }
@@ -196,35 +148,16 @@ public partial class GameplayStageRenderer : Node2D
             if (from.SubNoteId < 0 || !byId.TryGetValue(from.SubNoteId, out var to)) continue;
             if (from.Type is not (NoteType.HoldHead or NoteType.HoldNode or NoteType.MixerHead or NoteType.MixerNode)) continue;
             var body = new Polygon2D { Color = GameplayVisualMapper.LinkColorFor(from), ZIndex = -1 };
-            var ghostLink = _ghostNoteIds.Contains(from.Id) || _ghostNoteIds.Contains(to.Id);
-            body.Modulate = new Color(1f, 1f, 1f, ghostLink ? 0.6f : 1f);
             SustainOutline? frame = from.Type is NoteType.HoldHead or NoteType.HoldNode
                 ? new SustainOutline { Width = 3f, DefaultColor = new Color(NoteVisualSpec.Hold, .9f), ZIndex = -1,
                     Track = from.Track, CapStart = from.V2Metadata?.IsShapeSample != true,
                     CapEnd = to.V2Metadata?.IsShapeSample != true }
                 : null;
-            if (frame is not null) frame.Modulate = new Color(1f, 1f, 1f, ghostLink ? 0.6f : 1f);
             _noteRoot.AddChild(body);
             if (frame is not null) _noteRoot.AddChild(frame);
             _links.Add((from, to, body, frame));
-            if (from.V2Metadata?.CurveToNext is { } pathCurve && pathCurve != V2PathCurve.Linear)
-                _curvedLinkCount++;
             UpdateLink(_links[^1]);
         }
-    }
-
-    private bool ShouldRenderGhost(Note note, float remaining, IReadOnlyDictionary<int, Note> byId)
-    {
-        var travel = GameplayStageGeometry.PreviewTravelPx(note.Track);
-        if (note.Type is NoteType.Tap or NoteType.Drag or NoteType.ExTap or NoteType.Mine or NoteType.BarLine)
-            return remaining >= 0f && remaining <= travel;
-        if (note.Type == NoteType.HoldHead)
-        {
-            if (note.SubNoteId < 0 || !byId.TryGetValue(note.SubNoteId, out var tail))
-                return false;
-            return remaining <= travel + 100f && Remaining(tail) >= 0f;
-        }
-        return remaining >= 0f && remaining <= travel;
     }
 
     private void EnsureLayers()
@@ -281,13 +214,8 @@ public partial class GameplayStageRenderer : Node2D
         return line;
     }
 
-    private float Remaining(Note note)
-    {
-        if (_previewDistanceProvider is not null)
-            return _previewDistanceProvider(note, _previewTime);
-        return GameplayStageGeometry.PreviewDistanceForBars(note.Track,
-            note.BarTime - _previewBar) * _remainingScale;
-    }
+    private float Remaining(Note note) =>
+        GameplayStageGeometry.PreviewDistanceForBars(note.Track, note.BarTime) * _remainingScale;
 
     /// <summary>The editor owns visible slots, but uses the same clipping, caps and tessellated geometry.</summary>
     public void PositionEditorPreviewLink(Note from, Note to, Polygon2D body, SustainOutline? frame,
@@ -307,19 +235,6 @@ public partial class GameplayStageRenderer : Node2D
     {
         var wa = GameplayVisualMapper.LinkHalfFor(link.From);
         var wb = GameplayVisualMapper.LinkHalfFor(link.To);
-        var ghostLink = _ghostNoteIds.Contains(link.From.Id) || _ghostNoteIds.Contains(link.To.Id);
-        if (ghostLink && link.From.Type == NoteType.HoldHead && a.DistanceSquaredTo(b) < 1f)
-        {
-            // stub 方向按显示轨道选：a/b 已镜像映射，原始 Left 镜像后显示在右侧，
-            // 若仍向右伸会越过右判定线，被下方 ClipToJudgeLine（内部自己镜像）判 Beyond 而整条消失。
-            var displayTrack = GameplayStageGeometry.MirroredTrack(link.From.Track, MirrorEnabled);
-            b = displayTrack switch
-            {
-                Track.Center => a + Vector2.Up * 66f,
-                Track.Left => a + Vector2.Right * 66f,
-                _ => a + Vector2.Left * 66f,
-            };
-        }
         if (!GameplayVisualMapper.ClipToJudgeLine(link.From.Track, ref a, ref b, ref wa, ref wb,
             MirrorEnabled))
         {

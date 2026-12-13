@@ -9,15 +9,15 @@ namespace DynamiteUniverse.Editor;
 /// and brightness-based state hierarchy instead of rendering a grid of button cards.</summary>
 public partial class EditorContextMenu : Control
 {
-    private const float Width = 352, Height = 496, Pad = 16, Inner = Width - Pad * 2;
+    private const float Width = 352, Height = 440, Pad = 16, Inner = Width - Pad * 2;
     private readonly record struct Cell(string Kind, string Value, string Key, string Fallback, Rect2 Box, string Hint = "");
     private static readonly Cell[] Cells = MakeCells();
     private static readonly Color Surface = new("0b1228", .92f), Line = new("74859a", .30f),
         Hover = new("28d9ff", .07f), Accent = new("28d9ff"), Ink = new("edf3fb"), Muted = new("a7b5c7");
     private IReadOnlyDictionary<string, string> _text = new Dictionary<string, string>();
-    private string _tool = "SELECT", _type = "Tap", _track = "Center", _effects = "Full";
+    private StageViewMode _view;
+    private string _tool = "SELECT", _type = "Tap", _effects = "Full";
     private readonly Font _menuFont = DynamiteUniverse.Ui.UiFonts.TechBold;
-    private string? _pendingTrack;
     private int _volume = 100, _hover = -1, _cursor = -1, _pressed = -1;
     private bool _moved, _keyboard;
     private Vector2 _openingPoint, _origin;
@@ -27,7 +27,8 @@ public partial class EditorContextMenu : Control
     public event Action<string, string>? Requested;
     public bool IsOpen => Visible;
     public Rect2 MenuRect => new(_origin, new Vector2(Width, Height) * _scale);
-    public Vector2 FirstButtonPoint => ItemRect("track", "Left").GetCenter();
+    public Vector2 FirstButtonPoint => ItemRect("type", "Tap").GetCenter();
+    internal bool HasStageViewChoices => Cells.Any(cell => cell.Kind == "view");
 
     public EditorContextMenu()
     {
@@ -42,22 +43,26 @@ public partial class EditorContextMenu : Control
         var cells = new List<Cell>();
         void Add(string kind, string value, string key, string fallback, float x, float y, float w, float h, string hint = "") =>
             cells.Add(new(kind, value, key, fallback, new Rect2(x, y, w, h), hint));
-        var third = Inner / 3f;
-        foreach (var (value, index) in new[] { ("Left", 0), ("Center", 1), ("Right", 2) })
-            Add("track", value, "Context." + value, value.ToUpperInvariant(), Pad + index * third, 12, third, 34);
-
         (string Type, string Label, string Key)[] notes = [("Tap", "TAP", "1"), ("Drag", "DRAG", "2"), ("Hold", "HOLD", "3"),
             ("ExTap", "EX TAP", "5"), ("Mixer", "MIXER", "6"), ("Mine", "MINE", "7"), ("BarLine", "BAR LINE", "")];
+        const float half = Inner / 2, third = Inner / 3;
         for (var i = 0; i < notes.Length; ++i)
-            Add("type", notes[i].Type, "Inspector." + notes[i].Type, notes[i].Label, Pad, 68 + i * 36, Inner, 32, notes[i].Key);
-
-        Add("tool", "SELECT", "Tools.Select", "SELECT", Pad, 336, Inner / 2 - 3, 34);
-        Add("tool", "PATH", "Tools.Path", "PATH", Pad + Inner / 2 + 3, 336, Inner / 2 - 3, 34);
+            Add("type", notes[i].Type, "Inspector." + notes[i].Type, notes[i].Label,
+                Pad + i % 2 * half, 96 + i / 2 * 41, half - 3, 38, notes[i].Key);
+        for (var i = 0; i < 5; ++i)
+        {
+            var name = ((StageViewMode)i).ToString();
+            var w = i < 3 ? third : half;
+            Add("view", name, "Stage.Mode." + name, name, Pad + (i < 3 ? i : i - 3) * w, i < 3 ? 8 : 46, w, 36);
+        }
+        Add("tool", "SELECT", "Tools.Select", "SELECT", Pad, 278, third, 34);
+        Add("tool", "PATH", "Tools.Path", "PATH", Pad + third, 278, third, 34);
+        Add("tool", "PAN", "Tools.Pan", "PAN", Pad + third * 2, 278, third, 34);
         const float legend = 52;
         var effectWidth = (Inner - legend) / 3f;
         foreach (var (value, index) in new[] { ("Off", 0), ("Reduced", 1), ("Full", 2) })
-            Add("effects", value, "Context." + value, value.ToUpperInvariant(), Pad + legend + index * effectWidth, 386, effectWidth, 30);
-        Add("volume", "", "Context.Volume", "MUSIC", Pad, 436, Inner, 44);
+            Add("effects", value, "Context." + value, value.ToUpperInvariant(), Pad + legend + index * effectWidth, 328, effectWidth, 30);
+        Add("volume", "", "Context.Volume", "MUSIC", Pad, 380, Inner, 44);
         return cells.ToArray();
     }
 
@@ -70,18 +75,18 @@ public partial class EditorContextMenu : Control
     public void SetText(IReadOnlyDictionary<string, string> text) { _text = text; QueueRedraw(); }
     public void SetVolume(double value) { _volume = (int)Math.Round(Math.Clamp(value, 0, 100)); QueueRedraw(); }
 
-    public void Sync(string tool, V2NoteType type, EditorTrack track, string effects)
+    public void Sync(string tool, V2NoteType type, StageViewMode view, string effects)
     {
-        (_tool, _type, _track, _effects) = (tool, type.ToString(), track.ToString(), effects);
-        if (_pendingTrack == _track) _pendingTrack = null;
+        _view = view;
+        (_tool, _type, _effects) = (tool, type.ToString(), effects);
         QueueRedraw();
     }
 
     internal bool IsCurrent(string kind, string value) => kind switch
     {
-        "track" => value == (_pendingTrack ?? _track),
         "type" => _tool == "PLACE" && value == _type,
         "tool" => value == _tool,
+        "view" => value == _view.ToString(),
         "effects" => value == _effects,
         _ => false,
     };
@@ -118,7 +123,7 @@ public partial class EditorContextMenu : Control
         QueueRedraw();
     }
 
-    public void Close() { Hide(); _pendingTrack = null; _pressed = _cursor = _hover = -1; }
+    public void Close() { Hide(); _pressed = _cursor = _hover = -1; }
 
     private int Hit(Vector2 designPoint) => Array.FindIndex(Cells, c => c.Box.HasPoint(designPoint));
 
@@ -133,8 +138,14 @@ public partial class EditorContextMenu : Control
             _moved = true;
             _keyboard = false;
             var hit = Hit(point);
-            if (hit != _hover) { _hover = hit; QueueRedraw(); }
-            if (hit >= 0 && Cells[hit].Kind is "track" or "volume") Activate(hit, point);
+            if (hit != _hover)
+            {
+                _hover = hit;
+                QueueRedraw();
+                if (_pressed < 0 && hit >= 0 && Cells[hit] is { Kind: "view", Value: "Left" or "Center" or "Right" })
+                    Activate(hit, point);
+            }
+            if (hit >= 0 && Cells[hit].Kind == "volume") Activate(hit, point);
         }
         else if (input is InputEventMouseButton button)
         {
@@ -176,11 +187,6 @@ public partial class EditorContextMenu : Control
             if (point is { } position)
                 RequestVolume((int)Math.Round(100 * Math.Clamp((position.X - cell.Box.Position.X) / cell.Box.Size.X, 0, 1)));
             return;
-        }
-        if (cell.Kind == "track")
-        {
-            if (IsCurrent(cell.Kind, cell.Value)) return;
-            _pendingTrack = cell.Value;
         }
         Requested?.Invoke(cell.Kind, cell.Value);
         QueueRedraw();
@@ -229,10 +235,10 @@ public partial class EditorContextMenu : Control
         DrawColoredPolygon(_plate, Surface);
         DrawLine(new(0, 12), new(0, Height - 12), new Color(Accent, .70f), 2, true);
         DrawLine(new(12, Height - 1), new(Width - 12, Height - 1), new Color(Accent, .20f), 1, true);
-        DrawLine(new(Pad, 56), new(Width - Pad, 56), Line, 1, true);
-        DrawLine(new(Pad, 326), new(Width - Pad, 326), Line, 1, true);
-        DrawLine(new(Pad, 378), new(Width - Pad, 378), Line, 1, true);
-        DrawLine(new(Pad, 426), new(Width - Pad, 426), Line, 1, true);
+        DrawLine(new(Pad, 88), new(Width - Pad, 88), Line, 1, true);
+        DrawLine(new(Pad, 266), new(Width - Pad, 266), Line, 1, true);
+        DrawLine(new(Pad, 320), new(Width - Pad, 320), Line, 1, true);
+        DrawLine(new(Pad, 368), new(Width - Pad, 368), Line, 1, true);
 
         var font = _menuFont;
         void Text(Rect2 box, string label, Color color, HorizontalAlignment align, int size)
@@ -242,7 +248,7 @@ public partial class EditorContextMenu : Control
             var baseline = box.Position + new Vector2(5, (box.Size.Y - font.GetHeight(size)) / 2 + font.GetAscent(size));
             DrawString(font, baseline, label, align, width, size, color);
         }
-        Text(new Rect2(Pad, 386, 49, 30), _text.GetValueOrDefault("Context.Effects", "FX"), Muted, HorizontalAlignment.Left, 16);
+        Text(new Rect2(Pad, 328, 49, 30), _text.GetValueOrDefault("Context.Effects", "FX"), Muted, HorizontalAlignment.Left, 16);
         for (var index = 0; index < Cells.Length; ++index)
         {
             var cell = Cells[index];
@@ -273,7 +279,7 @@ public partial class EditorContextMenu : Control
             else
             {
                 if (current) DrawRect(new Rect2(cell.Box.Position + new Vector2(0, cell.Box.Size.Y - 2), new Vector2(cell.Box.Size.X, 2)), new Color(Accent, .90f));
-                Text(cell.Box, label, current ? Accent : color, HorizontalAlignment.Center, cell.Kind == "track" ? 20 : 18);
+                Text(cell.Box, label, current ? Accent : color, HorizontalAlignment.Center, 18);
             }
         }
     }

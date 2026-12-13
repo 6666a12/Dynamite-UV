@@ -13,7 +13,7 @@ internal static class EditorContextVerification
         var calls = new List<(string Kind, string Value)>();
         menu.Requested += (kind, value) => calls.Add((kind, value));
         menu.SetText(new Dictionary<string, string> { ["Context.Center"] = "↓ 中轨", ["Context.Volume"] = "音乐音量" });
-        menu.Sync("PATH", V2NoteType.Hold, EditorTrack.Right, "Reduced");
+        menu.Sync("PATH", V2NoteType.Hold, StageViewMode.Right, "Reduced");
         menu.SetVolume(60);
         var available = new Vector2(1920, 1080);
         var pointer = new Vector2(600, 450);
@@ -57,19 +57,25 @@ internal static class EditorContextVerification
 
         VerifyPopupPlacement();
         Check(menu.IsOpen && menu.MenuRect.Position.IsEqualApprox(pointer + new Vector2(24, 24)) &&
-            menu.MenuRect.Size.IsEqualApprox(new(352, 496)),
+            menu.MenuRect.Size.IsEqualApprox(new(352, 440)),
             "normal menu opens down-right with a 24px pointer gap");
         Check(menu.GetViewport().GuiGetFocusOwner() is null, "opening does not preselect a GUI button");
-        Check(menu.IsCurrent("track", "Right") && !menu.IsCurrent("track", "Left") && menu.IsCurrent("tool", "PATH") &&
-            !menu.IsCurrent("type", "Hold") && menu.IsCurrent("effects", "Reduced"), "authoritative state independent of focus");
+        Check(menu.HasStageViewChoices && menu.IsCurrent("view", "Right") && menu.IsCurrent("tool", "PATH") &&
+            !menu.IsCurrent("type", "Hold") && menu.IsCurrent("effects", "Reduced"),
+            "menu follows installed stage view and reflects authoritative tool state");
         Motion(pointer); Motion(pointer + Vector2.Right); KeyStroke(Key.Enter); KeyStroke(Key.Space);
         Expect();
-        var left = Center("track", "Left");
-        Check(menu.FirstButtonPoint.IsEqualApprox(left), "left segment center reported for native pointer smoke");
-        Motion(left); Motion(left); Motion(left + Vector2.One);
-        Motion(Center("track", "Center")); Motion(Center("track", "Right"));
-        Expect(("track", "Left"), ("track", "Center"), ("track", "Right"));
+        var tapPoint = Center("type", "Tap");
+        Check(menu.FirstButtonPoint.IsEqualApprox(tapPoint), "first pointer smoke targets Tap, not a stage view");
+        Motion(tapPoint); Motion(tapPoint); Motion(tapPoint + Vector2.One); Motion(Center("type", "Hold"));
+        Expect();
 
+        Motion(Center("view", "Left")); Motion(Center("view", "Left"));
+        Motion(Center("view", "Center")); Motion(Center("view", "Right"));
+        Motion(Center("view", "Unfolded")); Motion(Center("view", "Effects"));
+        Expect(("view", "Left"), ("view", "Center"), ("view", "Right"));
+        Click("view", "Unfolded"); Click("view", "Effects");
+        Expect(("view", "Unfolded"), ("view", "Effects"));
         var vol = menu.ItemRect("volume", "");
         var xMin = new Vector2(vol.Position.X + .01f, vol.GetCenter().Y);
         var xMax = new Vector2(vol.End.X - .01f, vol.GetCenter().Y);
@@ -81,25 +87,26 @@ internal static class EditorContextVerification
         Motion(tap); Motion(hold); Motion(Center("tool", "SELECT")); Motion(Center("effects", "Full")); Expect();
         Left(tap, true); Expect(); Left(hold, false); Expect();
         foreach (var type in Enum.GetNames<V2NoteType>()) { Click("type", type); Expect(("type", type)); }
-        foreach (var tool in new[] { "SELECT", "PATH" }) { Click("tool", tool); Expect(("tool", tool)); }
+        foreach (var tool in new[] { "SELECT", "PATH", "PAN" }) { Click("tool", tool); Expect(("tool", tool)); }
         foreach (var effect in new[] { "Off", "Reduced", "Full" }) { Click("effects", effect); Expect(("effects", effect)); }
-        menu.Sync("PLACE", V2NoteType.Mixer, EditorTrack.Right, "Full");
+        menu.Sync("PLACE", V2NoteType.Mixer, StageViewMode.Right, "Full");
         Check(menu.IsCurrent("type", "Mixer") && !menu.IsCurrent("tool", "PATH"), "PLACE highlights current note type");
-        Click("track", "Left"); Expect(("track", "Left"));
-        KeyStroke(Key.Tab); KeyStroke(Key.Tab); KeyStroke(Key.Tab, shift: true); KeyStroke(Key.Tab); KeyStroke(Key.Tab);
-        KeyStroke(Key.Enter); Expect(("type", "Tap"));
-        Check(menu.IsOpen, "hover, click and keyboard selection keep menu open");
+        menu.Close();
+        menu.OpenAt(pointer, available);
+        KeyStroke(Key.Tab); KeyStroke(Key.Enter); Expect(("type", "Tap"));
+        var tapButton = Center("type", "Tap");
+        Check(menu.IsOpen && menu.FirstButtonPoint.IsEqualApprox(tapButton), "hover, click and keyboard selection keep menu open and begin at Tap");
         Left(Vector2.Zero, true); Check(!menu.IsOpen, "outside press consumed and dismisses"); Expect();
 
         // A tightly bounded viewport pins the panel in place: reopen with the pointer already
-        // INSIDE a live segment. No-op motion here tests the arming threshold, not empty padding.
+        // INSIDE the first note row. No-op motion here tests the arming threshold without a mode action.
         var fit = menu.MenuRect.Size;
         menu.OpenAt(Vector2.Zero, fit);
-        pointer = Center("track", "Center");
+        pointer = Center("type", "Tap");
         menu.Close(); menu.OpenAt(pointer, fit);
-        Check(menu.ItemRect("track", "Center").HasPoint(pointer), "opening point lies within the track segment");
+        Check(menu.ItemRect("type", "Tap").HasPoint(pointer), "opening point lies within the Tap row");
         Motion(pointer); Motion(pointer + Vector2.Right); Expect();
-        Motion(pointer + Vector2.Right * 4); Expect(("track", "Center"));
+        Motion(pointer + Vector2.Right * 4); Expect();
         menu.Close();
         pointer = Center("volume", "");
         menu.SetVolume(90); menu.OpenAt(pointer, fit);
@@ -151,7 +158,7 @@ internal static class EditorContextVerification
         foreach (var (point, expected) in new (Vector2, Vector2)[]
         {
             (new(500, 500), new(524, 524)), (new(1870, 200), new(1494, 224)),
-            (new(200, 1050), new(224, 530)), (new(1900, 1050), new(1524, 530)),
+            (new(200, 1050), new(224, 586)), (new(1900, 1050), new(1524, 586)),
             (new(1544, 560), new(1568, 584)), // Exact fit including the gap: do not flip early.
         })
         {

@@ -53,7 +53,13 @@
         </StackPanel>
       </StackPanel>
     </Border>
-    <Grid x:Name="ProjectWorkspace" Grid.Row="1" RowDefinitions="44,*,142" IsVisible="False">
+    <Grid x:Name="ProjectWorkspace" Grid.Row="1" IsVisible="False">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="44" />
+        <RowDefinition Height="*" MinHeight="280" />
+        <RowDefinition Height="6" />
+        <RowDefinition Height="144" MinHeight="96" />
+      </Grid.RowDefinitions>
       <Border Grid.Row="0" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1" Padding="10,4">
         <Grid ColumnDefinitions="Auto,*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="4">
@@ -111,28 +117,17 @@
         </Grid>
       </Border>
       <Border x:Name="ProjectDockHost" Grid.Row="1" />
-      <Border Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
-        <Grid ColumnDefinitions="104,*" Margin="12,6">
-          <StackPanel VerticalAlignment="Center" Spacing="8">
-            <u:IconButton x:Name="TransportButton" Content="{local:Tr Transport.Play}" Classes="active" Width="92"
-                          animations:SukiPressMotion.Enable="True" Click="PlayClicked" />
-            <TextBlock x:Name="SnapText" Classes="eyebrow" Text="1/16 SNAP" HorizontalAlignment="Center" />
-          </StackPanel>
-          <Grid Grid.Column="1" RowDefinitions="30,*">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="22">
-              <TextBlock x:Name="TimeLabel" Text="00:00.000 / BAR 000.00" FontSize="12" VerticalAlignment="Center" />
-              <TextBlock x:Name="PlayerSpeedText" Grid.Column="1" Classes="cyan" VerticalAlignment="Center" ToolTip.Tip="Q / E" />
-              <TextBlock x:Name="PlaybackRateText" Grid.Column="2" Classes="pink" VerticalAlignment="Center" ToolTip.Tip="W / S" />
-            </Grid>
-            <local:TimelineView x:Name="Timeline" Grid.Row="1" SeekRequested="TimelineSeek" />
-          </Grid>
-        </Grid>
+      <GridSplitter Grid.Row="2" x:Name="TimelineSplitter" Height="6" HorizontalAlignment="Stretch"
+                    ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="{DynamicResource Line}"
+                    AutomationProperties.Name="{local:Tr Stage.TimelineHeight}" />
+      <Border Grid.Row="3" x:Name="TimelineHost" Background="{DynamicResource Surface}" ClipToBounds="True">
+        <local:TimelineView x:Name="Timeline" Margin="10,0,10,2" SeekRequested="TimelineSeek" />
       </Border>
     </Grid>
     <Border Grid.Row="2" Background="{DynamicResource Bg}" Padding="14,2">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
         <TextBlock x:Name="StatusText" Classes="caption" VerticalAlignment="Center" Text="{local:Tr Status.Ready}" TextTrimming="CharacterEllipsis" />
-        <Button x:Name="DiscardFormulaDrafts" Grid.Column="1" Classes="ghost" IsVisible="False" Padding="4,0" MinHeight="0" Content="{local:Tr Curve.DiscardAll}" />
+        <Button x:Name="DiscardFormulaDrafts" Grid.Column="1" Classes="ghost" IsVisible="False" Padding="4,0" MinHeight="0" Content="{local:Tr Edit.DiscardDrafts}" />
       </Grid>
     </Border>
     <Border x:Name="ShortcutOverlay" Grid.Row="0" Grid.RowSpan="3" IsVisible="False" Background="#E6080C18" ZIndex="100" Padding="24">

@@ -9,19 +9,19 @@ from pathlib import Path
 import re
 import sys
 from urllib.parse import unquote, urlsplit
-import wave
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / 'site'
 # List every public route explicitly; an extra HTML file still fails the payload check.
 EDITIONS = {'zh-CN': Path(), 'en': Path('en')}
-ROUTES = ('index.html', 'guide.html')
+ROUTES = ('index.html', 'guide.html', 'play.html')
 GUIDE_ANCHORS = {
     'prepare', 'workspace', 'panel-layout', 'tools-panel', 'new-package',
     'first-note', 'edit', 'inspector-panel', 'batch-panel', 'sustain',
-    'timing', 'timing-panel', 'preview', 'export-video', 'save', 'cover-studio',
+    'timing', 'timing-panel', 'import-bpm', 'custom-expr', 'preview', 'export-video', 'save', 'cover-studio',
     'shortcuts', 'faq',
 }
+PLAY_ANCHORS = {'start', 'controls', 'modes', 'settings', 'library', 'faq'}
 CJK_FAMILY = 'Dyna UV CJK'
 CJK_FONT = 'assets/fonts/DynaUVCJK.woff2'
 CJK_RANGES = (
@@ -157,11 +157,13 @@ def edition_errors(pages: dict[Path, Page]) -> list[str]:
             for target in internal:
                 if target in pages and pages[target].lang != lang:
                     errors.append(f'{name}: navigation leaves the selected language: {target.name}')
-            sibling = 'guide.html' if route == 'index.html' else 'index.html'
-            if (path.parent / sibling) not in internal:
-                errors.append(f'{name}: no link to {sibling} in this language')
+            for sibling in ROUTES:
+                if sibling != route and (path.parent / sibling) not in internal:
+                    errors.append(f'{name}: no link to {sibling} in this language')
             if route == 'guide.html' and (missing := GUIDE_ANCHORS - page.ids):
                 errors.append(f'{name}: missing guide sections: {sorted(missing)}')
+            if route == 'play.html' and (missing := PLAY_ANCHORS - page.ids):
+                errors.append(f'{name}: missing game guide sections: {sorted(missing)}')
             for _, peer in peers:
                 if peer in pages and (missing := page.ids - pages[peer].ids):
                     errors.append(f'{name}: anchors missing from alternate: {sorted(missing)}')
@@ -217,11 +219,6 @@ def check() -> list[str]:
             errors.append(f'{source.name}: missing/outside target {reference}')
         elif url.fragment and (target not in pages or unquote(url.fragment) not in pages[target].ids):
             errors.append(f'{source.name}: missing fragment {reference}')
-    audio = SITE / 'assets/practice-120bpm.wav'
-    if audio.is_file():
-        with wave.open(str(audio)) as wav:
-            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes()) != (1, 2, 22050, 352800):
-                errors.append('practice WAV format/duration differs')
     return errors
 
 
@@ -230,4 +227,4 @@ if __name__ == '__main__':
     if issues:
         print('\n'.join(issues), file=sys.stderr)
         raise SystemExit(1)
-    print('SITE CHECK PASS: curated payload, asset hashes, typography, links, anchors, metadata and practice audio')
+    print('SITE CHECK PASS: curated payload, asset hashes, typography, links, anchors and metadata')

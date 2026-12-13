@@ -94,8 +94,8 @@ public sealed class NativeStageHost : Control
         if (_child != 0 && _fallbackParent != 0)
         {
             Win32.ShowWindow(_child, Win32.SwHide);
-            Win32.SetParent(_child, _fallbackParent);
-            _parent = _fallbackParent;
+            if (_parent != _fallbackParent) Win32.SetParent(_child, _fallbackParent);
+            _parent = Win32.GetParent(_child);
         }
         QueueSync();
     }
@@ -115,7 +115,8 @@ public sealed class NativeStageHost : Control
         var point = top is null ? null : Avalonia.VisualExtensions.TranslatePoint(this, new Point(), top);
         if (handle == 0 || point is null || Bounds.Width < 1 || Bounds.Height < 1 || !IsEffectivelyVisible || _occluded)
         {
-            Win32.ShowWindow(_child, Win32.SwHide);
+            if (_lastPlacement.HasValue || Win32.IsWindowVisible(_child))
+                Win32.ShowWindow(_child, Win32.SwHide);
             _lastPlacement = null;
             return;
         }
@@ -133,6 +134,7 @@ public sealed class NativeStageHost : Control
                     | Win32.WsChild | Win32.WsClipSiblings;
             Win32.SetWindowLongPtr(_child, Win32.GwlStyle, (nint)(long)style);
             Win32.SetParent(_child, handle);
+            if (Win32.GetParent(_child) != handle) { _parent = 0; _lastPlacement = null; return; }
             Win32.SetWindowPos(_child, 0, 0, 0, 0, 0,
                 Win32.SwpNoMove | Win32.SwpNoSize | Win32.SwpNoZOrder | Win32.SwpFrameChanged | Win32.SwpNoActivate);
             _parent = handle;
@@ -143,9 +145,14 @@ public sealed class NativeStageHost : Control
         var placement = (handle, (int)Math.Round(point.Value.X * scale),
             (int)Math.Round(point.Value.Y * scale), width, height);
         if (_lastPlacement == placement) return;
+        if (!Win32.MoveWindow(_child, placement.Item2, placement.Item3, width, height, true))
+        {
+            _lastPlacement = null;
+            return;
+        }
+        if (_lastPlacement?.Parent != handle || !Win32.IsWindowVisible(_child))
+            Win32.ShowWindow(_child, Win32.SwShowNoActivate);
         _lastPlacement = placement;
-        Win32.MoveWindow(_child, placement.Item2, placement.Item3, width, height, true);
-        Win32.ShowWindow(_child, Win32.SwShowNoActivate);
         GeometryChanged?.Invoke();
     }
 

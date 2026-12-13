@@ -2,23 +2,18 @@
   "assets": [
     {
       "path": "assets/editor-workspace.webp",
-      "sha256": "46e1fad8ca4d66bd94b6ccba4d89b9bee1e5c0d58cc91e4ca75dd882e3dcff20",
-      "origin": "Recaptured 2026-11-15 after user disabled desktop lyrics; synthetic Shell Fixture; source tmp_shots/site-guide-clean-20261115"
+      "sha256": "984dbf968b657d0f2c63eedf565d061e6ae241092cb1f97c3e4321b946e0a6f7",
+      "origin": "2026-12-13 synthetic Shell Fixture, .tmp/uv-local-desktop-aligned-1213/05-authoring.png"
     },
     {
       "path": "assets/editor-placement.webp",
-      "sha256": "253cdee2fa79783601bf6f337067d206d8956d79510676ca9665b916d0cb1d00",
-      "origin": "Recaptured 2026-11-15 after user disabled desktop lyrics; synthetic Shell Fixture; source tmp_shots/site-guide-clean-20261115"
+      "sha256": "1e3b491615c83fdc2fe752ff100b43c9a9eab2fcab8c7d1d08fad0fe42f23406",
+      "origin": "2026-12-13 synthetic Shell Fixture, .tmp/uv-local-desktop-aligned-1213/05-placement-ghost.png"
     },
     {
       "path": "assets/editor-hold.webp",
-      "sha256": "d8cf254ddff54664ad87ee42491e1dba9b42b69e3d2f1845077656c0cd267327",
-      "origin": "Recaptured 2026-11-15 after user disabled desktop lyrics; synthetic Shell Fixture; source tmp_shots/site-guide-clean-20261115"
-    },
-    {
-      "path": "assets/practice-120bpm.wav",
-      "sha256": "63111d00b1e194b6f91c93409604d437101fe6af5871dbff1641e8b68a0d7d95",
-      "origin": "Original synthetic practice audio, tools/site/generate_practice.py"
+      "sha256": "a8cda2b0056d475bec8051ef7a6a0aae07f0c874b28505c2278e7aaa7e5059e6",
+      "origin": "2026-12-13 synthetic Shell Fixture, .tmp/uv-local-desktop-aligned-1213/05-hold-before-path.png"
     },
     {
       "path": "assets/fonts/SpaceGrotesk-Regular.woff2",

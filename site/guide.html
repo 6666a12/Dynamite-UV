@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090e1c">
-  <meta name="description" content="跟着 120 BPM 的练习节拍，在 DynaMaker UV 里做一张三轨谱：放四拍单点，画一根长条，试听，再把谱包保存到电脑。">
-  <title>用四拍开始制谱 · DynaMaker UV 中文教程</title>
+  <meta name="description" content="DynaMaker UV 制谱手册。查找工作台操作、三轨音符与路径编辑、BPM 与偏移、差分管理、保存校验和快捷键。">
+  <title>DynaMaker UV 制谱 Manual · Dynamite Universe</title>
   <link rel="alternate" hreflang="zh-CN" href="guide.html">
   <link rel="alternate" hreflang="en" href="en/guide.html">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
@@ -13,52 +13,59 @@
   <script src="assets/site.js" defer></script>
 </head>
 <body class="guide-page">
-<a class="skip-link" href="#main">跳到教程正文</a>
+<a class="skip-link" href="#main">跳到手册正文</a>
 <header class="site-header">
   <a class="brand" href="index.html" aria-label="Dynamite Universe 首页"><img src="assets/mark.svg" width="32" height="32" alt=""><span>DYNAMITE<span class="brand-sub">UNIVERSE</span></span></a>
-  <nav aria-label="主导航"><a href="index.html">项目首页</a><a href="guide.html" aria-current="page">制谱教程</a><a class="lang-link" data-language-link href="en/guide.html" lang="en" hreflang="en">English</a><a class="nav-external" href="https://github.com/6666a12/Dynamite-UV">GitHub ↗</a></nav>
+  <nav aria-label="主导航"><a href="index.html">首页</a><a href="play.html">游戏入门</a><a href="guide.html" aria-current="page">制谱 Manual</a><a class="lang-link" data-language-link href="en/guide.html" lang="en" hreflang="en">English</a><a class="nav-external" href="https://github.com/6666a12/Dynamite-UV">GitHub ↗</a></nav>
 </header>
 <div class="guide-layout">
-  <aside class="guide-sidebar" aria-label="教程目录">
+  <aside class="guide-sidebar" aria-label="手册目录">
     <div class="search-box" hidden><label for="guide-search">在目录中找操作</label><input id="guide-search" type="search" placeholder="试试“长条”“另存为”或“BPM”" autocomplete="off"><p class="search-status" role="status" aria-live="polite"></p></div>
-    <p class="sidebar-heading">DynaMaker UV · 教程目录</p>
-    <nav aria-label="制谱教程章节">
-      <a href="#prepare"><span>01</span>准备软件和练习节拍</a>
+    <p class="sidebar-heading">DynaMaker UV · 手册目录</p>
+    <nav aria-label="制谱 Manual章节">
+      <a href="#prepare"><span>01</span>启动与音频格式</a>
       <a href="#workspace"><span>02</span>认识工作台</a><a class="subchapter" href="#panel-layout">找回、固定或移开面板</a><a class="subchapter" href="#tools-panel">放置、选择、路径与平移</a>
       <a href="#new-package"><span>03</span>新建谱包</a>
-      <a href="#first-note"><span>04</span>在中轨放四拍单点</a>
+      <a href="#first-note"><span>04</span>放置音符与调整宽度</a>
       <a href="#edit"><span>05</span>选中、移动与复制</a><a class="subchapter" href="#inspector-panel">用属性面板精确调整</a><a class="subchapter" href="#batch-panel">整组移动、改宽与换轨</a>
-      <a href="#sustain"><span>06</span>画一根两拍的长条</a>
+      <a href="#sustain"><span>06</span>Hold、Mixer 与路径</a>
       <a href="#timing"><span>07</span>对齐节拍与视觉变速</a><a class="subchapter" href="#timing-panel">增删 BPM 和 Scroll 事件</a>
       <a class="subchapter" href="#custom-expr">用自定义公式写缓动</a>
       <a href="#preview"><span>08</span>试听与检查</a><a class="subchapter" href="#export-video">导出谱面视频</a>
       <a href="#save"><span>09</span>保存、备份与管理差分</a><a class="subchapter" href="#cover-studio">制作方形封面和投稿图</a>
       <a href="#shortcuts"><span>10</span>快捷键速查</a><a href="#faq"><span>11</span>遇到问题时</a>
     </nav>
-    <div class="sidebar-foot"><a href="index.html">返回项目首页</a><a href="https://github.com/6666a12/Dynamite-UV/issues">反馈教程或软件问题 ↗</a></div>
+    <div class="sidebar-foot"><a href="index.html">返回项目首页</a><a href="https://github.com/6666a12/Dynamite-UV/issues">反馈手册或软件问题 ↗</a></div>
   </aside>
   <main id="main" class="guide-content">
-    <header class="guide-title"><p class="eyebrow">DynaMaker UV / 制谱入门</p><h1>用四拍开始制谱</h1><p class="guide-deck">先听一遍练习音频：每四声里，第一声更高。我们从第二组的高音开始，暂停时在四个拍点上各放一颗音符，再按空格听它们是否对齐。</p><div class="guide-meta"><span>Windows 工作台</span><span>简体中文 / English 界面</span></div><p>这是 Windows 版 DynaMaker UV 的教程，与旧版 DynaMaker 的操作不完全相同。第一次用，可以先做到<a href="#first-note">四拍练习</a>，按<a href="#save">保存步骤</a>把谱带走。想写长音或换一个难度时，再回来找相应的章节。三张工作台截图用的是另一份合成示例谱，图里的曲名和时间不必照抄。</p></header>
+    <header class="guide-title">
+      <p class="eyebrow">DYNAMAKER UV / MANUAL</p><h1>制谱手册</h1>
+      <p class="guide-deck">从新建谱包到检查成谱，按手头的问题查找 DynaMaker UV 的操作和参数。</p>
+      <div class="guide-meta"><span>Windows 工作台</span><span>简体中文 / English</span></div>
+      <p>第一次使用可以从<a href="#new-package">新建谱包</a>开始。已经打开谱面，可以直接查<a href="#first-note">音符放置</a>、<a href="#timing">对轨</a>、<a href="#save">保存与游玩校验</a>或<a href="#shortcuts">快捷键</a>。</p>
+    </header>
 
     <section id="prepare" class="guide-section" data-keywords="安装 启动 便携包 下载 入门 音乐 wav mp3 ogg vorbis flac 音频">
-      <p class="section-kicker">01 / 准备</p><h2>准备制谱器和一段音频</h2>
-      <ul class="checklist"><li>把完整的 Windows 制谱器包解压到一个普通文件夹，运行根目录里的 <code>DynaMakerUV.exe</code>。保留它旁边的文件夹；只取出一个 exe，中央舞台可能启动不了。</li><li>自选音乐请用你有权使用的 WAV、MP3、Ogg Vorbis 或 FLAC。FLAC 最大 64 MiB；M4A、AAC 和 Opus 不能用于这套预览和保存流程。刚开始选一首拍子清楚、知道 BPM 的短曲，会容易听出偏差。</li></ul>
+      <p class="section-kicker">01 / 准备</p><h2>启动制谱器与选择音频格式</h2>
+      <ul class="checklist"><li>把完整的 Windows 制谱器包解压到一个普通文件夹，运行根目录里的 <code>DynaMakerUV.exe</code>。保留它旁边的文件夹；只取出一个 exe，中央舞台可能启动不了。</li><li>自选音乐请用你有权使用的 WAV、MP3、Ogg Vorbis 或 FLAC。FLAC 最大 64 MiB；M4A、AAC 和 Opus 不能用于这套预览和保存流程。</li></ul>
       <p>软件包请看 <a href="https://github.com/6666a12/Dynamite-UV/releases">GitHub Releases</a>。若页面上没有制谱器下载项，不要把游戏包当成制谱器；从源码运行请看<a href="https://github.com/6666a12/Dynamite-UV/blob/main/editor/README.md">编辑器启动说明</a>。拿到带 <code>Uninstall.cmd</code> 的便携测试包时，可用它卸载清单中未改动的程序文件；谱包、额外文件和个人偏好会保留。</p>
-      <div class="practice"><h3>下载这次用的节拍</h3><p>这段 WAV 长 16 秒，120 BPM，一拍半秒，每四拍的第一声较高。它由程序合成，不含原作音频。下载后记住存放位置，新建谱包时要选它。</p><a class="button secondary" href="assets/practice-120bpm.wav" download>下载 120 BPM 练习节拍（WAV）<span aria-hidden="true"> ↓</span></a></div>
       <p><strong>谱包（Package）</strong>是存放歌曲信息、音频、可选封面和谱面的文件夹。包里每一张独立的谱叫一个<strong>差分（Chart / Difficulty）</strong>。同一首歌想写简单和困难两版，可以放在同一个包里。</p>
     </section>
 
     <section id="workspace" class="guide-section" data-keywords="工作区 工作台 界面 动效 语言 中文 英文 属性 菜单 布局 面板">
       <p class="section-kicker">02 / 工作台</p><h2>先找到舞台、工具和播放头</h2>
-      <p>新版先显示深灰色起始页。第一次跟练，点「新建谱面包」（<kbd>Ctrl+N</kbd>）；已有谱包则点「打开谱面包」（<kbd>Ctrl+O</kbd>），选整个谱包目录。新建或打开成功后，才会看到下图的舞台和编辑面板。旧测试包若直接显示工作台，同样可以按 Ctrl+N 开始。</p>
+      <p>起始页提供「新建谱面包」（<kbd>Ctrl+N</kbd>）和「打开谱面包」（<kbd>Ctrl+O</kbd>）。打开已有谱包时，选包含 <code>meta.json</code> 的目录。进入工作台后，若舞台未能启动，可点「重试舞台」，无需重新打开谱包。</p>
       <p>如果界面是英文，在右上角 LANGUAGE 选「简体中文」，菜单和面板会切换到中文。截图保留了英文：左边 TOOLS 选动作，中间舞台放音符，右边 PROPERTIES 改选中对象。底部时间轴上带三角的竖线是播放头，表示你现在听到、看到哪里。</p>
-      <figure class="guide-figure"><a class="figure-link" href="assets/editor-workspace.webp" target="_blank" rel="noopener" aria-label="打开工作台全图（新标签页）"><img src="assets/editor-workspace.webp" width="1600" height="1000" alt="左侧选中 SELECT，工具面板底部还有 TIMING 标签；中央是三轨舞台，右侧是属性面板，底部是播放键和时间轴。" loading="lazy"></a><figcaption>点击截图可放大。左侧的「工具」和「对轨」共用一块位置；要找 BPM，请点靠下的 TIMING 标签。</figcaption></figure>
+      <figure class="guide-figure"><a class="figure-link" href="assets/editor-workspace.webp" target="_blank" rel="noopener" aria-label="打开工作台全图（新标签页）"><img src="assets/editor-workspace.webp" width="1600" height="1000" alt="英文工作台中选中了 PATH 工具，中央显示 Hold 路径，右侧为属性面板，下方为拍尺。" loading="lazy"></a><figcaption>在左侧 TOOLS 选工具，切到 TIMING 管理 BPM 和 Scroll。图中使用合成谱面，点击可查看原图。</figcaption></figure>
       <div class="table-wrap"><table><thead><tr><th scope="col">去哪里</th><th scope="col">可以做什么</th></tr></thead><tbody>
         <tr><td>顶部「文件」/ FILE</td><td>新建、打开、保存整个谱包；管理当前差分与音频。旁边「当前差分」下拉框负责切谱。</td></tr>
         <tr><td>「编辑」/ EDIT</td><td>撤销、重做、复制音符、粘贴到播放头或删除选择。</td></tr>
         <tr><td>「工具」和「对轨」</td><td>在工具页选轨道和音符；在对轨页管理这一差分的 BPM 与 Scroll 事件。</td></tr>
         <tr><td>实时舞台和「属性」</td><td>先在舞台上点中音符，再看右边的 ID、时间、宽度和位置。需要找屏幕外的对象也从属性面板进。</td></tr>
-        <tr><td>底部播放栏</td><td>点播放或暂停，点按或拖动时间轴来定位。上方细条可以跳到全曲任意段落；下方显示当前面附近八小节的节奏。短刻线是起音，连续带是长音，Hold 带内的刻痕是要判定的节点。切面不跳时间，按住下条拖动时小节刻度不会跟着跑。</td></tr>
+        <tr><td>左、中、右单面</td><td>在舞台栏切换到要编辑的面，放置音符、调宽或编辑路径。「小节高度」范围为 25% 到 400%，100% 显示 1.6 小节。</td></tr>
+        <tr><td>三面平展</td><td>对照三轨，框选或移动已有音符。默认全幅包含负坐标和大于 5 的位置。按住 <kbd>Ctrl</kbd> 滚轮横向缩放，拖某列底尺单独平移。点「0–5」聚焦推荐区，点「全幅」恢复。边缘三角指向屏外音符。</td></tr>
+        <tr><td>全特效</td><td>按实际流速检查游玩画面。舞台画布只供预览，右下角可读时间、小节、落速和音乐倍率。</td></tr>
+        <tr><td>底部时间轴</td><td>细条定位全曲。拖分隔条展开拍尺，点刻度定位，拖音符标记改时间，点 Scroll 事件打开参数。按住 <kbd>Shift</kbd> 滚轮每格平移四分之一小节。</td></tr>
       </tbody></table></div>
       <div id="panel-layout" class="guide-subsection" data-keywords="侧栏 图钉 固定 自动隐藏 停靠 浮动 dock 添加 音频分析 恢复 布局">
         <h3>给舞台腾位置，也能把面板找回来</h3>
@@ -80,30 +87,34 @@
     </section>
 
     <section id="new-package" class="guide-section" data-keywords="新建 创建 内存草稿 pack id chart id 曲师 谱师 封面 难度 等级 偏移 offset">
-      <p class="section-kicker">03 / 新建谱包</p><h2>把练习节拍放进第一个谱包</h2>
-      <ol class="step-list"><li>点「文件 → 新建谱面包」（FILE → NEW PACKAGE），或按 <kbd>Ctrl+N</kbd>。曲名可以填「四拍练习」；曲师填音乐作者，谱师填制谱者。点「浏览」选刚下载的 WAV，封面先留空。</li><li>在 PACK ID 填 <code>my-first-pack</code>，CHART ID 填 <code>easy</code>。它们用来识别包和谱，可以和显示的曲名不同。ID 以英文字母或数字开头，后面还可用点、下划线和短横线，最长 64 个字符。</li><li>选难度（如 CASUAL）和等级；没有定级就勾选「不定级 / UNRATED」。等级可填 1 到 99；选 CUSTOM 自定义难度时还要给它一个难度键。</li><li>把默认的初始 BPM 从 150 改成 <strong>120</strong>，音频偏移填 <strong>0 秒</strong>。点「创建草稿」/ CREATE DRAFT，顶部会出现曲名和当前差分，空舞台等你放第一颗音符。</li></ol>
+      <p class="section-kicker">03 / 新建谱包</p><h2>设置曲目信息和初始对轨</h2>
+      <ol class="step-list"><li>点「文件 → 新建谱面包」（FILE → NEW PACKAGE），或按 <kbd>Ctrl+N</kbd>。填写曲名、曲师和谱师，点「浏览」选择音频。封面可留空。</li><li>在 PACK ID 填 <code>my-first-pack</code>，CHART ID 填 <code>easy</code>。它们用来识别包和谱，可以和显示的曲名不同。ID 以英文字母或数字开头，后面还可用点、下划线和短横线，最长 64 个字符。</li><li>选难度（如 CASUAL）和等级；没有定级就勾选「不定级 / UNRATED」。等级可填 1 到 99；选 CUSTOM 自定义难度时还要给它一个难度键。</li><li>按录音的起始速度填初始 BPM。音频偏移的单位是秒，表示谱面小节 0 对应的录音时间。点「创建草稿」进入工作台，之后可在<a href="#timing">对轨面板</a>继续调整或<a href="#import-bpm">导入已有 BPM 表</a>。</li></ol>
       <p>谱面的小节号从 <code>0</code> 开始：<code>0</code> 是第一小节，<code>1</code> 是第二小节，以此类推。底部时间轴和属性里的 BAR TIME 都用这个编号。小节号不是音乐秒数，换算仍要看 BPM。</p>
-      <div class="callout warning"><p class="callout-title">先别移动下载好的音频</p><p>创建草稿只是在内存里开了一张空谱。第一次保存时，制谱器才会把外部音频和可选封面复制进包。先放一颗单点，再按 <kbd>Ctrl+S</kbd> 选专用空文件夹；空白差分不能保存。</p></div>
+      <div class="callout warning"><p class="callout-title">首次保存前保留源文件</p><p>创建的草稿暂存在内存。按 <kbd>Ctrl+S</kbd> 选择专用空目录，制谱器会把音频和可选封面复制进包。空差分也可以保存，稍后再打开续写。</p></div>
     </section>
 
     <section id="first-note" class="guide-section" data-keywords="第一颗 节拍 单点 TAP DRAG EX TAP HOLD MIXER MINE BAR LINE 放置 点击 拖宽 中轨 左轨 右轨 吸附">
-      <p class="section-kicker">04 / 放置音符</p><h2>在中轨放四拍单点</h2>
-      <ol class="step-list"><li><strong class="step-title">选中轨和四分之一小节。</strong>暂停播放，按 <kbd>1</kbd> 进入单点（TAP）放置。在「工具」里把轨道设为「中轨」，宽度填 <code>1</code>。点一下「放置」让光标离开数值框，再看底部吸附读数，用 <kbd>C</kbd> 调疏、<kbd>V</kbd> 调密，直到显示 <code>1/4</code>。这段练习按 4/4 拍来数，1/4 小节是一拍，1/8 小节是半拍。</li><li><strong class="step-title">先看预览，再点鼠标。</strong>在底部时间轴上把播放头移到小节 <code>1</code>，对应练习音频的第 2 秒。鼠标移回舞台，半透明音符旁能读到小节时间、中心 <code>c</code> 和宽度 <code>w</code>。另外两轨的导引线标出同一时刻；同一轨上的对齐标记提示已有音符同位置或同宽，不会把两颗吸到一起。</li><li><strong class="step-title">在时间 <code>1</code> 松开左键。</strong>单击就沿用当前宽度；想改宽，按住左键沿轨道宽度方向拖，再松开。下一颗会沿用这次的宽度。放错了按 <kbd>Ctrl+Z</kbd>。现在就可以第一次保存，之后 <kbd>Ctrl+S</kbd> 会写回同一谱包。</li></ol>
-      <figure class="guide-figure"><a class="figure-link" href="assets/editor-placement.webp" target="_blank" rel="noopener" aria-label="放大查看放置预览和坐标读数（新标签页）"><img src="assets/editor-placement.webp" width="1600" height="1000" alt="中轨的绿色 HOLD 预览旁显示 3 c3 w1：头部在小节 3，中心 3，宽度 1；左下角显示 1/16 SNAP。" loading="lazy"></a><figcaption>图里选的是 HOLD，网格为 1/16。认清读数的位置就好，四拍练习仍然用 TAP 和 1/4。</figcaption></figure>
-      <div class="practice"><h3>听这四声：2、2.5、3、3.5 秒</h3><p>把另外三颗同宽 TAP 放到 <code>1+1/4</code>、<code>1+1/2</code>、<code>1+3/4</code>。下一拍超出画面，就先松开鼠标，把底部播放头向前移一点，再回来放。小节编号从 0 开始；这段 120 BPM 音频的小节 1 开头正是第 2 秒。按 <kbd>R</kbd> 回到开头，再按空格播放：第二组较高的那声应该正好碰上第一颗，后三声各碰上一颗。</p></div>
+      <p class="section-kicker">04 / 放置音符</p><h2>选择放置面、拍位和宽度</h2>
+      <ol class="step-list">
+        <li><strong class="step-title">选放置面和类型。</strong>切到左、中、右任一单面，在「工具 → 放置」选择类型和初始宽度。按 <kbd>1</kbd> 可直接进入 TAP 放置。平展或全特效下要新增音符，先切回单面。</li>
+        <li><strong class="step-title">对准拍位。</strong>用底部拍尺定位到目标段落。<kbd>C</kbd> 调疏时间网格，<kbd>V</kbd> 调密。四拍一小节时，<code>1/4</code> 是一拍，<code>1/8</code> 是半拍。按住 <kbd>Z</kbd> 可以临时放开时间吸附。</li>
+        <li><strong class="step-title">核对预览后松手。</strong>半透明音符旁显示小节时间、中心和宽度。单击沿用当前宽度，按住左键沿轨宽方向拖动可改宽。松开后，短音符落下，长条还需<a href="#sustain">确定尾点</a>。下一颗沿用调整后的宽度。</li>
+      </ol>
+      <figure class="guide-figure"><a class="figure-link" href="assets/editor-placement.webp" target="_blank" rel="noopener" aria-label="放大查看放置预览和坐标读数（新标签页）"><img src="assets/editor-placement.webp" width="1600" height="1000" alt="中轨上的绿色 HOLD 放置预览，旁边显示拍位、中心和宽度。" loading="lazy"></a><figcaption>移动指针看拍位，拖动看宽度。图中选中 HOLD，当前预览的是头部。</figcaption></figure>
       <p>按 <kbd>↑</kbd> 会按中、左、右、中的顺序切换当前放置轨；也可以在「轨道」直接选。它还决定框选看哪条轨，但不会给已经放好的音符换轨。七种类型在三轨都能放：</p>
       <div class="table-wrap"><table><thead><tr><th scope="col">放什么</th><th scope="col">玩家怎么读它</th></tr></thead><tbody>
         <tr><td>单点 TAP / 强化单点 EX TAP</td><td>两者都要在到线时按下。TAP 有四档判定；EX TAP 在有效窗口内算 Perfect，窗外为 Miss。</td></tr>
         <tr><td>滑动 DRAG</td><td>已有触点经过就能接住，不用像 TAP 那样每一颗都重新按下。</td></tr>
-        <tr><td>保持 HOLD / MIXER</td><td>从头延续到尾的路径。HOLD 要持续跟住，MIXER 要持续接住；如何画起点、尾点和转折见<a href="#sustain">长条练习</a>。</td></tr>
+        <tr><td>保持 HOLD / MIXER</td><td>从头延续到尾的路径。HOLD 要持续跟住，MIXER 要持续接住；如何画起点、尾点和转折见<a href="#sustain">长条与路径</a>。</td></tr>
         <tr><td>地雷 MINE / 小节线 BAR LINE</td><td>地雷要避开：安全通过为 Perfect，危险时间内触碰为 Miss。小节线只是视觉标记，不计分，没有数字快捷键；在类型列表或舞台右键菜单选它。</td></tr>
       </tbody></table></div>
     </section>
 
     <section id="edit" class="guide-section" data-keywords="选择 SELECT 编辑 框选 多选 跨屏 撤销 重做 复制 粘贴 删除 选区">
-      <p class="section-kicker">05 / 编辑音符</p><h2>把四拍移一移，再复制到下一小节</h2>
+      <p class="section-kicker">05 / 编辑音符</p><h2>选择、移动与复制</h2>
       <p>按 <kbd>4</kbd> 进「选择」/ SELECT。单击一颗 TAP，右侧会显示它的 ID。拖主体可移动，拖边缘则调宽：另一边固定，所以中心也会移动。先拖一次，松手看结果；<kbd>Ctrl+Z</kbd> 撤销一次，<kbd>Ctrl+Y</kbd> 重做一次。</p>
-      <ol class="step-list"><li><strong class="step-title">选一组。</strong>按住 <kbd>Shift</kbd> 逐一点选，再点已选中的音符可把它移出选区。也可以在当前轨空白处按左键拖框，看高亮和数量再松手。框取的是该轨的谱面时间和中心坐标：头部中心在框内就选中整颗，长条身体擦过框边不算。要把另一轨也加进来，切轨后按住 Shift 再框。</li><li><strong class="step-title">一屏装不下时，边听边选。</strong>在播放中从空白处开始框，保持按住，选区终点会随播放推进，早先选到的音符即使离屏也保留在范围内。往回定位会缩小范围。松手才提交；右键或 Esc 取消这次框选，保留原选区。普通空白单击或空框会清空选择。选中后抓住组内一颗主体，可带着整组一起拖；只有抓取的锚点吸附，组内间隔不变。</li><li><strong class="step-title">把刚才四颗复制到小节 2。</strong>选中四颗，<kbd>Ctrl+C</kbd>，在底部时间轴把播放头放到 <code>2</code>，再按 <kbd>Ctrl+V</kbd>。最早的一颗落在按网格吸附后的播放头，其余三颗保留间距和各自的轨道位置。此时被选中的是新的一组；若贴错，撤销一次就能移除整组。</li></ol>
+      <p><strong>双击拿起。</strong>在 SELECT 下双击短音符或路径头，松手后移动鼠标。只能在原视图、原轨和拿起时可见的拍位内单击放下。路径节点随头一起移动。右键或 <kbd>Esc</kbd> 取消。</p>
+      <ol class="step-list"><li><strong class="step-title">选一组。</strong>按住 <kbd>Shift</kbd> 逐一点选，再点已选中的音符可把它移出选区。也可以在当前轨空白处按左键拖框，看高亮和数量再松手。框取的是该轨的谱面时间和中心坐标：头部中心在框内就选中整颗，长条身体擦过框边不算。要把另一轨也加进来，切轨后按住 Shift 再框。</li><li><strong class="step-title">一屏装不下时，边听边选。</strong>在播放中从空白处开始框，保持按住，选区终点会随播放推进，早先选到的音符即使离屏也保留在范围内。往回定位会缩小范围。松手才提交；右键或 Esc 取消这次框选，保留原选区。普通空白单击或空框会清空选择。选中后抓住组内一颗主体，可带着整组一起拖；只有抓取的锚点吸附，组内间隔不变。</li><li><strong class="step-title">复制选区。</strong>按 <kbd>Ctrl+C</kbd>，在底部时间轴把播放头移到目标拍位，再按 <kbd>Ctrl+V</kbd>。最早的一颗落在按网格吸附后的播放头，其余音符保留间距和各自的轨道位置。此时被选中的是新的一组；若贴错，撤销一次就能移除整组。</li></ol>
       <p>「编辑」菜单也能复制、粘贴、撤销、重做和删除。剪贴板保留的是整颗音符，包括长条路径、曲线、判定开关和音符流速；同一次工作台会话里可以跨差分、跨包粘贴。它不读系统剪贴板，也不会贴到鼠标位置。选好后按 <kbd>Delete</kbd> 或 <kbd>Backspace</kbd> 删除；若选中的是单个路径节点，删除的就是那个节点。</p>
       <div id="inspector-panel" class="guide-subsection" data-keywords="定位 音符 属性 检查器 inspector 位置 中心 宽度 小节时间 应用 几何 流速 风险 越界 屏幕外">
         <h3>属性面板：用数值对准一颗音符</h3>
@@ -112,41 +123,44 @@
           <tr><td>小节时间 / BAR TIME</td><td><code>2+1/4</code> 是从小节 2 的开头再过四分之一小节。整数、分数、带分数和有限小数都可输入；不要填音乐秒数。</td></tr>
           <tr><td>位置 / POSITION</td><td>当前轨上的中心坐标。推荐范围是 0 到 5；中轨从左到右递增，两条侧轨都从下往上递增。左右换轨仍用同一套谱面单位。</td></tr>
           <tr><td>宽度 / WIDTH</td><td>是总宽，不是半宽或像素。中心 <code>2.5</code>、宽 <code>1</code>，两边就是 <code>2</code> 和 <code>3</code>。保持中心不变，把宽度填成 <code>2</code>，两边会各向外扩 0.5。精确输入的宽度必须是有限正数。</td></tr>
-          <tr><td>应用精确几何</td><td>把上面三个字段一起提交。精确数值不按网格取整；切到别的对象前先点「应用」。</td></tr>
-          <tr><td>应用类型 / 轨道</td><td>单选音符本身后可改类型或轨道，再点这一项。只选路径节点不能给节点单独换轨。单颗长条改成短音符会去掉路径；反向转换会先给一个网格步长的尾点。不想保留结果就撤销。</td></tr>
+          <tr><td>提交精确几何</td><td>在这一组按 <kbd>Enter</kbd>，三个字段一起提交。精确数值不按网格取整；按 <kbd>Esc</kbd> 恢复已提交值。</td></tr>
+          <tr><td>类型 / 轨道</td><td>单选音符后改类型或轨道，关闭下拉框后按 <kbd>Enter</kbd> 提交。只选路径节点不能给节点单独换轨。单颗长条改成短音符会去掉路径；反向转换会先给一个网格步长的尾点。不想保留结果就撤销。</td></tr>
         </tbody></table></div>
-        <div class="practice"><h3>练一次精确定位，再把这颗 TAP 换到左轨</h3><p>单击原来小节 1 开头的 TAP，填小节时间 <code>2+1/4</code>、位置 <code>2.5</code>、宽度 <code>1</code>，点「应用精确几何」。为避免与复制出来的中轨音符重叠，再选「左轨」，点「应用类型 / 轨道」。从定位列表按 ID 找到它，核对三个数值。按一次 <kbd>Ctrl+Z</kbd> 撤回换轨，再按一次撤回刚才的几何调整。回到小节 1，确认原来四颗的位置已经恢复。</p></div>
-        <p>在属性面板向下滚，展开「步进移动（时间网格／位置 0.1）」。时间按钮按当前一个时间网格步长前后挪，位置按钮每次增减 0.1 个轨内单位。选中节点时步进改节点；选中长条头、改变时间时，其余节点也平移同样的时间。这里还有「流速倍率」（默认 1），点「应用流速」会写进所选音符，整根长条共用一个倍率。</p>
+        <p>在属性面板向下滚，展开「步进移动（时间网格／位置 0.1）」。时间按钮按当前一个时间网格步长前后挪，位置按钮每次增减 0.1 个轨内单位。选中节点时步进改节点；选中长条头、改变时间时，其余节点也平移同样的时间。这里还有「流速倍率」（默认 1），在倍率框按 <kbd>Enter</kbd> 写进所选音符，整根长条共用一个倍率。</p>
         <p>位置或边缘超出推荐区仍可保存。警告会区分「超出推荐区」「判定线处可能不可见」「检查到不可触达范围」；例如 MIXER 的头能接到，身体仍可能在屏幕外。它们按正常和镜像布局检查有限的路径采样，不会移动音符，也不能替你判断遮挡、设备边缘或手能否跟得上。</p>
       </div>
       <div id="batch-panel" class="guide-subsection" data-keywords="多选 批量 统一属性 整体变换 选区起点 偏移 设置宽度 步进 镜像">
         <h3>一次改整组：先看数量，再选要改的字段</h3>
-        <p>选中刚粘贴的四颗音符，右侧会出现选区摘要、「整体变换」和「统一属性」。展开底下的「选中对象」点一行，只会定位，不会把其他三颗移出选区。</p>
-        <ol class="step-list"><li><strong class="step-title">整段挪一拍。</strong>在「整体变换」选「时间偏移」，填 <code>+1/4</code>，点「应用变换」；四颗一起往后移一拍，间距不变。用 <code>-1/4</code> 可往前移。若改选「选区起点移至」，填 <code>4</code>，就是把最早的音符移到小节 4。在 16 秒练习音频里不要把整段移到小节 8，那已经是音频末尾。</li><li><strong class="step-title">平移完整路径。</strong>「位置偏移」填 <code>+0.2</code>，沿每条轨自己的坐标方向移动。这个批量变换会带着 HOLD / MIXER 的头和全部节点一起走；单选时只改长条头部的中心，不会横移后面的节点。</li><li><strong class="step-title">给不同宽度的音符各加一点。</strong>「统一属性」里，「设为 1」把目标都改成宽 1；「增加／减少」填 <code>0.1</code>，则在各自宽度上加 0.1。长条默认只改头部，选「整个路径」才会改所有节点。若整条设成相同宽度，原来的收窄和变宽都会消失。</li><li><strong class="step-title">只提交要改的项。</strong>轨道和类型可保留「多个值／不修改」。整组换轨保留坐标，不自动镜像。批量改类型只支持 TAP、DRAG、EX TAP 之间互转。看清按钮上将应用的项数，再点「应用…项属性」。时间或位置输入框内按回车可提交变换；宽度输入框内按回车可提交属性。</li></ol>
-        <p>这两组表单分别应用、分别撤销；有一项非法，整组不会改。修正原输入再应用，或点「重置输入」清掉尚未提交的内容。换选区会丢弃未应用的输入。需要整组同一流速或按步长移动，仍用下方「移动选择」。练习后撤回不想留的变化，按 <kbd>Ctrl+S</kbd> 才写入磁盘。</p>
+        <p>选中多颗音符，右侧会出现选区摘要、「整体变换」和「统一属性」。展开底下的「选中对象」点一行，只会定位，不会把其他音符移出选区。</p>
+        <ol class="step-list"><li><strong class="step-title">整段平移。</strong>「时间偏移」按小节增减时间，<code>+1/4</code> 表示往后移四分之一小节。已知目标拍位时，改用「选区起点移至」。最早的音符落在该拍位，其余音符保持间距。按 <kbd>Enter</kbd> 提交。</li><li><strong class="step-title">平移完整路径。</strong>「位置偏移」填 <code>+0.2</code>，沿每条轨自己的坐标方向移动。这个批量变换会带着 HOLD / MIXER 的头和全部节点一起走；单选时只改长条头部的中心，不会横移后面的节点。</li><li><strong class="step-title">给不同宽度的音符各加一点。</strong>「统一属性」里，「设为 1」把目标都改成宽 1；「增加／减少」填 <code>0.1</code>，则在各自宽度上加 0.1。长条默认只改头部，选「整个路径」才会改所有节点。若整条设成相同宽度，原来的收窄和变宽都会消失。</li><li><strong class="step-title">只提交要改的项。</strong>轨道和类型可保留「多个值／不修改」。整组换轨保留坐标，不自动镜像。批量改类型只支持 TAP、DRAG、EX TAP 之间互转。先核对要改的字段。时间或位置输入框内按回车可提交变换；宽度输入框内按回车可提交属性。</li></ol>
+        <p>这两组表单分别应用、分别撤销；有一项非法，整组不会改。修正原输入再应用，或按 <kbd>Esc</kbd> 恢复这一组的已提交值。换选区会丢弃未应用的输入。需要整组同一流速或按步长移动，仍用下方「移动选择」。按 <kbd>Ctrl+S</kbd> 才写入磁盘。</p>
       </div>
     </section>
 
     <section id="sustain" class="guide-section" data-keywords="长条 长音 HOLD 保持 MIXER PATH 路径 节点 尾点 曲线 smooth 平滑 节点判定">
-      <p class="section-kicker">06 / 长条与路径</p><h2>留两拍给一根长条</h2>
-      <p>小节 1 和 2 有了单点，在小节 3 试一根从第一拍延续到第三拍的 HOLD。按 <kbd>3</kbd> 选 HOLD（中文音符列表里叫「保持」）；要画 MIXER 则按 <kbd>6</kbd>，头尾画法相同。</p>
-      <ol class="step-list"><li>暂停，把播放头移到小节 <code>3</code>。要让头尾同时出现在舞台里，可以先按 <kbd>Q</kbd> 降低预览流速，如调到 0.5 倍。鼠标移到读数 <code>3</code> 处，按住左键调好头部宽度，松开。</li><li>现在头已经定好，尾点还跟着鼠标。移到更晚的 <code>3+1/2</code>，再按一下左键，整根长条才放好。只想取消这次草稿就点右键，舞台有焦点时也可按 Esc。</li><li>在工具页点「路径」/ PATH。双击长条身体中间，在 <code>3+1/4</code> 附近插入一个节点，再把它沿轨道稍微拖向一侧，松手看转折。需要精确值时用右侧「小节时间、位置、宽度」。节点必须晚于头部，前后节点不能同刻或越序。</li></ol>
-      <figure class="guide-figure"><a class="figure-link" href="assets/editor-hold.webp" target="_blank" rel="noopener" aria-label="放大查看长条尾点预览（新标签页）"><img src="assets/editor-hold.webp" width="1600" height="1000" alt="绿色长条的头固定在小节 3，尾端白圈旁显示 3+1/8，连接体预览随尾点延伸。" loading="lazy"></a><figcaption>注意白圈旁的尾点时间。图里的示例停在 3+1/8；两拍练习要把尾点移到 3+1/2，再点一下。</figcaption></figure>
+      <p class="section-kicker">06 / 长条与路径</p><h2>放置 Hold 和 Mixer，编辑转折</h2>
+      <p>按 <kbd>3</kbd> 选 HOLD（中文音符列表里叫「保持」）；要画 MIXER 则按 <kbd>6</kbd>，头尾画法相同。</p>
+      <ol class="step-list">
+        <li>在起点按下左键，拖动调整头部宽度，松手固定头部。此时尾点仍跟随指针。</li>
+        <li>移到晚于头部的拍位，再单击一次确定尾点。跨屏时，可以在定头后滚动到目标时间。右键或舞台聚焦时按 <kbd>Esc</kbd> 取消草稿。</li>
+        <li>切到「路径」/ PATH，双击长条身体插入节点。拖动节点改变转折位置，节点的时间必须保持先后顺序。</li>
+      </ol>
+      <figure class="guide-figure"><a class="figure-link" href="assets/editor-hold.webp" target="_blank" rel="noopener" aria-label="放大查看长条长条（新标签页）"><img src="assets/editor-hold.webp" width="1600" height="1000" alt="舞台上的绿色 Hold 长条和右侧属性面板。" loading="lazy"></a><figcaption>长条定尾后即可切到 PATH 编辑。双击身体添加转折，选中节点可在右侧调整参数。</figcaption></figure>
       <h3>选一段曲线，要点它的起点</h3>
-      <p>要改头到中间的一段，选头；要改中间到尾的一段，选中间节点。右侧往下找「路径曲线 / 下一节点」，选好点「应用曲线」。Linear / 线性让中心和宽度均匀过渡；Hold / 保持让它们一直保持到下一点才跳变。缓入是从慢到快，缓出是接近终点时放慢，缓入缓出则是两头慢、中间快。二次（Quad）、三次（Cubic）和正弦（Sine）都有这三种选法。Smooth / 平滑适合让连续几个节点之间的转向更顺。尾点后面没有下一段，不能设出向曲线。</p>
-      <p>想让长条越过下一个节点的位置再折回来，见<a href="#custom-expr">自定义缓动练习</a>。先插好需要的节点，再写公式；已经设为「自定义」的那一段不能直接双击插点。</p>
+      <p>要改头到中间的一段，选头；要改中间到尾的一段，选中间节点。右侧往下找「路径曲线 / 下一节点」，选好后按 <kbd>Enter</kbd>。Linear / 线性让中心和宽度均匀过渡；Hold / 保持让它们一直保持到下一点才跳变。缓入是从慢到快，缓出是接近终点时放慢，缓入缓出则是两头慢、中间快。二次（Quad）、三次（Cubic）和正弦（Sine）都有这三种选法。Smooth / 平滑适合让连续几个节点之间的转向更顺。尾点后面没有下一段，不能设出向曲线。</p>
+      <p>想让长条越过下一个节点的位置再折回来，见<a href="#custom-expr">自定义缓动</a>。先插好需要的节点，再写公式；已经设为「自定义」的那一段不能直接双击插点。</p>
       <p>PATH 可以拖动头或真实节点；SELECT 也能单独拖真实节点，按 Shift 则以所属音符为多选对象。拖长条头的<strong>时间</strong>，整条路径保持时差移动；只改头的<strong>中心或宽度</strong>，后续节点的中心和宽度仍在原处。曲线上的细分不是你放的节点，无法选中。</p>
-      <p>把刚插的 HOLD 中间节点选中，在「HOLD 节点判定」取消勾选，再点「应用节点判定」：弯还在，但这个节点不再单独计分。尾节点始终参与 HOLD 判定；MIXER 没有这个开关，也没有额外尾判。要删转折，选该节点按 Delete，不必删整条。至少要留一个尾节点。把播放头拉到头部稍前，按空格对比线性和缓出，再把预览流速恢复到你习惯的值。</p>
+      <p>把刚插的 HOLD 中间节点选中，在「HOLD 节点判定」取消勾选，再按 <kbd>Enter</kbd>：弯还在，但这个节点不再单独计分。尾节点始终参与 HOLD 判定；MIXER 没有这个开关，也没有额外尾判。要删转折，选该节点按 Delete，不必删整条。至少要留一个尾节点。把播放头拉到头部稍前，按空格对比线性和缓出，再把预览流速恢复到你习惯的值。</p>
     </section>
 
     <section id="timing" class="guide-section" data-keywords="速度 BPM SCROLL 偏移 offset 流速 音乐倍率 网格 小节 拍 秒 对轨 变速">
       <p class="section-kicker">07 / 对轨</p><h2>听着不齐，先分清该调哪个数</h2>
-      <p>先从头听四拍，再从后面听四拍。如果音符总比节拍早一点，在舞台已有键盘焦点时按 <kbd>O</kbd> 让当前差分晚 10 毫秒；太晚则按 <kbd>P</kbd> 提早 10 毫秒。按住 Shift 改为每次 1 毫秒，长按一轮可以一次撤销。也可在「对轨」顶部输入毫秒数并点「应用偏移」。这里的 <code>+100 ms</code> 与「谱面包 / 差分设置」里的 <code>+0.1</code> 秒相同：小节 0 在录音开始后 0.1 秒，别的差分不变。若开头能对上、后面越差越远，核对 BPM 或歌曲真正换速的地方。</p>
+      <p>对比开头和靠后段落的同类重拍。如果音符总比节拍早一点，在舞台已有键盘焦点时按 <kbd>O</kbd> 让当前差分晚 10 毫秒；太晚则按 <kbd>P</kbd> 提早 10 毫秒。按住 Shift 改为每次 1 毫秒，长按一轮可以一次撤销。也可在「对轨」顶部输入毫秒数并按 <kbd>Enter</kbd>。这里的 <code>+100 ms</code> 与「谱面包 / 差分设置」里的 <code>+0.1</code> 秒相同：小节 0 在录音开始后 0.1 秒，别的差分不变。若开头能对上、后面越差越远，核对 BPM 或歌曲真正换速的地方。</p>
       <div class="table-wrap"><table><thead><tr><th scope="col">参数</th><th scope="col">会改变什么</th><th scope="col">保存进谱包</th></tr></thead><tbody>
-        <tr><td>BPM</td><td>决定小节时间对应哪些音乐秒数。120 BPM 时一拍 0.5 秒，本练习一小节 2 秒。</td><td>是，当前差分</td></tr>
+        <tr><td>BPM</td><td>决定小节时间对应哪些音乐秒数。恒速段每拍的秒数等于 60 除以 BPM。</td><td>是，当前差分</td></tr>
         <tr><td>SCROLL 事件</td><td>改变该差分所有音符的视觉流速。音符在音乐里的命中时刻不动。</td><td>是，当前差分</td></tr>
         <tr><td>属性里的「流速倍率」</td><td>与全局 Scroll、玩家流速相乘，只影响所选音符的视觉速度。HOLD / MIXER 的节点不另设流速。</td><td>是，所选音符</td></tr>
-        <tr><td>预览流速 / SPEED</td><td><kbd>Q</kbd> 降、<kbd>E</kbd> 升，每次 0.1，范围 0.1 至 2.0 倍。画面疏密会变，音乐照常播。</td><td>否</td></tr>
+        <tr><td>预览流速 / SPEED</td><td><kbd>Q</kbd> 降、<kbd>E</kbd> 升，每次 0.1，范围 0.1 至 2.0 倍。全特效画面的疏密会变，音乐和编辑面拍尺不变。</td><td>否</td></tr>
         <tr><td>音乐倍率 / RATE</td><td><kbd>W</kbd> 升、<kbd>S</kbd> 降，每次 0.1，范围 0.2 至 2.0 倍。音乐和播放头一起快放或慢放。</td><td>否</td></tr>
       </tbody></table></div>
       <div id="import-bpm" class="guide-subsection" data-keywords="导入 BPM 插件 Malody mc osu 红线 吸附">
@@ -155,35 +169,36 @@
       </div>
       <div id="timing-panel" class="guide-subsection" data-keywords="变 BPM 增加 删除 修改 应用 起始事件 基准 渐变 线性 阶跃">
         <h3>在对轨面板试一次增、改、删</h3>
-        <p>在舞台上按 <kbd>↓</kbd> 看正面的小节刻度；再按变亮，第三次关闭。<kbd>←</kbd> 和 <kbd>→</kbd> 分别管两个侧面，<kbd>↑</kbd> 仍然切换放置面。线旁的数字是小节位置，这些线不会存入谱包。左栏切到「对轨」/ TIMING，偏移字段下方切换 BPM 或 Scroll 标签页。先填事件参数，再点列表上方的「＋ 新增」；要改已有事件，先选中一行，再到编辑区点「应用修改」；「删除」只移除选中的事件。填时间用小节，可写 <code>4</code>、<code>1/4</code>、<code>4+1/4</code> 或有限小数；留空取当前播放头。练习时把时间写出来，免得加错地方。</p>
-        <div class="practice"><h3>BPM：改好再恢复，不要给恒速节拍留下变速</h3><ol><li>点 BPM 列表里小节 0 的一行，确认数值是 120。要改初始速度就在这里改值、点「应用修改」。零点 BPM 不能移走或删除。</li><li>把时间填 <code>4</code>、BPM 填 <code>150</code>，点 BPM 列表上方的「＋ 新增」。列表多出一行。点这行，把 150 改为 <code>100</code>，点「应用修改」，看列表值是否已变。</li><li>练习音频一直是 120 BPM。选中时间 4 这一行点「删除」，确认表格只剩小节 <code>0</code>、BPM <code>120</code> 的一行。删错可按 Ctrl+Z。同一时间不能有两个 BPM，BPM 必须大于 0。</li></ol></div>
-        <h3>Scroll：从小节 2 到小节 4 做一个渐变</h3>
-        <ol class="step-list"><li>先切到 Scroll 标签页。空列表表示恒定 1 倍；要开始写事件，先在时间 <code>0</code> 新增数值 <code>1</code>。已有零点就沿用，不要重复新增。再分别新增「时间 2、值 1」和「时间 4、值 2」。</li><li>选时间 2 这一行，把「到下一事件的曲线」设为 Linear / 线性，点 Scroll 的「应用修改」。播放经过这段时，音符的视觉速度随之变化，节拍声和命中时间仍然对齐。若想一直维持原值、到小节 4 再跳变，把时间 2 那行改成「保持」再应用。二次、三次、正弦也可选；Smooth 是路径专用。</li><li>最后一个事件没有下一站，曲线框会变灰，最后的倍率向后保持。Scroll 必须大于 0 且不超过 64。零点不可移动，有后续事件时也不能删零点。要做下面的公式练习，先留着这两行。练完想恢复恒定 1 倍，先删时间 4、再删 2，保留零点 1 倍即可。</li></ol>
+        <p>在单面舞台上按 <kbd>↓</kbd> 开启当前面的辅助小节线，再按变亮，第三次关闭细分线。在三面平展中，<kbd>←</kbd>、<kbd>↓</kbd>、<kbd>→</kbd> 分别控制左、中、右轨。<kbd>↑</kbd> 仍然切换放置面。线旁的数字是小节位置，这些线不会存入谱包。左栏切到「对轨」/ TIMING，偏移字段下方切换 BPM 或 Scroll 标签页。先填事件参数，再点列表上方的「＋ 新增」；要改已有事件，先选中一行，修改后在编辑区按 <kbd>Enter</kbd>；「删除」只移除选中的事件。填时间用小节，可写 <code>4</code>、<code>1/4</code>、<code>4+1/4</code> 或有限小数；留空取当前播放头。</p>
+        <h3>BPM 事件</h3><p>小节 0 的 BPM 决定初始速度，只能改值。录音中途变速时，在变速拍位新增事件，输入新的 BPM。每个拍位只能有一个 BPM，数值必须大于 0。</p>
+        <h3>Scroll 事件与过渡</h3>
+        <p>列表为空时，整首保持 1 倍。第一个事件必须在小节 0，有后续事件时不能删除它。每个倍率都要大于 0 且不超过 64。</p>
+        <p>选过渡的起点，设置「到下一事件的曲线」并按 <kbd>Enter</kbd>。线性会均匀变化，保持会在到达下一事件时跳变。也可用二次、三次或正弦缓动。最后一行没有出向曲线，倍率会延续下去。切到全特效查看结果。</p>
         <p>如果没有新增成功，看当前编辑区的错误提示。检查是否选对标签页与行，以及新增时间是否和现有事件重复。</p>
       </div>
       <div id="custom-expr" class="guide-subsection" data-keywords="custom expr customExpr 自定义 缓动 表达式 公式 回弹 过冲 路径 Hold Mixer Scroll v2.1">
         <h3>用自定义公式写缓动</h3>
-        <p>接着做上面的 Scroll 练习：小节 2 是 1 倍，小节 4 是 2 倍。两端的倍率不动，只换一条公式，看看到了小节 3，音符会有多快。</p>
+        <p>公式决定两个事件之间的变化过程。横轴 <code>t</code> 表示走过的小节比例，纵轴表示从起始值到目标值的进度。</p>
         <ol class="step-list">
-          <li>切到「对轨 → Scroll」，选<strong>小节 2</strong>，把「到下一事件的曲线」改成「自定义…」。选小节 4 时这个选项是灰的，因为那是最后一行。</li>
-          <li>在「缓动表达式」里只填 <code>t^2</code>，不用写 <code>f(t)=</code>。小图横轴的 <code>t</code> 是这一段已经走过的小节比例，不是秒数。纵轴读的是变化进度：0 对应起点的 1 倍速，1 对应终点的 2 倍速。小节 3 正好在中间，<code>0.5^2 = 0.25</code>，所以流速是 <strong>1.25 倍</strong>。换成 <code>t</code> 就是直线，同一处会是 1.5 倍。</li>
-          <li>点 Scroll 的「应用修改」，从小节 2 前一点开始播放。音乐和命中拍点不变。再把公式换成 <code>1 - (1-t)^1.5 * cos(3*pi*t)</code>：小图会标出高于 1 的部分。点「应用修改」再播放，流速会超过 2 倍，再往回摆，到小节 4 正好是 2 倍。</li>
+          <li>在「对轨 → Scroll」选有下一事件的行，把「到下一事件的曲线」设为「自定义…」。</li>
+          <li>只填表达式，不加 <code>f(t)=</code>。以 1 倍到 2 倍的过渡为例，<code>t</code> 在中点给出 1.5 倍，<code>t^2</code> 在中点只走完四分之一的变化量，得到 1.25 倍。</li>
+          <li>曲线高于 1 表示越过目标值。例如 <code>1 - (1-t)^1.5 * cos(3*pi*t)</code> 会产生回弹。核对曲线图后，在参数区按 <kbd>Enter</kbd> 应用。</li>
         </ol>
-        <p><strong>用在 HOLD 或 MIXER 上：</strong>选头部或中间节点，在属性面板的「路径曲线 / 下一节点」选「自定义…」，填公式后点「应用曲线」。这时公式同时控制中心和宽度。要看清回弹，可以让两个点一样宽，把下一点移向一侧。MIXER 实际接得住的位置也会沿这条路径移动。</p>
+        <p><strong>用在 HOLD 或 MIXER 上：</strong>选头部或中间节点，在属性面板的「路径曲线 / 下一节点」选「自定义…」，填公式后按 <kbd>Enter</kbd>。这时公式同时控制中心和宽度。要看清回弹，可以让两个点一样宽，把下一点移向一侧。MIXER 实际接得住的位置也会沿这条路径移动。</p>
         <p><strong>公式写法：</strong>支持 <code>+ - * / ^</code>、括号、常数 <code>pi</code> 和 <code>e</code>。乘号不能省，写 <code>2*t</code>，不要写 <code>2t</code>。除 <code>sin</code>、<code>cos</code>（用弧度）外，还能用 <code>sqrt</code>、<code>abs</code>、<code>exp</code>、<code>log</code>（自然对数），以及取较小值或较大值的 <code>min(a,b)</code>、<code>max(a,b)</code>。</p>
         <p><strong>公式没通过？</strong>先把 <code>t</code> 分别换成 0 和 1：结果应当分别是 0 和 1，所以 <code>t+1</code> 不能用。中间越过 0 或 1 可以保留，不用把回弹削平。但整段宽度都得大于 0，实际 Scroll 倍率也得大于 0 且不超过 64。段中出现除零，或曲线振荡太密、精度无法保证时，应先改公式再应用。</p>
-        <p>输入时只更新小图。切到别的音符或标签页，刚才没应用的公式也还在。如果保存时提示有草稿，回到提示里的节点或事件，点「应用」保留改动，或点「放弃这条公式草稿」保留原曲线。第一次把自定义曲线存进 v2.0 谱包时，会提示升到 <strong>v2.1</strong>。想留一份旧版能玩的谱，就取消这次保存，改用「另存为」写到新目录。分享新版时提醒对方：旧游戏和旧制谱器都打不开这个包。</p>
+        <p>输入时只更新小图。切到别的音符或标签页，刚才没应用的公式也还在。如果保存时提示有草稿，回到提示里的节点或事件，按 <kbd>Enter</kbd> 提交改动，或点「放弃这条公式草稿」保留原曲线。第一次把自定义曲线存进 v2.0 谱包时，会提示升到 <strong>v2.1</strong>。想留一份旧版能玩的谱，就取消这次保存，改用「另存为」写到新目录。分享新版时提醒对方：旧游戏和旧制谱器都打不开这个包。</p>
       </div>
     </section>
 
     <section id="preview" class="guide-section" data-keywords="试听 预览 播放 暂停 时间轴 定位 滚轮 方向 跳转 PAN 平移 音量 命中特效">
       <p class="section-kicker">08 / 试听</p><h2>退到前一拍，再听一次</h2>
-      <p>按空格、点底部播放键、舞台工具栏的播放键，或点舞台顶部中央的大按钮，都能播放和暂停。顶部细线显示进度。点按或拖动底部时间轴会按时间网格定位；要按秒移动，用 <kbd>A</kbd> / <kbd>D</kbd> 后退 / 前进 1 秒，加 Shift 改为 0.01 秒，不吸附。<kbd>R</kbd> 回到小节 0。</p>
-      <p>鼠标放在舞台上，默认向下滚就向歌曲末尾前进，向上滚就往开头退；按 <kbd>B</kbd> 翻转滚轮方向，再按恢复。滚轮按画面距离换算，步长会随全局 Scroll 和预览流速变化，并非固定一拍或一秒。按住鼠标调宽、拖动或框选时不能滚动；Hold／Mixer 定头后松手，可以先滚轮定位再点尾。向前滚过判定线会显示已放音符的命中反馈，向后滚可以恢复音符。用 PAN 纵拖可找时间、横拖可找远处的音符；播放中拖动会暂时挂起音频，松开后继续，按住 Shift 则可以向任意方向平移视图。</p>
-      <p>普通播放会显示音符命中、残影和长条接触；暂停会定格，继续不会重判。暂停时向前滚过一颗音符仍可能看到残影，不会因此开播；往回滚会恢复先前的音符。直接跳时间、平移或边播边改谱，不会补演刚才跳过的命中特效。同一差分里可以边听边改，切包、切差分或换音频会停播。</p>
-      <h3>在舞台空白处点右键</h3><p>菜单刚打开时，当前轨道和音量都不变，也不会预选左轨。要换放置面，把指针移到左、中、右的对应区域即可；要调预览音乐，在音量行上横移，左端是 0%，右端是 100%。这两项都不用按鼠标。</p>
-      <p>点七种音符中的一种会进入 PLACE，也可以点 SELECT、PATH 或命中特效档位（关闭、精简、完整）。工具选择会同步到侧栏，菜单保持打开。音量和特效只影响编辑器预览。用键盘时，按 <kbd>Tab</kbd> 或 <kbd>Shift+Tab</kbd> 开始导航。按 Esc、再点右键或点菜单外都能关闭，不会落音符。有手势未完成时，右键先取消手势，不打开菜单；PAN 和删除不在菜单里。</p>
-      <div class="practice"><h3>从小节 1 的单点，听到小节 3 的长条</h3><ul><li>回到小节 1 稍前，听那声较高的节拍，看第一颗是否同时到线。接下来的四拍是否间距均匀？复制过去的一组有没有叠在原处？</li><li>长条到了转折看不清，可以按 S 把音乐放慢，看头、拐点和尾是否都在预想的拍上。检查完用 W 回到 <strong>RATE ×1.0</strong>，再按原速听一遍。</li><li>再看两条侧轨，有没有音符被挡住，或路径突然伸到屏外？自动预览会替你接住音符，不写玩家成绩，也不能证明手指实际跟得上。</li></ul></div>
+      <p>按空格或点舞台栏的播放键，可播放和暂停。顶部细线显示进度。在底部拍尺或轨道空白处点按可按网格定位；要按秒移动，用 <kbd>A</kbd> / <kbd>D</kbd> 后退 / 前进 1 秒，加 Shift 改为 0.01 秒，不吸附。<kbd>R</kbd> 回到小节 0。</p>
+      <p>鼠标放在舞台上，默认向下滚就向歌曲末尾前进，向上滚就往开头退；按 <kbd>B</kbd> 翻转滚轮方向，再按恢复。编辑面按均匀拍尺滚动；全特效才按真实流速换算视觉距离。按住鼠标调宽、拖动或框选时不能滚动；Hold／Mixer 定头后松手，可以先滚轮定位再点尾。向前滚过判定线会显示已放音符的命中反馈，向后滚可以恢复音符。用 PAN 纵拖可找时间、横拖可找远处的音符；播放中拖动会暂时挂起音频，松开后继续，按住 Shift 则可以向任意方向平移视图。</p>
+      <p>切到「全特效」可查看音符命中、残影和长条接触；暂停会定格，继续不会重判。暂停时向前滚过一颗音符仍可能看到残影，不会因此开播；往回滚会恢复先前的音符。直接跳时间、平移或边播边改谱，不会补演刚才跳过的命中特效。同一差分里可以边听边改，切包、切差分或换音频会停播。</p>
+      <h3>在舞台空白处点右键</h3><p>菜单刚打开时，当前轨道和音量都不变。滑过菜单第一排可直接切换左、中、右面，第二排点击切换平展或全特效。调预览音乐时，在音量行上横移，左端是 0%，右端是 100%，无需点击。</p>
+      <p>点七种音符中的一种会进入 PLACE，也可以点 SELECT、PATH、PAN 或命中特效档位（关闭、精简、完整）。工具选择会同步到侧栏，菜单保持打开。音量和特效只影响编辑器预览。用键盘时，按 <kbd>Tab</kbd> 或 <kbd>Shift+Tab</kbd> 开始导航。按 Esc、再点右键或点菜单外都能关闭，不会落音符。有手势未完成时，右键先取消手势，不打开菜单。</p>
+      <h3>检查可读性</h3><p>按 <kbd>S</kbd> 放慢音乐，检查头部、转折和尾点，留意侧轨遮挡和突然伸出屏外的路径。按 <kbd>W</kbd> 恢复 1.0 倍，连同前后段一起听。自动预览可以检查到线时机，换手和跨轨是否顺手还要实际游玩确认。</p>
       <div id="export-video" class="guide-subsection" data-keywords="录制 导出谱面视频 MP4 1080p60 FFmpeg WinGet 编码 H.264 HEVC AV1 游戏内音符落速 评级 留屏">
         <h3>导出谱面视频</h3>
         <p>需要带录制组件的 Windows 制谱器。导出的是当前差分的游戏画面，不是编辑器窗口。已应用但尚未保存的改动也会录进去；导出不会保存谱包或写入成绩。</p>
@@ -197,16 +212,17 @@
 
     <section id="save" class="guide-section" data-keywords="保存 另存为 打开 备份 分享 退出 目录包 strict v2 差分 难度 复制 删除 重排 替换音频 试听 封面">
       <p class="section-kicker">09 / 保存与差分</p><h2>保存整个谱包，再打开它</h2>
-      <ol class="step-list"><li>按 <kbd>Ctrl+S</kbd>，或点右上角「保存」。第一次选一个专放这首歌的空目录，不要把桌面、下载目录或软件安装目录本身当目标。之后普通保存回到原目录；<kbd>Ctrl+Shift+S</kbd>「另存为」可写到另一空目录。</li><li>看底部报告的保存路径和窗口标题里的 <code>*</code>。保存成功且星号消失，表示当前修改已写入。保存期间若又编辑了，星号会留下，再保存一次。在工作台侧栏的输入框里也可用这两种保存快捷键；尚未点「应用」的表单内容不等于已改谱。</li><li>用 <kbd>Ctrl+O</kbd>「打开谱面包」选刚存的目录，检查曲名、差分和四拍是否都在。要备份或分享，复制整个目录，包含音频、封面（如有）、<code>meta.json</code> 和各差分；只带一个 JSON，接收方无法还原整首歌。确认媒体有分享授权后再发送。</li></ol>
-      <p>有未保存改动时，「新建」或「打开」会提醒先保存，不会直接替换当前谱。关闭主窗口时可选保存、放弃修改或取消；没打算丢掉练习就别点「放弃修改」。保存失败时内存中的谱还在，先看具体错误、检查目标目录；如果提示说清理失败，请核对目标目录中的谱包，磁盘上可能已经写入了新版。</p>
+      <ol class="step-list"><li>按 <kbd>Ctrl+S</kbd>，或点右上角「保存」。第一次选一个专放这首歌的空目录，不要把桌面、下载目录或软件安装目录本身当目标。之后普通保存回到原目录；<kbd>Ctrl+Shift+S</kbd>「另存为」可写到另一空目录。</li><li>看底部报告的保存路径和窗口标题里的 <code>*</code>。保存成功且星号消失，表示当前修改已写入。保存期间若又编辑了，星号会留下，再保存一次。在工作台侧栏的输入框里也可用这两种保存快捷键；保存不会提交仍在输入框中的草稿。</li><li>用 <kbd>Ctrl+O</kbd>「打开谱面包」选刚存的目录，检查曲名、差分和音符是否都在。要备份或分享，复制整个目录，包含音频、封面（如有）、<code>meta.json</code> 和各差分；只带一个 JSON，接收方无法还原整首歌。确认媒体有分享授权后再发送。</li></ol>
+      <p>有未保存改动时，「新建」或「打开」会提醒先保存，不会直接替换当前谱。关闭主窗口时可选保存、放弃修改或取消。保存失败时内存中的谱还在，先看具体错误、检查目标目录；如果提示说清理失败，请核对目标目录中的谱包，磁盘上可能已经写入了新版。</p>
+      <h3>校验当前谱包能否游玩</h3><p>在「文件」菜单运行同名命令，检查各差分和录音。空差分、只有小节线或计分点超出录音范围的谱面可以保存续编，但需要修正才能游玩。先在输入框所属组按 <kbd>Enter</kbd> 应用修改。校验只读取已应用的内容，不会保存。</p>
       <h3>同一首歌，再写一张差分</h3>
-      <div class="two-col"><div class="mini-card"><h3>保留对轨，从空谱开始</h3><p>先选那张已经对好拍的谱，点「+ 差分」。在主窗口内的表单里填新谱的 ID、谱师和难度。同一段练习录音不用重新对轨：保留默认选项，新谱会带上原谱的完整 BPM 表和音频偏移，不带音符。想保留视觉变速，再勾选 Scroll。之后改新谱的 BPM，不会改到原谱。</p></div><div class="mini-card"><h3>沿用已有音符和对轨</h3><p>先选好源差分，点「文件 → 复制当前差分」。顶部「当前差分」会切到副本（ID 带 <code>-copy</code> 等后缀）。在副本上加减音符，再改难度；原谱仍在下拉框里。复制整个差分与 Ctrl+C 复制几颗音符是两种操作。</p></div></div>
-      <p>要用另一版录音？在同一张表单里选包默认录音，或点「另选录音」挑文件，再决定是否沿用原来的对轨。剪短版歌曲可能装不下包里原来的试听片段；如果提示越界，勾选「为新差分单独设置试听」，改起点和时长，再点「添加差分」。取消或按 Esc 不会建谱；确认后可按 Ctrl+Z 撤销。新谱至少放一颗 TAP 再保存。</p>
+      <div class="two-col"><div class="mini-card"><h3>保留对轨，从空谱开始</h3><p>先选那张已经对好拍的谱，点「+ 差分」。在主窗口内的表单里填新谱的 ID、谱师和难度。复用同一录音时，保留默认选项，新谱会带上原谱的完整 BPM 表和音频偏移，不带音符。想保留视觉变速，再勾选 Scroll。之后改新谱的 BPM，不会改到原谱。</p></div><div class="mini-card"><h3>沿用已有音符和对轨</h3><p>先选好源差分，点「文件 → 复制当前差分」。顶部「当前差分」会切到副本（ID 带 <code>-copy</code> 等后缀）。在副本上加减音符，再改难度；原谱仍在下拉框里。复制整个差分与 Ctrl+C 复制几颗音符是两种操作。</p></div></div>
+      <p>要用另一版录音？在同一张表单里选包默认录音，或点「另选录音」挑文件，再决定是否沿用原来的对轨。剪短版歌曲可能装不下包里原来的试听片段；如果提示越界，勾选「为新差分单独设置试听」，改起点和时长，再点「添加差分」。取消或按 Esc 不会建谱；确认后可按 Ctrl+Z 撤销。</p>
       <p>点顶部下拉框切回原谱。要改变下拉框中各差分的顺序，在「文件」里选「上移当前差分」或「下移当前差分」，一次挪一位。删除也针对<strong>当前差分</strong>；先看 ID 再点「删除当前差分」。包至少保留一张，误删可按 Ctrl+Z 撤回。</p>
       <h3>换封面、音频或选曲时的试听片段</h3>
       <p>在「文件 → 谱面包 / 差分设置」中，上半部改整个包的 ID、曲名、曲师、默认音频、封面和试听区间；下半部改当前差分的 ID、包内谱面文件名、难度、等级或不定级、谱师和音频偏移。多个谱师可用英文逗号分隔。试听输入的是<strong>起点和时长，单位秒</strong>，不是起止两个时间。比如从第 2 秒开始试听 4 秒，填 <code>2</code> 和 <code>4</code>。</p>
       <p>只有这张差分需要另一段试听或另一版音乐？勾选「为当前差分单独设置试听」或「为当前差分单独设置音频」。勾选音频覆盖后点「替换」选择文件，再应用；取消覆盖则回到包的默认设置。点「应用设置」把这一组改动一起提交。换过的音频可立即预览，成功保存后才从包内读；在这之前保留所选的外部文件。</p>
-      <div class="callout warning"><p class="callout-title">替换媒体前备一份完整谱包</p><p>先保存并复制整个包，或另存到空目录后在副本里改。更换音频或封面不能用 Ctrl+Z 撤回；点「应用设置」后仍需保存才会写入谱包。编辑器读写本地 strict v2 目录包。</p></div>
+      <div class="callout warning"><p class="callout-title">替换媒体前备一份完整谱包</p><p>先保存并复制整个包，或另存到空目录后在副本里改。更换音频或封面不能用 Ctrl+Z 撤回；点「应用设置」后仍需保存才会写入谱包。本地支持 v2 和 v3 目录包。v3 仅供本地编辑与内部测试，不能用于公开版游戏、商店或视频导出。</p></div>
       <div id="cover-studio" class="guide-subsection" data-keywords="封面制作 方形 裁切 曲绘 投稿 16:9 菱形 徽章 底栏 透明叠层 PNG">
         <h3>制作方形封面和 16:9 投稿图</h3>
         <p>打开或新建谱包后，在左侧点「工具 → 扩展 → ＋ 封面制作」。工具窗会带入曲名、曲师、谱师、差分和已有曲绘。如果你刚换过曲绘，还没保存，窗口会先用新图。也可以点「选择本地图像…」，挑一张静态 PNG、JPEG 或 WebP。关窗后不会保留这次排版。</p>
@@ -221,7 +237,7 @@
 
     <section id="shortcuts" class="guide-section" data-keywords="快捷键 键盘 hotkey F1 ctrl shift Z X A D W S Q E 1 2 3 4 5 6 7">
       <p class="section-kicker">10 / 快捷键</p><h2>忘了键位时，按 F1</h2>
-      <p>顶部「快捷键」也能打开指南，按 F1 或 Esc 关闭。鼠标停在标题旁的 ⓘ 上会显示说明，移开即收起；也可以按 Tab 聚焦后用空格打开，按 Esc 关闭。第一次练习，记下 <kbd>1</kbd> 放单点、<kbd>4</kbd> 选已有音符、空格试听、<kbd>Ctrl+S</kbd> 保存就够用。</p>
+      <p>顶部「快捷键」也能打开指南，按 F1 或 Esc 关闭。鼠标停在标题旁的 ⓘ 上会显示说明，移开即收起；也可以按 Tab 聚焦后用空格打开，按 Esc 关闭。常用操作中，记下 <kbd>1</kbd> 放单点、<kbd>4</kbd> 选已有音符、空格试听、<kbd>Ctrl+S</kbd> 保存就够用。</p>
       <div class="table-wrap"><table><thead><tr><th scope="col">按键</th><th scope="col">操作</th></tr></thead><tbody>
         <tr><td><kbd>Ctrl+N</kbd> / <kbd>Ctrl+O</kbd></td><td>新建谱包 / 打开目录包。</td></tr><tr><td><kbd>Ctrl+S</kbd> / <kbd>Ctrl+Shift+S</kbd></td><td>保存 / 另存为。</td></tr><tr><td><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd></td><td>撤销 / 重做。</td></tr><tr><td><kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd></td><td>复制完整音符 / 粘贴到按网格吸附后的播放头。</td></tr>
         <tr><td><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td><td>进入 TAP / DRAG / HOLD 放置。</td></tr><tr><td><kbd>4</kbd></td><td>切到 SELECT 选择工具。</td></tr><tr><td><kbd>5</kbd> / <kbd>6</kbd> / <kbd>7</kbd></td><td>进入 EX TAP / MIXER / MINE 放置。BAR LINE 用类型菜单；PATH、PAN 都没有数字键。</td></tr>
@@ -236,7 +252,7 @@
     <section id="faq" class="guide-section" data-keywords="问题 常见 保存失败 没反应 偏移 没声音 看不见 报错 波形 Storyboard 导入 磁吸 资源恢复">
       <p class="section-kicker">11 / 排查</p><h2>卡在哪一步？</h2>
       <div class="faq-list">
-        <details><summary>刚才还能编辑，为什么保存不过？</summary><p>先读窗口底部的错误信息。逐个切换差分：空白或只有小节线的谱都没有主判定，先添一颗 TAP。再检查每张谱的最后一个计分点有没有写到音频结束之后，试听区间有没有超出实际音频，以及首次导入或替换的源文件是否仍在。先不要关窗；内存里的修改还可以继续修。</p></details>
+        <details><summary>首次保存失败怎么办？</summary><p>先保留窗口，查看底部报错。确认目标目录专用且为空，音频和封面仍在原处，受保护的公式草稿已提交或放弃。若提示清理失败，核对目标目录里的文件，新版可能已写入。</p></details>
         <details><summary>长条怎么一直跟着鼠标？</summary><p>第一次松开只定下了头部宽度，白圈提示你还在选尾点。移到结束的小节时间再点一次；想重新画，右键取消即可。</p></details>
         <details><summary>数字键、空格或复制粘贴没起作用？</summary><p>输入框、数值框和下拉框会保留自己的按键。先结束输入，点「选择」工具再试，或点可见的播放按钮。文本框里的 Ctrl+C/V 操作文字。在工作台侧栏里仍可按 Ctrl+S 保存；打开「添加差分」表单时，背景的保存和编辑快捷键不会生效。按 Ctrl+Enter 确认，或按 Esc 取消。</p></details>
         <details><summary>有音符，为什么舞台上看不到，或框选不到？</summary><p>回到「属性 → 定位 Note / 节点」，按 ID 与时间选它；核对轨道、中心、宽度和风险提示。音符可能已经过线、离屏，或视图被 PAN 移远。框选只取当前轨、按头部时间和中心算范围。别先在原处重复放一颗。</p></details>
@@ -244,13 +260,13 @@
         <details><summary>能直接打开 ZIP 谱包吗？</summary><p>不能。若 ZIP 里已经是完整的 strict v2 谱包，先解压，再选包含包信息、谱面和音频的目录。</p></details>
         <details><summary>波形、对象磁吸和 Storyboard 在哪里开？</summary><p>音频分析面板可以打开，但没有真实波形；已有对轨可从<a href="#import-bpm">插件 → 导入 BPM</a>导入。对象磁吸已停用，放置时的对齐标记只是提示，时间吸附和位置网格仍可用。工作台还没有 Storyboard、完整游戏 HUD 预览或公开的插件安装入口。要录制游戏画面，见<a href="#export-video">导出谱面视频</a>。</p></details>
         <details><summary>撤销更换音频，能找回保存前的文件吗？</summary><p>不能指望撤销恢复已被换掉的旧媒体。去替换前的备份取原文件，再在包或差分设置中选回。</p></details>
-        <details><summary>怎样反馈一个能重现的问题？</summary><p>到 <a href="https://github.com/6666a12/Dynamite-UV/issues">GitHub Issues</a> 写明版本、从哪个界面开始、按了什么、预期和实际各是什么，附完整报错。截图先遮去私人路径；如需附谱包，请用能公开的音频和封面，或用本页的节拍做最小例子。</p></details>
+        <details><summary>怎样反馈一个能重现的问题？</summary><p>到 <a href="https://github.com/6666a12/Dynamite-UV/issues">GitHub Issues</a> 写明版本、从哪个界面开始、按了什么、预期和实际各是什么，附完整报错。截图先遮去私人路径；如需附谱包，请用能公开的音频和封面。</p></details>
       </div>
     </section>
-    <div class="finish-card"><p class="eyebrow">接下来的一小节</p><h2>在小节 4 写下自己的节奏</h2><p>试着在小节 4 的高音上放一颗左轨单点，剩下三拍留给中轨，或干脆空一拍。从小节 3 的长条头听起，看看接到侧轨时手有没有时间过去。留下读起来舒服的那一版，保存后重新打开听一次。</p><a class="text-link" href="#first-note">回到四拍练习</a></div>
-    <a class="back-top" href="#main">回到教程开头 ↑</a>
+    <div class="finish-card"><p class="eyebrow">DYNAMITE UNIVERSE</p><h2>从玩家视角检查谱面</h2><p>核对音符的判定方式、落速设置和游玩模式，区分谱面时序与设备延迟。</p><a class="text-link" href="play.html#controls">查看游戏操作与判定 ↗</a></div>
+    <a class="back-top" href="#main">回到手册开头 ↑</a>
   </main>
 </div>
-<footer class="site-footer wrap"><a class="footer-brand" href="index.html">DYNAMITE <span>UNIVERSE</span></a><p>DynaMaker UV · 中文制谱教程</p><div><a href="https://github.com/6666a12/Dynamite-UV">项目仓库</a><a href="assets/licenses/SpaceGrotesk-OFL.txt">字体许可</a></div></footer>
+<footer class="site-footer wrap"><a class="footer-brand" href="index.html">DYNAMITE <span>UNIVERSE</span></a><p>DynaMaker UV · 中文制谱 Manual</p><div><a href="https://github.com/6666a12/Dynamite-UV">项目仓库</a><a href="assets/licenses/SpaceGrotesk-OFL.txt">字体许可</a></div></footer>
 </body>
 </html>

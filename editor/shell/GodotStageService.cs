@@ -17,6 +17,7 @@ public sealed class GodotStageService : IDisposable
     private long _nextRequestId;
     private Process? _process;
     private StageCommandOutbox? _outbox;
+    private StageWireHistory _history = new();
     private bool _disposed;
 
     public event Action<StageMessage>? MessageReceived;
@@ -47,6 +48,7 @@ public sealed class GodotStageService : IDisposable
             }
             var process = Process.Start(start) ?? throw new InvalidOperationException("Unable to launch Godot");
             _process = process;
+            _history = new();
             _outbox = new(line => Write(process, line), error => StageWriteFailed(process, error));
             process.OutputDataReceived += (_, e) =>
             {
@@ -124,25 +126,50 @@ public sealed class GodotStageService : IDisposable
 
     internal void SendDocument(bool incremental, StageDocumentTarget target, StageMediaSource media,
         DynamiteUniverse.Shared.Chart.V2.V2Chart snapshot, string title, string artist, double bar, long revision, IReadOnlyList<string> selection,
-        string difficulty, int? level, long appliedPlacementThrough, DynamiteUniverse.ChartEditor.Core.EditorSelectionClock selectionClock)
+        string difficulty, int? level, long appliedPlacementThrough, EditorSelectionClock selectionClock, StageNotePatch? direct)
     {
         var ids = selection.ToArray();
-        Enqueue(() => EncodeDocument(incremental, target, media, snapshot, title, artist, bar, revision, ids, difficulty, level,
-            appliedPlacementThrough, selectionClock),
-            incremental ? target : null, graph: true);
+        Enqueue(outbox =>
+        {
+            var history = _history;
+            return outbox.PostDocument(() => EncodeDocument(incremental, target, media, snapshot, title, artist, bar,
+                revision, ids, difficulty, level, appliedPlacementThrough, selectionClock, history, direct),
+                target, incremental, delta: direct is not null);
+        }, false);
+    }
+
+    // Owned by one process's serial writer. A replaced queue entry never advances this baseline.
+    internal sealed class StageWireHistory
+    {
+        internal StageDocumentTarget? Target;
+        internal long Revision;
+        internal V2Chart? Chart;
     }
 
     internal static string EncodeDocument(bool incremental, StageDocumentTarget target, StageMediaSource media,
         DynamiteUniverse.Shared.Chart.V2.V2Chart snapshot, string title, string artist, double bar, long revision,
         string[] selection, string difficulty, int? level, long appliedPlacementThrough = 0,
-        DynamiteUniverse.ChartEditor.Core.EditorSelectionClock selectionClock = default) => JsonSerializer.Serialize(new
+        EditorSelectionClock selectionClock = default, StageWireHistory? history = null, StageNotePatch? direct = null)
+    {
+        // A direct delta depends on its exact predecessor. It is an ordered barrier and never
+        // becomes the baseline for diffing a later full graph.
+        var patch = direct ?? (incremental && history?.Target == target && history.Chart is { } previous
+            ? StageNotePatch.Between(previous, snapshot) : null);
+        var line = JsonSerializer.Serialize(new
         {
-            command = incremental ? "update" : "load", target = target.Wire,
-            chart = System.Text.Encoding.UTF8.GetString(DynamiteUniverse.Shared.Chart.V2.V2JsonEncoder.EncodeChart(snapshot, false)),
+            command = patch is not null ? "patch" : incremental ? "update" : "load", target = target.Wire,
+            baseRevision = direct is null ? history?.Revision : revision - 1, removed = patch?.Removed,
+            chart = System.Text.Encoding.UTF8.GetString(V2JsonEncoder.EncodeChart(patch?.Changes ?? snapshot, false)),
             title, artist, audioPath = media.Path, audioSha256 = media.CommittedSha256, bar, revision, selection,
             difficulty, level, curveOwner = target.ChartKey, appliedPlacementThrough,
             shellSelection = selectionClock.Shell, stageSelection = selectionClock.Stage,
         });
+        if (history is not null) (history.Target, history.Revision, history.Chart) = (target, revision, direct is null ? snapshot : null);
+        return line;
+    }
+
+    internal bool SetStageView(StageViewMode mode, long viewRequest, bool fromMenu) =>
+        TrySend(new { command = "stageView", mode = mode.ToString(), viewRequest, fromMenu });
 
     public bool TogglePlayback(bool playing, long clockRequest = 0) => TrySend(new { command = "play", playing, clockRequest });
     public bool Seek(double bar, long clockRequest = 0) => Seek(bar, clockRequest, null);

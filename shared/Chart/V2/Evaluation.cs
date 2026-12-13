@@ -311,11 +311,6 @@ public sealed class V2ScrollMap
         var p = V2Curves.Progress(left.CurveToNext ?? V2ScrollCurve.Linear, u);
         return left.Value + (right.Value - left.Value) * p;
     }
-
-    public double VisualDistanceSeconds(
-        double noteSecond, double currentSecond, ExactBarTime currentTime, double playerSpeed,
-        double noteSpeedMultiplier = 1.0) =>
-        (noteSecond - currentSecond) * SpeedAt(currentTime) * playerSpeed * noteSpeedMultiplier;
 }
 
 /// <summary>A center/width path sample. Overscan is intentionally retained.</summary>

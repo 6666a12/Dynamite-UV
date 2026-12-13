@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -82,8 +83,7 @@ internal static class Verification
             Dispatcher.UIThread.RunJobs();
             Check("Shell opens a strict v2 package", window.CurrentDocument?.Title == "Shell Fixture" &&
                 window.CurrentDocument.SelectedChart.Notes.Count == 1);
-            Check("Game preview UI entry is absent and starts disabled", !window.Stage.GamePreviewEnabled &&
-                window.Stage.FindControl<CheckBox>("GamePreviewToggle") is null);
+            StageWorkbenchVerification.Run(window, Check);
             Check("Real Dock layout", window.GetVisualDescendants().OfType<DockControl>()
                 .Single().GetVisualDescendants().OfType<DocumentControl>().Any());
             Check("Ursa controls are templated", window.GetVisualDescendants().OfType<IconButton>()
@@ -151,15 +151,16 @@ internal static class Verification
             window.ShortcutForVerification(Key.A, KeyModifiers.Shift);
             Check("Shift A steps back exactly 0.01 seconds", Math.Abs(window.CurrentSecond - beforeSeekSecond - .99) < 1e-9);
             window.SeekForVerification(0);
+            RegularEditVerification.ActivateTiming(window);
             var timing = window.Timing;
             timing.FindControl<TextBox>("BpmTimeValue")!.Text = "1+1/2";
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("BpmValueInput")!.Value = 180;
+            timing.FindControl<TextBox>("BpmValueInput")!.Text = "180";
             ClickControl(timing, "AddBpmButton");
             Check("Timing panel adds an exact BPM event", window.CurrentDocument?.SelectedChart.Bpms
                 .Any(item => item.Time == ExactBarTime.FromFraction(3, 2) && item.Bpm == 180) == true);
             SelectTimingItem(timing, "BpmList", ExactBarTime.FromFraction(3, 2));
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("BpmValueInput")!.Value = 190;
-            ClickControl(timing, "ApplyBpmButton");
+            timing.FindControl<TextBox>("BpmValueInput")!.Text = "190";
+            RegularEditVerification.Press(timing.FindControl<TextBox>("BpmTimeValue")!, Key.Enter);
             Check("Timing panel edits the selected BPM event", window.CurrentDocument?.SelectedChart.Bpms
                 .Single(item => item.Time == ExactBarTime.FromFraction(3, 2)).Bpm == 190);
             SelectTimingItem(timing, "BpmList", ExactBarTime.Zero);
@@ -168,27 +169,27 @@ internal static class Verification
                 timing.FindControl<ListBox>("BpmList")!.SelectedItem is ListBoxItem { Tag: ExactBarTime clickedBpm } &&
                 clickedBpm == ExactBarTime.Zero && window.CurrentDocument?.Selection is { Kind: EditorSelectionKind.Bpm });
             timing.FindControl<TextBox>("BpmTimeValue")!.Text = "1";
-            ClickControl(timing, "ApplyBpmButton");
+            RegularEditVerification.Press(timing.FindControl<TextBox>("BpmTimeValue")!, Key.Enter);
             Check("Editable base BPM time still rejects moving the required event",
-                window.StatusMessage.Contains("cannot be moved", StringComparison.Ordinal) &&
+                timing.FindControl<TextBlock>("BpmError")!.Text!.Contains("cannot be moved", StringComparison.Ordinal) &&
                 window.CurrentDocument!.SelectedChart.Bpms.Any(item => item.Time == ExactBarTime.Zero));
             SelectTimingItem(timing, "BpmList", ExactBarTime.FromFraction(3, 2));
             ClickControl(timing, "DeleteBpmButton");
             Check("Timing panel deletes a non-base BPM event", window.CurrentDocument?.SelectedChart.Bpms.Count == 1);
             for (var index = 0; index < 3; index++) window.ShortcutForVerification(Key.Z, KeyModifiers.Control);
             timing.FindControl<TextBox>("ScrollTimeValue")!.Text = "0";
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("ScrollValueInput")!.Value = 1;
+            timing.FindControl<TextBox>("ScrollValueInput")!.Text = "1";
             ClickControl(timing, "AddScrollButton");
             Check("Timing panel establishes the required bar-zero Scroll", window.CurrentDocument?.SelectedChart.ScrollSpeeds
                 .SingleOrDefault(item => item.Time == ExactBarTime.Zero)?.Value == 1);
             timing.FindControl<TextBox>("ScrollTimeValue")!.Text = "2+1/2";
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("ScrollValueInput")!.Value = 1.5m;
+            timing.FindControl<TextBox>("ScrollValueInput")!.Text = "1.5";
             ClickControl(timing, "AddScrollButton");
             Check("Timing panel adds a tail Scroll without an illegal curve", window.CurrentDocument?.SelectedChart.ScrollSpeeds
                 .Any(item => item.Time == ExactBarTime.FromFraction(5, 2) && item.Value == 1.5 && item.CurveToNext is null) == true);
             SelectTimingItem(timing, "ScrollList", ExactBarTime.FromFraction(5, 2));
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("ScrollValueInput")!.Value = 2;
-            ClickControl(timing, "ApplyScrollButton");
+            timing.FindControl<TextBox>("ScrollValueInput")!.Text = "2";
+            RegularEditVerification.Press(timing.FindControl<TextBox>("ScrollTimeValue")!, Key.Enter);
             Check("Timing panel edits the selected Scroll event", window.CurrentDocument?.SelectedChart.ScrollSpeeds
                 .Single(item => item.Time == ExactBarTime.FromFraction(5, 2)).Value == 2);
             ClickControl(timing, "DeleteScrollButton");
@@ -201,21 +202,21 @@ internal static class Verification
             Check("Timing undo history restores both original timelines", window.CurrentDocument?.SelectedChart.Bpms.Count == 1 &&
                 window.CurrentDocument.SelectedChart.ScrollSpeeds.Count == 0 && !window.CurrentDocument.HasUnsavedChanges);
             timing.FindControl<TextBox>("BpmTimeValue")!.Text = "1";
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("BpmValueInput")!.Value = 1200;
+            timing.FindControl<TextBox>("BpmValueInput")!.Text = "1200";
             ClickControl(timing, "AddBpmButton");
             Check("Timing panel accepts a BPM above the old 999 clamp", window.CurrentDocument?.SelectedChart.Bpms
                 .Any(item => item.Time == ExactBarTime.FromFraction(1, 1) && item.Bpm == 1200) == true);
             SelectTimingItem(timing, "BpmList", ExactBarTime.FromFraction(1, 1));
-            Check("Timing panel reloads a high BPM without clamping", timing.FindControl<Avalonia.Controls.NumericUpDown>("BpmValueInput")!.Value == 1200m);
+            Check("Timing panel reloads a high BPM without clamping", timing.FindControl<TextBox>("BpmValueInput")!.Text == "1200");
             timing.FindControl<TextBox>("BpmTimeValue")!.Text = "2";
-            ClickControl(timing, "ApplyBpmButton");
+            RegularEditVerification.Press(timing.FindControl<TextBox>("BpmTimeValue")!, Key.Enter);
             Check("Timing time-only edit keeps a high BPM", window.CurrentDocument!.SelectedChart.Bpms
                 .Any(item => item.Time == ExactBarTime.FromFraction(2, 1) && item.Bpm == 1200));
             window.ShortcutForVerification(Key.Z, KeyModifiers.Control);
             SelectTimingItem(timing, "BpmList", ExactBarTime.FromFraction(1, 1));
             ClickControl(timing, "DeleteBpmButton");
             timing.FindControl<TextBox>("ScrollTimeValue")!.Text = "0";
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("ScrollValueInput")!.Value = 1;
+            timing.FindControl<TextBox>("ScrollValueInput")!.Text = "1";
             ClickControl(timing, "AddScrollButton");
             Check("Timing panel keeps the time field editable with the base event selected",
                 !timing.FindControl<TextBox>("ScrollTimeValue")!.IsReadOnly);
@@ -225,12 +226,12 @@ internal static class Verification
                 .Any(item => item.Time == ExactBarTime.FromFraction(2, 1)) == true);
             ClickControl(timing, "DeleteScrollButton");
             timing.FindControl<TextBox>("ScrollTimeValue")!.Text = "1";
-            timing.FindControl<Avalonia.Controls.NumericUpDown>("ScrollValueInput")!.Value = 0.01m;
+            timing.FindControl<TextBox>("ScrollValueInput")!.Text = "0.01";
             ClickControl(timing, "AddScrollButton");
             Check("Timing panel accepts a Scroll below the old 0.05 clamp", window.CurrentDocument?.SelectedChart.ScrollSpeeds
                 .Any(item => item.Time == ExactBarTime.FromFraction(1, 1) && item.Value == 0.01) == true);
             timing.FindControl<TextBox>("ScrollTimeValue")!.Text = "3";
-            ClickControl(timing, "ApplyScrollButton");
+            RegularEditVerification.Press(timing.FindControl<TextBox>("ScrollTimeValue")!, Key.Enter);
             Check("Timing time-only edit keeps a small Scroll value", window.CurrentDocument!.SelectedChart.ScrollSpeeds
                 .Any(item => item.Time == ExactBarTime.FromFraction(3, 1) && item.Value == 0.01));
             window.ShortcutForVerification(Key.Z, KeyModifiers.Control);
@@ -242,9 +243,9 @@ internal static class Verification
             window.CurrentDocument!.Execute(new AddBpmCommand(ExactBarTime.FromFraction(1, 1), double.MaxValue));
             timing.SetDocument(window.CurrentDocument);
             Check("Timing loads a BPM beyond the decimal range without overflow",
-                timing.FindControl<Avalonia.Controls.NumericUpDown>("BpmValueInput")!.Value == decimal.MaxValue);
+                timing.FindControl<TextBox>("BpmValueInput")!.Text == double.MaxValue.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
             timing.FindControl<TextBox>("BpmTimeValue")!.Text = "2";
-            ClickControl(timing, "ApplyBpmButton");
+            RegularEditVerification.Press(timing.FindControl<TextBox>("BpmTimeValue")!, Key.Enter);
             Check("Timing time-only edit preserves a BPM beyond the decimal range",
                 window.CurrentDocument.SelectedChart.Bpms.Any(item => item.Time == ExactBarTime.FromFraction(2, 1) && item.Bpm == double.MaxValue));
             window.ShortcutForVerification(Key.Z, KeyModifiers.Control);
@@ -253,7 +254,7 @@ internal static class Verification
             window.CurrentDocument.Execute(new AddScrollCommand(ExactBarTime.FromFraction(1, 1), double.Epsilon));
             timing.SetDocument(window.CurrentDocument);
             timing.FindControl<TextBox>("ScrollTimeValue")!.Text = "2";
-            ClickControl(timing, "ApplyScrollButton");
+            RegularEditVerification.Press(timing.FindControl<TextBox>("ScrollTimeValue")!, Key.Enter);
             Check("Timing time-only edit preserves a positive Scroll below decimal precision",
                 window.CurrentDocument.SelectedChart.ScrollSpeeds.Any(item => item.Time == ExactBarTime.FromFraction(2, 1) && item.Value == double.Epsilon));
             for (var index = 0; index < 3; index++) window.ShortcutForVerification(Key.Z, KeyModifiers.Control);
@@ -303,17 +304,16 @@ internal static class Verification
             Check("Inspector displays geometry with round-trip precision",
                 inspector.FindControl<TextBox>("PositionValue")!.Text == "2.55555" &&
                 inspector.FindControl<TextBox>("WidthValue")!.Text == "1.12345");
-            ClickControl(inspector, "ApplyGeometryButton");
+            RegularEditVerification.Press(inspector.FindControl<TextBox>("BarTimeValue")!, Key.Enter);
             Check("Inspector apply without edits keeps exact geometry",
                 window.CurrentDocument.SelectedChart.Notes.Single(note => note.Id == precisionId) is { } precise &&
                 precise.Center == 2.55555 && precise.Width == 1.12345);
             inspector.FindControl<TextBox>("BarTimeValue")!.Text = "1+1/3";
-            ClickControl(inspector, "ApplyGeometryButton");
+            RegularEditVerification.Press(inspector.FindControl<TextBox>("BarTimeValue")!, Key.Enter);
             Check("Inspector time-only edit preserves high-precision center and width",
                 window.CurrentDocument.SelectedChart.Notes.Single(note => note.Id == precisionId) is { } preciseMoved &&
                 preciseMoved.Time == ExactBarTime.FromFraction(4, 3) && preciseMoved.Center == 2.55555 && preciseMoved.Width == 1.12345);
-            // A no-op Apply may or may not enter history. Stop at the placement rather than undoing
-            // a fixed count and accidentally reverting the earlier fixture speed edit.
+            // Undo the exact geometry edit, then the placement; leave the earlier fixture speed edit intact.
             for (var index = 0; index < 3 && window.CurrentDocument.SelectedChart.Notes.Any(note => note.Id == precisionId); index++)
                 window.ShortcutForVerification(Key.Z, KeyModifiers.Control);
             Check("Precision regression cleanup preserves the original fixture", window.CurrentDocument.SelectedChart.Notes.Count == 1 &&
@@ -361,6 +361,17 @@ internal static class Verification
             createDialog.SetFormForVerification(newForm);
             Check("New package form builds a typed draft request",
                 createDialog.ConfirmForVerification()?.DraftRequest?.InitialBpm == 120);
+            SelectTimingItem(timing, "BpmList", ExactBarTime.Zero);
+            var bpmDraftField = timing.FindControl<TextBox>("BpmValueInput")!;
+            bpmDraftField.Text = "not a bpm";
+            var priorPackage = window.CurrentDocument;
+            await window.OpenPackageForVerification(source);
+            Check("Unsubmitted regular inputs block project replacement without mutating the chart",
+                ReferenceEquals(priorPackage, window.CurrentDocument) && bpmDraftField.Text == "not a bpm" &&
+                window.FindControl<Button>("DiscardFormulaDrafts")!.IsVisible);
+            ClickControl(window, "DiscardFormulaDrafts");
+            Check("Explicit draft discard clears hidden timing and inspector drafts", !timing.HasSubmissionDraft &&
+                bpmDraftField.Text != "not a bpm");
             await window.CreatePackageForVerification(newForm);
             Check("New package creates an empty unsaved draft", window.CurrentDocument?.Title == "New Package" &&
                 window.CurrentDocument.SelectedChart.Notes.Count == 0 && window.CurrentDocument.HasUnsavedChanges);
@@ -690,6 +701,8 @@ internal static class Verification
 
     private static void SelectTimingItem(Control control, string name, ExactBarTime time)
     {
+        if (control.FindControl<TabStrip>("EventTabs") is { } tabs)
+            tabs.SelectedIndex = name == "ScrollList" ? 1 : 0;
         var list = control.FindControl<ListBox>(name)!;
         list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, time));
         Dispatcher.UIThread.RunJobs();
@@ -698,7 +711,7 @@ internal static class Verification
     private static long _placementFixtureSequence;
 
     internal static StageMessage StageFixtureMessage(string name, string json, long? epoch,
-        StageDocumentTarget? target = null, long baseRevision = -1, long placementThrough = 0)
+        StageDocumentTarget? target = null, long baseRevision = -1, long placementThrough = 0, long viewRequest = 0)
     {
         // Model what the currently loaded stage would emit; never replace an explicit stale field.
         var payload = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
@@ -725,6 +738,7 @@ internal static class Verification
         {
             if (!payload.ContainsKey("target")) payload["target"] = System.Text.Json.JsonSerializer.SerializeToNode(target.Wire);
             if (!payload.ContainsKey("baseRevision")) payload["baseRevision"] = baseRevision;
+            if (viewRequest > 0 && !payload.ContainsKey("viewRequest")) payload["viewRequest"] = viewRequest;
         }
         return new StageMessage(name, System.Text.Json.JsonSerializer.SerializeToElement(payload));
     }

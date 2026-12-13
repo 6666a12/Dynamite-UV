@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:DynamiteUniverse.Editor.Shell"
+             x:Class="DynamiteUniverse.Editor.Shell.TimelineEventEditor"
+             IsVisible="False">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="12" Spacing="8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="Title" Classes="section" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Content="×" Classes="secondary" Click="Close"
+                AutomationProperties.Name="{local:Tr Timeline.CloseEvent}" ToolTip.Tip="{local:Tr Timeline.CloseEvent}" />
+      </Grid>
+      <TextBlock x:Name="Anchor" Classes="caption" TextWrapping="Wrap" />
+      <StackPanel Spacing="4">
+        <TextBlock x:Name="TimeLabel" Classes="eyebrow" />
+        <TextBox x:Name="EventTime" Classes="workbench-field" MaxLength="64" />
+      </StackPanel>
+      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+        <TextBlock Classes="eyebrow" Text="{local:Tr Timing.ValueLabel}" />
+        <TextBlock Grid.Column="1" Classes="eyebrow" Text="{local:Tr V3.Motion.Curve}" />
+        <TextBox Grid.Row="1" x:Name="EventValue" Classes="workbench-field" MaxLength="64"
+                 AutomationProperties.Name="{local:Tr Timing.ValueLabel}" />
+        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="EventCurve" Classes="localized workbench-field"
+                  HorizontalAlignment="Stretch" AutomationProperties.Name="{local:Tr V3.Motion.Curve}" />
+      </Grid>
+      <TextBox x:Name="EventExpression" Classes="workbench-field" MaxLength="4096" PlaceholderText="t*t*(3-2*t)"
+               AutomationProperties.Name="{local:Tr Curve.Custom}" IsVisible="False" />
+      <TextBlock x:Name="EventError" Classes="pink" FontSize="12" AutomationProperties.LiveSetting="Polite"
+                 TextWrapping="Wrap" IsVisible="False" />
+      <TextBlock x:Name="EventHelp" Classes="caption" Text="{local:Tr Timeline.EnterHint}" TextWrapping="Wrap" />
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <Button x:Name="DeleteEvent" Content="{local:Tr Timing.Delete}" Classes="danger" Click="Delete" />
+        <Button Grid.Column="2" x:Name="ResetEvent" Content="{local:Tr V3.Motion.Reset}" Classes="secondary" Click="Reset" />
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -550,6 +550,7 @@ public static class JudgePlan
     {
         var units = new List<JudgeUnit>();
         var sustains = new Dictionary<int, SustainPath>();
+        Dictionary<string, Chart.V2.V2PathNote>? mixerSources = null;
 
         foreach (var track in new[] { Track.Left, Track.Center, Track.Right })
         {
@@ -615,7 +616,7 @@ public static class JudgePlan
                         if (path != null)
                         {
                             sustains[n.Id] = path;
-                            AddMixerPoints(units, chart, path,
+                            AddMixerPoints(units, chart, path, ref mixerSources,
                                 settings.MixerHoldingJudgeBarTime);
                         }
                         break;
@@ -715,15 +716,17 @@ public static class JudgePlan
     }
 
     private static void AddMixerPoints(List<JudgeUnit> units,
-        DynamiteUniverse.Shared.Chart.Chart chart, SustainPath path, double intervalBar)
+        DynamiteUniverse.Shared.Chart.Chart chart, SustainPath path,
+        ref Dictionary<string, Chart.V2.V2PathNote>? sources, double intervalBar)
     {
         if (chart.V2Metadata is not null && path.Head.V2Metadata is not null)
         {
-            var source = chart.V2Metadata.SourceChart.AllNotes
+            // Source IDs are unique across rails. Build once per plan, only for charts with Mixers.
+            sources ??= chart.V2Metadata.SourceChart.AllNotes
                 .Select(item => item.Note)
                 .OfType<DynamiteUniverse.Shared.Chart.V2.V2PathNote>()
-                .Single(note => string.Equals(note.Id,
-                    path.Head.V2Metadata.SourceId, StringComparison.Ordinal));
+                .ToDictionary(note => note.Id, StringComparer.Ordinal);
+            var source = sources[path.Head.V2Metadata.SourceId];
             foreach (var exactTick in DynamiteUniverse.Shared.Chart.V2.V2MixerTicks.Enumerate(source))
             {
                 units.Add(new JudgeUnit

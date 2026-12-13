@@ -177,7 +177,6 @@ internal sealed partial class CatalogueDrum : Control
     }
     public override bool _HasPoint(Vector2 p) => !_replaying && p.X >= 0 && p.X < _width && p.Y >= 0 && p.Y < Size.Y;
     public Vector2 ProjectPoint(Vector2 materialLocal) => GetGlobalTransformWithCanvas() * ToDisplay(materialLocal);
-    public Vector2 MaterialPoint(Vector2 viewportPoint) => ToMaterial(GetGlobalTransformWithCanvas().AffineInverse() * viewportPoint);
 
     private Control? CardAt(Vector2 material)
     {

@@ -11,7 +11,6 @@ internal readonly record struct CurveInterval(double Lo, double Hi)
     internal static CurveInterval Point(double x) => new(x, x);
     internal static CurveInterval Enclose(double x) => new(Math.BitDecrement(x), Math.BitIncrement(x));
     internal static CurveInterval Hull(CurveInterval a, CurveInterval b) => new(Math.Min(a.Lo,b.Lo), Math.Max(a.Hi,b.Hi));
-    internal CurveInterval Nonnegative() => new(Math.Max(0, Lo), Hi);
     internal CurveInterval Abs() => Lo >= 0 ? this : Hi <= 0 ? -this : new(0, Magnitude);
     public static CurveInterval operator -(CurveInterval a) => new(-a.Hi, -a.Lo);
     public static CurveInterval operator -(CurveInterval a, CurveInterval b) => a + -b;

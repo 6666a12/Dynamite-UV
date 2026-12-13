@@ -50,7 +50,8 @@ server-tests           → server
 
 - `client/scripts/game/GameplayMain.cs` 协调游戏启动和帧处理；玩法状态分布在 `client/scripts/game/gameplay/`、`charts/`、`session/` 与 `settings/`。UI 按首页、选曲、结算、设置、校准、调色、账号、商店和转场分组于 `client/scripts/ui/`。
 - `presentation/game/` 与 `presentation/game/hud/` 存放共用的展示对象；`presentation/audio/` 存放 Godot 原始音频适配。规则和成绩状态仍由 shared/client 持有。
-- `editor/shell/` 是 Avalonia 工作台；`editor/scripts/stage/` 是 Godot 舞台接线。`ShellChartEditor` 将舞台和面板请求转成文档命令；`EditorStageAuthoring` 装配 SELECT、PLACE、PATH、PAN 手势。
+- [Shell](<../editor/shell/>) 拥有工作区视图、文档绑定、时间轴选区和 Enter 草稿。`StageViewSession` 处理视图请求与回执；`TimelineView` 管拍尺和指针意图，`TimelineEditing` 将其验证为同一套文档命令；`ShellChartEditor` 承接舞台和面板请求。
+- [原生舞台](<../editor/scripts/stage/>) 中，`EditorAuthoredProjection`／`EditorAuthoredCanvas` 负责四种线性编辑投影与手势；全特效由 `EditorStagePreview` 接入实际游戏投影、Auto 与 HUD。`EditorPreviewController` 保有唯一的预览时钟，渲染视图不拥有历史或谱面。
 - `tools/chart-editor-core/Documents/` 拥有作者文档和命令历史；`Commands/` 按 Pack、Chart、Note、Path、Timing 分类；`Canvas/` 拥有坐标投影、精确时间反查和放置草稿。
 - `server/Hosting/` 组装 API；`Accounts/`、`Catalog/`、`Records/` 按业务分区；`Persistence/` 管理 PostgreSQL。详细接口和操作见[服务端说明](<../server/README.md>)与[API](<../server/API.md>)。
 - `shared/Storyboard/` 拥有脚本合同、绑定、预检和时间表；客户端处理每局加载和资源生命周期；展示层绘制。Storyboard SDK 与示例入口见[文档索引](<README.md#制谱器与-storyboard>)。

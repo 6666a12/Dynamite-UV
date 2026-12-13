@@ -2,8 +2,10 @@ using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.ChartEditor.Core;
 
-public sealed class AddNoteCommand(EditableNote note) : IEditorCommand
+public sealed class AddNoteCommand(EditableNote note) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => _note.Id;
+
     private readonly EditableNote _note = note.Clone();
 
     public void Execute(EditorDocument document)
@@ -15,19 +17,27 @@ public sealed class AddNoteCommand(EditableNote note) : IEditorCommand
         foreach (var id in ids)
             document.RequireChartWideIdAvailable(id);
 
-        document.SelectedChart.Notes.Add(_note.Clone());
+        var added = _note.Clone();
+        document.AttachNoteMutations(added);
+        document.SelectedChart.Notes.Add(added);
+        document.SelectedChart.InvalidateNoteIndex();
+        document.SelectedChart.MarkStructureChanged();
         document.Select(new EditorSelection(EditorSelectionKind.Note, _note.Id));
     }
 
     public void Undo(EditorDocument document)
     {
         document.SelectedChart.Notes.RemoveAll(item => item.Id == _note.Id);
+        document.SelectedChart.InvalidateNoteIndex();
+        document.SelectedChart.MarkStructureChanged();
         document.Select(EditorSelection.None);
     }
 }
 
-public sealed class DeleteNoteCommand(string noteId) : IEditorCommand
+public sealed class DeleteNoteCommand(string noteId) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
     private EditableNote? _deleted;
     private int _index;
 
@@ -38,6 +48,8 @@ public sealed class DeleteNoteCommand(string noteId) : IEditorCommand
             throw new KeyNotFoundException($"Note '{noteId}' was not found.");
         _deleted = document.SelectedChart.Notes[_index].Clone();
         document.SelectedChart.Notes.RemoveAt(_index);
+        document.SelectedChart.InvalidateNoteIndex();
+        document.SelectedChart.MarkStructureChanged();
         document.Select(EditorSelection.None);
     }
 
@@ -45,13 +57,19 @@ public sealed class DeleteNoteCommand(string noteId) : IEditorCommand
     {
         if (_deleted is null)
             throw new InvalidOperationException("Delete command has not executed.");
-        document.SelectedChart.Notes.Insert(_index, _deleted.Clone());
+        var restored = _deleted.Clone();
+        document.AttachNoteMutations(restored);
+        document.SelectedChart.Notes.Insert(_index, restored);
+        document.SelectedChart.InvalidateNoteIndex();
+        document.SelectedChart.MarkStructureChanged();
         document.Select(new EditorSelection(EditorSelectionKind.Note, _deleted.Id));
     }
 }
 
-public sealed class MoveNoteCommand(string noteId, ExactBarTime time, double center, double width) : IEditorCommand
+public sealed class MoveNoteCommand(string noteId, ExactBarTime time, double center, double width) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
     private ExactBarTime _oldTime;
     private double _oldCenter;
     private double _oldWidth;
@@ -75,6 +93,7 @@ public sealed class MoveNoteCommand(string noteId, ExactBarTime time, double cen
         note.Time = time;
         note.Center = center;
         note.Width = width;
+        document.AttachNoteMutations(note);
     }
 
     public void Undo(EditorDocument document)
@@ -86,8 +105,10 @@ public sealed class MoveNoteCommand(string noteId, ExactBarTime time, double cen
     }
 }
 
-public sealed class SetNoteScrollSpeedMultiplierCommand(string noteId, double multiplier) : IEditorCommand
+public sealed class SetNoteScrollSpeedMultiplierCommand(string noteId, double multiplier) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
     private double _before;
     private bool _captured;
 
@@ -115,8 +136,11 @@ public sealed class SetNoteScrollSpeedMultiplierCommand(string noteId, double mu
 
 /// <summary>Moves a Hold/Mixer head and all of its path nodes by the same exact bar delta.</summary>
 public sealed class MovePathNoteCommand(string noteId, ExactBarTime time, double center,
-    double width) : IEditorCommand
+    double width, double nodeCenterDelta = 0) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
+    private double[]? _nodeCenters;
     private ExactBarTime _oldTime;
     private double _oldCenter;
     private double _oldWidth;
@@ -132,6 +156,7 @@ public sealed class MovePathNoteCommand(string noteId, ExactBarTime time, double
             _oldCenter = note.Center;
             _oldWidth = note.Width;
             _delta = time - note.Time;
+            if (nodeCenterDelta != 0) _nodeCenters = note.Nodes.Select(node => node.Center).ToArray();
             _captured = true;
         }
         var candidate = note.Clone();
@@ -139,14 +164,21 @@ public sealed class MovePathNoteCommand(string noteId, ExactBarTime time, double
         candidate.Center = center;
         candidate.Width = width;
         foreach (var node in candidate.Nodes)
-            node.Time = node.Time + _delta;
+        {
+            node.Time += _delta;
+            if (_nodeCenters is not null) node.Center = EditorSpatialMath.Add(node.Center, nodeCenterDelta);
+        }
         EditorCommandRules.ValidateNote(candidate, document.SelectedChart.CurveCache);
 
         note.Time = time;
         note.Center = center;
         note.Width = width;
-        foreach (var node in note.Nodes)
-            node.Time = node.Time + _delta;
+        document.AttachNoteMutations(note);
+        for (var i = 0; i < note.Nodes.Count; i++)
+        {
+            note.Nodes[i].Time = candidate.Nodes[i].Time;
+            note.Nodes[i].Center = candidate.Nodes[i].Center;
+        }
         document.Select(new EditorSelection(EditorSelectionKind.Note, noteId));
     }
 
@@ -158,8 +190,11 @@ public sealed class MovePathNoteCommand(string noteId, ExactBarTime time, double
         note.Time = _oldTime;
         note.Center = _oldCenter;
         note.Width = _oldWidth;
-        foreach (var node in note.Nodes)
-            node.Time = node.Time - _delta;
+        for (var i = 0; i < note.Nodes.Count; i++)
+        {
+            note.Nodes[i].Time -= _delta;
+            if (_nodeCenters is not null) note.Nodes[i].Center = _nodeCenters[i];
+        }
         document.Select(new EditorSelection(EditorSelectionKind.Note, noteId));
     }
 }
@@ -184,8 +219,10 @@ public sealed class RenameNoteCommand(string noteId, string newId) : IEditorComm
     }
 }
 
-public sealed class SetNoteTrackCommand(string noteId, EditorTrack track) : IEditorCommand
+public sealed class SetNoteTrackCommand(string noteId, EditorTrack track) : IEditorCommand, ISingleParentEdit
 {
+    string ISingleParentEdit.ParentId => noteId;
+
     private EditorTrack _before;
     private bool _captured;
 
@@ -249,7 +286,10 @@ public sealed class ChangeNoteTypeCommand : IEditorCommand
                 throw;
             }
         }
-        document.SelectedChart.Notes[_index] = _after.Clone();
+        var replacement = _after.Clone();
+        document.AttachNoteMutations(replacement);
+        document.SelectedChart.Notes[_index] = replacement;
+        document.SelectedChart.MarkStructureChanged();
         document.Select(new EditorSelection(EditorSelectionKind.Note, _noteId));
     }
 
@@ -257,7 +297,10 @@ public sealed class ChangeNoteTypeCommand : IEditorCommand
     {
         if (_before is null)
             throw new InvalidOperationException("Change note type command has not executed.");
-        document.SelectedChart.Notes[_index] = _before.Clone();
+        var restored = _before.Clone();
+        document.AttachNoteMutations(restored);
+        document.SelectedChart.Notes[_index] = restored;
+        document.SelectedChart.MarkStructureChanged();
         document.Select(new EditorSelection(EditorSelectionKind.Note, _noteId));
     }
 

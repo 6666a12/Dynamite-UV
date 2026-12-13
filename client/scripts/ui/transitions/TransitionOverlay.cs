@@ -66,7 +66,6 @@ public partial class TransitionOverlay : Control
     public void MarkFailed() => _handoff.MarkFailed();
     public void BeginHandoffReveal(bool discharge) => _handoff.BeginReveal(discharge);
     public void AdvanceHandoff(double delta) => _handoff.Advance(delta);
-    public void RefreshHandoffLayers() => _handoff.RefreshLayers();
     public bool IsDischargeRunning => _handoff.IsDischargeRunning;
     public void ClearPresentation() => _handoff.Clear();
 

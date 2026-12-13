@@ -3,7 +3,8 @@ using Avalonia.Controls;
 namespace DynamiteUniverse.Editor.Shell;
 
 /// <summary>Loads before live Dock attachment and saves before native-stage teardown.</summary>
-internal sealed class WorkbenchLayoutSession(WorkbenchUserStore store, WorkbenchFactory factory, Action<string> report)
+internal sealed class WorkbenchLayoutSession(WorkbenchUserStore store, WorkbenchFactory factory, Action<string> report,
+    Action<double?> restoreTimelineHeight, Func<double?> captureTimelineHeight)
 {
     public bool IsAttached { get; private set; }
 
@@ -46,6 +47,7 @@ internal sealed class WorkbenchLayoutSession(WorkbenchUserStore store, Workbench
                 floating.Y = Math.Clamp(floating.Y, area.Y, Math.Max(area.Y, area.Bottom - floating.Height * scale));
             }
             factory.RestoreLayoutBeforeAttach(snapshot);
+            restoreTimelineHeight(snapshot.TimelineHeight);
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentException or NullReferenceException)
         {
@@ -60,6 +62,7 @@ internal sealed class WorkbenchLayoutSession(WorkbenchUserStore store, Workbench
         try
         {
             var snapshot = factory.CaptureLayout();
+            snapshot.TimelineHeight = captureTimelineHeight();
             snapshot.Validate();
             if (!store.Save(WorkbenchLayoutSnapshot.FileName, snapshot)) report(store.Warning!);
         }

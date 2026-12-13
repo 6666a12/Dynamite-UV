@@ -100,18 +100,6 @@ public static class Res
         return decoded;
     }
 
-    public static bool EvictAudio(string path)
-    {
-        lock (AudioLock)
-            return AudioCache.Remove(path);
-    }
-
-    public static void ClearAudioCache()
-    {
-        lock (AudioLock)
-            AudioCache.Clear();
-    }
-
     public static Texture2D? LoadTexture(string path)
     {
         // Trusted project resources keep the imported Godot resource path and existing fallback.

@@ -25,6 +25,13 @@ public sealed class EditorStageIpc : IDisposable
     // Every event carries the interaction boundary at which it was produced. The Shell can
     // discard stale authoring input even if its dispatcher delivers it after a sheet closed.
     public long WorkbenchEpoch { get; set; }
+    internal long ViewRequest { get; set; }
+
+    internal void SendStageViewReady(StageViewMode mode) => Emit("stageViewReady", writer =>
+    {
+        writer.WriteNumber("viewRequest", ViewRequest);
+        writer.WriteString("mode", mode.ToString());
+    });
 
     public void Start()
     {
@@ -117,6 +124,9 @@ public sealed class EditorStageIpc : IDisposable
         writer.WriteNumber("endCenter", request.EndCenter);
         writer.WriteNumber("positionStep", request.PositionStep);
         writer.WriteBoolean("snap", request.Snap);
+        if (request.BarDelta is { } delta) writer.WriteString("barDelta", SignedBarText(delta));
+        if (request.CenterDelta is { } center) writer.WriteNumber("centerDelta", center);
+        if (request.EditRequest is { } edit) writer.WriteNumber("editRequest", edit);
     });
 
     public void SendNoteMove(StageNoteMoveRequest request) => Emit("noteMove", writer =>
@@ -125,12 +135,16 @@ public sealed class EditorStageIpc : IDisposable
         writer.WriteStartArray("noteIds");
         foreach (var id in request.NoteIds ?? [request.NoteId]) writer.WriteStringValue(id);
         writer.WriteEndArray();
+        if (request.TranslatePath) writer.WriteBoolean("translatePath", true);
         writer.WriteNumber("startBar", request.StartBar);
         writer.WriteNumber("endBar", request.EndBar);
         writer.WriteNumber("startCenter", request.StartCenter);
         writer.WriteNumber("endCenter", request.EndCenter);
         writer.WriteNumber("positionStep", request.PositionStep);
         writer.WriteBoolean("snap", request.Snap);
+        if (request.BarDelta is { } delta) writer.WriteString("barDelta", SignedBarText(delta));
+        if (request.CenterDelta is { } center) writer.WriteNumber("centerDelta", center);
+        if (request.EditRequest is { } edit) writer.WriteNumber("editRequest", edit);
     });
 
     public void SendNoteResize(StageNoteResizeRequest request) => Emit("noteResize", writer =>
@@ -142,7 +156,14 @@ public sealed class EditorStageIpc : IDisposable
         writer.WriteNumber("fixedEdge", request.FixedEdge);
         writer.WriteNumber("track", (int)request.Track);
         writer.WriteNumber("type", (int)request.Type);
+        if (request.Center is { } center) writer.WriteNumber("center", center);
+        if (request.Width is { } width) writer.WriteNumber("width", width);
+        if (request.EditRequest is { } edit) writer.WriteNumber("editRequest", edit);
     });
+
+    private static string SignedBarText(DynamiteUniverse.Shared.Chart.V2.ExactBarTime delta) =>
+        delta.IsNonNegative ? ExactBarTimeText.Format(delta) :
+            "-" + ExactBarTimeText.Format(DynamiteUniverse.Shared.Chart.V2.ExactBarTime.Zero - delta);
 
     // Set only when Load has installed the chart; never label old pixels with a requested target.
     public JsonElement? DocumentTarget { get; set; }
@@ -173,6 +194,12 @@ public sealed class EditorStageIpc : IDisposable
             writer.WriteNumber("audioRestarts", restarts);
         });
 
+    internal void SendGuide(double? bar) => Emit("stageGuide", writer =>
+    {
+        if (bar is { } beat) writer.WriteNumber("bar", beat);
+        else writer.WriteNull("bar");
+    });
+
     public void SendContextAction(string kind, string value) => Emit("contextAction", writer =>
     {
         writer.WriteString("kind", kind);
@@ -181,6 +208,7 @@ public sealed class EditorStageIpc : IDisposable
 
     public void SendInput(string detail) => Emit("input", writer => writer.WriteString("detail", detail));
     public void SendError(string message) => Emit("error", writer => writer.WriteString("message", message));
+    internal void RequestSnapshot(long revision) => Emit("snapshotRequired", writer => writer.WriteNumber("revision", revision));
 
     public void Dispose()
     {
@@ -220,10 +248,11 @@ public sealed class EditorStageIpc : IDisposable
             writer.WriteNumber("workbenchEpoch", WorkbenchEpoch);
             // Frame ticks already carry their own revision. Stamp every authoring route,
             // including keyboard shortcuts that may mutate the document or its history.
-            if (name is "selection" or "place" or "pathAdd" or "pathMove" or "noteMove" or "noteResize" or "key" or "contextAction")
+            if (name is "selection" or "place" or "pathAdd" or "pathMove" or "noteMove" or "noteResize" or "key" or "contextAction" or "stageGuide")
             {
                 if (DocumentTarget is { } target) { writer.WritePropertyName("target"); target.WriteTo(writer); }
                 writer.WriteNumber("baseRevision", BaseRevision);
+                writer.WriteNumber("viewRequest", ViewRequest);
             }
             body(writer);
             writer.WriteEndObject();

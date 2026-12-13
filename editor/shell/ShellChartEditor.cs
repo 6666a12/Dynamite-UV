@@ -68,17 +68,13 @@ internal sealed class ShellChartEditor(
             var nodeId = data.TryGetProperty("nodeId", out var node) ? node.GetString() : null;
             var note = document.SelectedChart.Notes.Single(item => item.Id == noteId);
             var pathNode = nodeId is null ? null : note.Nodes.Single(item => item.Id == nodeId);
-            var delta = ExactTime(data.GetProperty("endBar").GetDouble()) -
-                ExactTime(data.GetProperty("startBar").GetDouble());
             var originalTime = pathNode?.Time ?? note.Time;
             var originalCenter = pathNode?.Center ?? note.Center;
             var width = pathNode?.Width ?? note.Width;
-            var snap = !data.TryGetProperty("snap", out var snapValue) || snapValue.GetBoolean();
-            var time = originalTime + EditorStagePlacement.ResolveMoveDelta(originalTime, delta,
-                document.GridDivisor, snap && document.SnapEnabled);
-            var positionStep = data.TryGetProperty("positionStep", out var step) ? step.GetDouble() : 0d;
-            var center = EditorSpatialMath.Add(originalCenter, EditorStagePlacement.ResolvePositionDelta(originalCenter,
-                data.GetProperty("endCenter").GetDouble() - data.GetProperty("startCenter").GetDouble(), positionStep));
+            var (delta, centerDelta) = ReadMove(document, data, originalTime, originalCenter);
+            var time = originalTime + delta;
+            var center = EditorSpatialMath.Add(originalCenter, centerDelta);
+            if (time == originalTime && center == originalCenter) return;
             var controller = new CanvasAuthoringController(document);
             if (nodeId is null) controller.MoveNote(noteId, time, center, width);
             else controller.EditPathNode(noteId, nodeId, time, center, width);
@@ -88,22 +84,23 @@ internal sealed class ShellChartEditor(
         catch (Exception ex) { report(ex.Message); }
     }
 
-    public void ApplySpeed(EditorDocument? document, IReadOnlyList<string> selectedIds,
+    public string? ApplySpeed(EditorDocument? document, IReadOnlyList<string> selectedIds,
         string id, double speed)
     {
-        if (document is null) return;
+        if (document is null) return text["Timing.Error.NoDocument"];
         try
         {
             var ids = selectedIds.Contains(id) ? selectedIds : new[] { id };
             var commands = ids.Distinct().Select(noteId => document.SelectedChart.Notes.Single(note => note.Id == noteId))
                 .Where(note => note.ScrollSpeedMultiplier != speed)
                 .Select(note => (IEditorCommand)new SetNoteScrollSpeedMultiplierCommand(note.Id, speed)).ToArray();
-            if (commands.Length == 0) return;
+            if (commands.Length == 0) return null;
             document.Execute(commands.Length == 1 ? commands[0] : new CompositeEditorCommand(commands));
             documentChanged();
             report(text.Format("Message.NoteSpeedSent", commands.Length == 1 ? id : $"{commands.Length} Notes", speed));
+            return null;
         }
-        catch (Exception ex) { report(ex.Message); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return ex.Message; }
     }
 
     public string? ApplyCurve(EditorDocument? document, string noteId, string? nodeId, V2PathCurve curve, string? expr)
@@ -119,16 +116,18 @@ internal sealed class ShellChartEditor(
         catch (Exception ex) { report(ex.Message); return ex.Message; }
     }
 
-    public void ApplyHoldJudge(EditorDocument? document, string noteId, string nodeId, bool judge)
+    public string? ApplyHoldJudge(EditorDocument? document, string noteId, string nodeId, bool judge)
     {
-        if (document is null) return;
+        if (document is null) return text["Timing.Error.NoDocument"];
         try
         {
+            if (document.SelectedChart.Notes.Single(note => note.Id == noteId).Nodes.Single(node => node.Id == nodeId).Judge == judge) return null;
             document.Execute(new SetHoldJudgeCommand(noteId, nodeId, judge));
             documentChanged();
             report(text.Format("Message.HoldJudgeApplied", nodeId, judge));
+            return null;
         }
-        catch (Exception ex) { report(ex.Message); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return ex.Message; }
     }
 
     public void NudgeSelection(EditorDocument? document, string? selectedNoteId,
@@ -176,13 +175,16 @@ internal sealed class ShellChartEditor(
         catch (Exception ex) { report(ex.Message); }
     }
 
-    public void ApplyGeometry(EditorDocument? document, string? noteId, string? nodeId,
+    public string? ApplyGeometry(EditorDocument? document, string? noteId, string? nodeId,
         ExactBarTime time, double center, double width)
     {
-        if (document is null || noteId is null) return;
+        if (document is null || noteId is null) return text["Edit.Stale"];
         try
         {
             var note = document.SelectedChart.Notes.Single(item => item.Id == noteId);
+            var node = nodeId is null ? null : note.Nodes.Single(item => item.Id == nodeId);
+            if ((node?.Time ?? note.Time) == time && (node?.Center ?? note.Center) == center &&
+                (node?.Width ?? note.Width) == width) return null;
             document.Execute(nodeId is not null
                 ? new EditPathNodeCommand(noteId, nodeId, time, center, width)
                 : note.Type is V2NoteType.Hold or V2NoteType.Mixer
@@ -190,26 +192,28 @@ internal sealed class ShellChartEditor(
                     : new MoveNoteCommand(noteId, time, center, width));
             documentChanged();
             report(text.Format("Message.NotePropertiesApplied", nodeId ?? noteId));
+            return null;
         }
-        catch (Exception ex) { report(ex.Message); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return ex.Message; }
     }
 
-    public void ApplyNoteKind(EditorDocument? document, string? noteId,
+    public string? ApplyNoteKind(EditorDocument? document, string? noteId,
         V2NoteType type, EditorTrack track)
     {
-        if (document is null || noteId is null) return;
+        if (document is null || noteId is null) return text["Edit.Stale"];
         try
         {
             var note = document.SelectedChart.Notes.Single(item => item.Id == noteId);
             var commands = new List<IEditorCommand>();
             if (note.Type != type) commands.Add(new ChangeNoteTypeCommand(noteId, type));
             if (note.Track != track) commands.Add(new SetNoteTrackCommand(noteId, track));
-            if (commands.Count == 0) return;
+            if (commands.Count == 0) return null;
             document.Execute(commands.Count == 1 ? commands[0] : new CompositeEditorCommand(commands.ToArray()));
             documentChanged();
             report(text.Format("Message.NotePropertiesApplied", noteId));
+            return null;
         }
-        catch (Exception ex) { report(ex.Message); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return ex.Message; }
     }
 
     public void MoveNote(EditorDocument? document, IReadOnlyList<string> selectedIds, JsonElement data)
@@ -218,28 +222,22 @@ internal sealed class ShellChartEditor(
         try
         {
             var noteId = data.GetProperty("noteId").GetString()!;
-            var delta = ExactTime(data.GetProperty("endBar").GetDouble()) -
-                ExactTime(data.GetProperty("startBar").GetDouble());
-            var centerDelta = data.GetProperty("endCenter").GetDouble() -
-                data.GetProperty("startCenter").GetDouble();
             var ids = data.TryGetProperty("noteIds", out var members)
                 ? members.EnumerateArray().Select(item => item.GetString() ?? throw new InvalidDataException("Missing move member ID."))
                     .Distinct(StringComparer.Ordinal).ToArray()
                 : selectedIds.Contains(noteId) ? selectedIds.Distinct().ToArray() : [noteId];
             if (!ids.Contains(noteId, StringComparer.Ordinal)) throw new InvalidDataException("Move anchor is not a member of its preview.");
-            var lookup = document.SelectedChart.Notes.ToDictionary(note => note.Id, StringComparer.Ordinal);
-            var notes = ids.Select(id => lookup[id]).ToArray();
-            var anchor = lookup[noteId];
-            var positionStep = data.TryGetProperty("positionStep", out var step) ? step.GetDouble() : 0d;
-            centerDelta = EditorStagePlacement.ResolvePositionDelta(anchor.Center, centerDelta, positionStep);
-            var snap = !data.TryGetProperty("snap", out var snapValue) || snapValue.GetBoolean();
-            delta = EditorStagePlacement.ResolveMoveDelta(anchor.Time, delta,
-                document.GridDivisor, snap && document.SnapEnabled);
-            var moved = MoveSelection(document, notes, delta, centerDelta);
+            var lookup = ids.Length > 1 ? document.SelectedChart.Notes.ToDictionary(note => note.Id, StringComparer.Ordinal) : null;
+            var notes = ids.Select(id => lookup is null ? document.SelectedChart.Notes.Single(n => n.Id == id) : lookup[id]).ToArray();
+            var anchor = notes[Array.IndexOf(ids, noteId)];
+            var (delta, centerDelta) = ReadMove(document, data, anchor.Time, anchor.Center);
+            var destination = anchor.Time + delta;
+            var moved = MoveSelection(document, notes, delta, centerDelta, clampToChartStart: !data.TryGetProperty("barDelta", out _),
+                translatePath: data.TryGetProperty("translatePath", out var translate) && translate.ValueKind == JsonValueKind.True);
             if (moved == 0) return;
             documentChanged();
             report(text.Format("Message.NoteMoved", moved == 1 ? noteId : $"{moved} Notes",
-                ExactBarTimeText.Format(ExactTime(data.GetProperty("endBar").GetDouble()))));
+                ExactBarTimeText.Format(destination)));
         }
         catch (Exception ex) { report(ex.Message); }
     }
@@ -252,9 +250,11 @@ internal sealed class ShellChartEditor(
             var noteId = data.GetProperty("noteId").GetString()!;
             var note = document.SelectedChart.Notes.Single(item => item.Id == noteId);
             var moveStartEdge = data.GetProperty("moveStartEdge").GetBoolean();
-            var span = EditorStagePlacement.ResizeSnappedFromEdge(note.Center, note.Width,
-                data.GetProperty("edge").GetDouble(), moveStartEdge,
-                data.TryGetProperty("widthStep", out var step) ? step.GetDouble() : .05d);
+            var span = data.TryGetProperty("center", out var center)
+                ? new EditorStagePlacement.ResizedSpan(center.GetDouble(), data.GetProperty("width").GetDouble())
+                : EditorStagePlacement.ResizeSnappedFromEdge(note.Center, note.Width,
+                    data.GetProperty("edge").GetDouble(), moveStartEdge,
+                    data.TryGetProperty("widthStep", out var step) ? step.GetDouble() : .05d);
             MoveNote(document, noteId, note.Time, span.Center, span.Width);
         }
         catch (Exception ex) { report(ex.Message); }
@@ -279,13 +279,16 @@ internal sealed class ShellChartEditor(
     }
 
     private int MoveSelection(EditorDocument document, IReadOnlyList<EditableNote> notes,
-        ExactBarTime timeDelta, double centerDelta)
+        ExactBarTime timeDelta, double centerDelta, bool clampToChartStart = true, bool translatePath = false)
     {
         if (notes.Count == 0) return 0;
 
         var earliest = notes.Min(note => note.Time);
         if (timeDelta < ExactBarTime.Zero && earliest + timeDelta < ExactBarTime.Zero)
+        {
+            if (!clampToChartStart) throw new InvalidOperationException("Resolved move starts before the chart.");
             timeDelta = ExactBarTime.Zero - earliest;
+        }
 
         var commands = new List<IEditorCommand>();
         foreach (var note in notes)
@@ -294,7 +297,7 @@ internal sealed class ShellChartEditor(
             var center = EditorSpatialMath.Add(note.Center, centerDelta);
             if (note.Time == time && note.Center == center) continue;
             commands.Add(note.Type is V2NoteType.Hold or V2NoteType.Mixer
-                ? new MovePathNoteCommand(note.Id, time, center, note.Width)
+                ? new MovePathNoteCommand(note.Id, time, center, note.Width, translatePath ? centerDelta : 0)
                 : new MoveNoteCommand(note.Id, time, center, note.Width));
         }
         if (commands.Count == 0) return 0;
@@ -313,6 +316,28 @@ internal sealed class ShellChartEditor(
             return null;
         }
         catch (Exception ex) { report(ex.Message); return ex.Message; }
+    }
+
+    private static (ExactBarTime Delta, double CenterDelta) ReadMove(EditorDocument document,
+        JsonElement data, ExactBarTime originalTime, double originalCenter)
+    {
+        if (data.TryGetProperty("barDelta", out var resolved))
+        {
+            var barText = resolved.GetString() ?? throw new InvalidDataException("Missing resolved move time.");
+            var negative = barText.StartsWith('-');
+            if (!ExactBarTimeText.TryParse(negative ? barText[1..] : barText, out var delta) || !delta.IsJsonSafeCanonical)
+                throw new InvalidDataException("Invalid resolved move time.");
+            var center = data.GetProperty("centerDelta").GetDouble();
+            if (!double.IsFinite(center)) throw new InvalidDataException("Invalid resolved move position.");
+            return (negative ? -delta : delta, center);
+        }
+        // Legacy in-process diagnostics still send floating start/end coordinates.
+        var difference = ExactTime(data.GetProperty("endBar").GetDouble()) - ExactTime(data.GetProperty("startBar").GetDouble());
+        var snap = !data.TryGetProperty("snap", out var snapValue) || snapValue.GetBoolean();
+        var step = data.TryGetProperty("positionStep", out var positionStep) ? positionStep.GetDouble() : 0d;
+        return (EditorStagePlacement.ResolveMoveDelta(originalTime, difference, document.GridDivisor, snap && document.SnapEnabled),
+            EditorStagePlacement.ResolvePositionDelta(originalCenter, data.GetProperty("endCenter").GetDouble() -
+                data.GetProperty("startCenter").GetDouble(), step));
     }
 
     private static ExactBarTime ExactTime(double bar) =>

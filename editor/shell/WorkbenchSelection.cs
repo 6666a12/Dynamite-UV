@@ -83,10 +83,10 @@ internal sealed class WorkbenchSelection
         var selected = document?.Selection;
         switch (selected?.Kind)
         {
-            case EditorSelectionKind.Note when selected.Id is { } noteId && document!.SelectedChart.Notes.Any(n => n.Id == noteId):
+            case EditorSelectionKind.Note when selected.Id is { } noteId && document!.SelectedChart.FindNote(noteId) is not null:
                 Primary = noteId;
                 Parents = (previous ?? Parents).Contains(noteId)
-                    ? (previous ?? Parents).Where(id => document.SelectedChart.Notes.Any(n => n.Id == id)).ToArray()
+                    ? (previous ?? Parents).Where(id => document.SelectedChart.FindNote(id) is not null).ToArray()
                     : [noteId];
                 Context = WorkbenchSelectionContext.Note;
                 break;

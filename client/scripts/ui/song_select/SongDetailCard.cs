@@ -149,15 +149,6 @@ internal partial class SongDetailCard : Control
         remove => _transport.FocusEntered -= value;
     }
 
-    public void HandleListTap(Vector2 position)
-    {
-        if (_content.Modulate.A > 0f && _transport.GetGlobalRect().HasPoint(position))
-        {
-            if (!_transport.Disabled) TransportPressed?.Invoke();
-        }
-        else CollapseRequested?.Invoke();
-    }
-
     /// <summary>逐帧推进的门闩：没有高度/文字/封面动画段时为 false，页面据此整段早退。</summary>
     public bool Animating => _motion.Animating;
 

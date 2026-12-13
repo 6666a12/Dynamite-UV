@@ -10,11 +10,17 @@ public sealed class EditorPreviewChartLoader
     private sealed record Entry(string? Owner, CustomCurveCache Curves);
     private Entry? _current, _previous;
 
-    public V2RuntimeAdapterResult Load(string chartJson, string? title, string? owner)
+    public V2RuntimeAdapterResult Load(string chartJson, string? title, string? owner,
+        V2Chart? baseline = null, string[]? removed = null)
     {
         var previous = _current?.Owner == owner ? _current : _previous?.Owner == owner ? _previous : null;
         var curves = previous?.Curves.Fork() ?? new CustomCurveCache();
-        var chart = V2JsonDecoder.DecodeChart(chartJson, "editor-preview", requireMainJudgement: false, curveCache: curves);
+        // Validating a partial document publishes only that subset's curves. Keep the full cache
+        // intact until Adapt has validated the merged source, including whole-chart budgets.
+        var chart = V2JsonDecoder.DecodeChart(chartJson, "editor-preview", requireMainJudgement: false,
+            curveCache: baseline is null ? curves : curves.Fork());
+        if (baseline is not null)
+            chart = curves.Attach(new StageNotePatch(chart, removed ?? throw new InvalidDataException("Missing removals.")).Apply(baseline));
         var result = V2RuntimeAdapter.Adapt(chart, title, requireMainJudgement: false);
         // A rejected message has not evicted either successful load.
         if (_current?.Owner != owner) _previous = _current;

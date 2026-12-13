@@ -28,7 +28,7 @@
 | 要查什么 | 入口 |
 | --- | --- |
 | 游戏账号、免费曲库与结算上传 | [现行范围与身份](<network-services-phase1.md>) · [服务端操作](<../server/README.md>) · [HTTP 接口](<../server/API.md>) |
-| 静态项目页及双语制谱教程 | [站点与 Pages 发布](<website.md>) |
+| 双语项目页、游戏入门与制谱手册 | [站点与 Pages 发布](<website.md>) |
 | Android / Windows 构建与可分发条件 | [Android 发布门禁](<releasing.md>) · [Windows 便携包](<../tools/editor-release/README.md>) · [当前测试包与留证](<verification.md#当前-windows-编辑器测试包基线>) |
 | 授权与内容边界 | [第三方通知](<../THIRD_PARTY_NOTICES.md>) · [APK policy](<../release/apk-policy.json>) · [资产来源](<../release/asset-provenance.json>) |
 

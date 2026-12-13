@@ -79,8 +79,6 @@ public static class NotePaletteMetrics
         return warnings;
     }
 
-    public static bool HasWarnings(NotePalette palette) => Warnings(palette).Count > 0;
-
     public static string ChannelLabel(NoteColorChannel channel) => channel switch
     {
         NoteColorChannel.Tap => "TAP",

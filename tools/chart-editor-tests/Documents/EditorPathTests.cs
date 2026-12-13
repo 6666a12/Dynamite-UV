@@ -94,6 +94,7 @@ internal static class EditorPathTests
             Judge = true,
         });
         document.Execute(new AddNoteCommand(hold));
+        var beforeInsertVersion = document.SelectedChart.MutationVersion;
         document.Execute(new AddPathNodeCommand(hold.Id, new EditablePathNode
         {
             Id = "hold-mid",
@@ -106,16 +107,42 @@ internal static class EditorPathTests
         Check(document.RequireTestNote(hold.Id).Nodes.Select(node => node.Id)
                 .SequenceEqual(["hold-mid", "hold-tail"]),
             "add path node inserts in strict time order");
+        Check(document.SelectedChart.MutationVersion > beforeInsertVersion &&
+              ReferenceEquals(document.SelectedChart.LastMutatedNote, document.RequireTestNote(hold.Id)),
+            "add path node publishes a tracked parent mutation for incremental views");
         Check(document.Selection.Kind == EditorSelectionKind.PathNode && document.Selection.Id == "hold-mid" &&
               document.Selection.Key == document.RequireTestNote(hold.Id).Nodes.Single(node => node.Id == "hold-mid").Key,
             "path node selection uses stable ID");
         var nodeKey = document.RequireTestNote(hold.Id).Nodes.Single(node => node.Id == "hold-mid").Key;
+        var shift = ExactBarTime.FromFraction(1, 3);
+        document.Execute(new MovePathNoteCommand(hold.Id, shift, 2.25, 1, .25));
+        var translated = document.RequireTestNote(hold.Id);
+        Check(translated.Time == shift && translated.Center == 2.25 &&
+              translated.Nodes[0].Time == ExactBarTime.One + shift && translated.Nodes[0].Center == 2.75 &&
+              translated.Nodes[1].Time == ExactBarTime.FromFraction(2, 1) + shift && translated.Nodes[1].Center == 3.25 &&
+              translated.Nodes[0].CurveToNext == V2PathCurve.EaseOutQuad && translated.Nodes[0].Key == nodeKey,
+            "pickup translates all path points and preserves easing and identity");
+        document.Undo();
+        Check(translated.Time == ExactBarTime.Zero && translated.Center == 2 &&
+              translated.Nodes[0].Time == ExactBarTime.One && translated.Nodes[0].Center == 2.5 &&
+              translated.Nodes[1].Center == 3 && translated.Nodes[0].Key == nodeKey,
+            "pickup restores exact original path geometry in one undo");
         document.Execute(new RenamePathNodeCommand(hold.Id, "hold-mid", "hold-control"));
         Check(document.RequireTestNote(hold.Id).Nodes.Single(node => node.Id == "hold-control").Key == nodeKey,
             "path node identity command preserves stable key");
         document.Undo();
         document.Redo();
         document.Undo();
+
+        var beforeDeleteVersion = document.SelectedChart.MutationVersion;
+        document.Execute(new DeletePathNodeCommand(hold.Id, "hold-mid"));
+        Check(document.SelectedChart.MutationVersion > beforeDeleteVersion &&
+              document.RequireTestNote(hold.Id).Nodes.Single().Id == "hold-tail",
+            "delete path node publishes a tracked parent mutation for incremental views");
+        document.Undo();
+        Check(document.RequireTestNote(hold.Id).Nodes.Select(node => node.Id)
+                .SequenceEqual(["hold-mid", "hold-tail"]),
+            "undo restores the structurally edited path node");
 
         document.Execute(new EditPathNodeCommand(hold.Id, "hold-mid",
             ExactBarTime.FromFraction(3, 2), 2.75, .9));

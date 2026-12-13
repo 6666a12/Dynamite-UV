@@ -89,15 +89,6 @@ public sealed class GameSettings : IGameplayVisualSettings
             ? NotePalettes[ActiveNotePaletteIndex]
             : NotePalettes[0];
 
-    /// <summary>选中某个非空槽；越界或空槽返回 false（空槽先走命名对话框）。</summary>
-    public bool SelectNotePalette(int index)
-    {
-        if (index < 0 || index >= NotePalettes.Count || NotePalettes[index].IsEmpty)
-            return false;
-        ActiveNotePaletteIndex = index;
-        return true;
-    }
-
     /// <summary>配色页 UNDO 用：整库还原后重新归一化下标与槽名。</summary>
     public void RestoreNotePaletteState(IReadOnlyList<NotePalette> slots, int activeIndex)
     {

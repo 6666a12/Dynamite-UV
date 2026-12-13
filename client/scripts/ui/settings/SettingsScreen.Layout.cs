@@ -120,7 +120,6 @@ public partial class SettingsScreen
         Footer(root,accent,"音符配色   →",UiRoutes.NoteColors);
     }
     private static int ResidualIndex(int ms) => Array.IndexOf(ResidualValuesMs,ms) is var n && n>=0 ? n : 2;
-    internal static string GameplayModeTag(GameplayMode mode) => mode==GameplayMode.Hardcore ? "HARD · 硬核判定（窗口 ×0.5）" : "Normal 判定窗口";
 
     private void Footer(Control root,Color accent,string? text=null,string? target=null)
     {

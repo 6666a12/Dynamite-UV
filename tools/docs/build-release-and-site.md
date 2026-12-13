@@ -49,8 +49,7 @@
 
 | 入口 | 输入、结果与边界 |
 | --- | --- |
-| [`python -B tools/site/check.py`](<../site/check.py>) | 读[站点公开树](<../../site/>)及[资产清单](<../site/assets.json>)；检查白名单、哈希、二语页面和链接、字体覆盖声明和 WAV 规格，打印 PASS 或失败列表，不写文件。Pages 部署前直接运行；总验证通过[站点测试](<../release/tests/test_website.py>)覆盖该检查。 |
-| [`python -B tools/site/generate_practice.py <output.wav>`](<../site/generate_practice.py>) | Python 标准库，不读外部音频；生成 16 秒的原创 120 BPM 单声道 PCM 练习节拍，创建父目录、覆盖同名输出。重建公开资源后核对清单 hash。 |
+| [`python -B tools/site/check.py`](<../site/check.py>) | 读[站点公开树](<../../site/>)及[资产清单](<../site/assets.json>)；检查白名单、哈希、双语页面和链接、字体覆盖声明，打印 PASS 或失败列表，不写文件。Pages 部署前直接运行；总验证通过[站点测试](<../release/tests/test_website.py>)覆盖该检查。 |
 | [`python -B tools/site/generate_cjk.py [--source <woff2>] [--output <woff2>] [--check]`](<../site/generate_cjk.py>) | 仅重建/深查需要[固定字体依赖](<../site/requirements-fonts.txt>)。根据站点文字与常用字，从固定 hash 的 Adobe 原字体生成站点 WOFF2（默认写并覆盖当前子集），输出 SHA-256 和 `extraCharacters`，由维护者核对并同步清单。`--check` 仅读现有子集，不需要原始字体；普通 Pages 检查不调用该生成器。 |
 
 ## v2.1 自定义曲线原生专项

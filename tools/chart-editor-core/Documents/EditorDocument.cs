@@ -55,15 +55,19 @@ public sealed class EditableScroll
 
 public sealed class EditablePathNode
 {
+    internal Action? Mutated { get; set; }
     public EditorEntityKey Key { get; internal set; } = EditorEntityKey.New();
-    public required string Id { get; set; }
-    public required ExactBarTime Time { get; set; }
-    public required double Center { get; set; }
-    public required double Width { get; set; }
-    public V2PathCurve? CurveToNext { get; set; }
-    public string? CustomExpr { get; set; }
-    public bool? Judge { get; set; }
-    public IReadOnlyList<V3MotionKey> PositionKeys { get; set; } = [];
+    private string _id = null!; private ExactBarTime _time; private double _center, _width;
+    private V2PathCurve? _curve; private string? _expr; private bool? _judge;
+    private IReadOnlyList<V3MotionKey> _keys = [];
+    public required string Id { get => _id; set { _id = value; Mutated?.Invoke(); } }
+    public required ExactBarTime Time { get => _time; set { _time = value; Mutated?.Invoke(); } }
+    public required double Center { get => _center; set { _center = value; Mutated?.Invoke(); } }
+    public required double Width { get => _width; set { _width = value; Mutated?.Invoke(); } }
+    public V2PathCurve? CurveToNext { get => _curve; set { _curve = value; Mutated?.Invoke(); } }
+    public string? CustomExpr { get => _expr; set { _expr = value; Mutated?.Invoke(); } }
+    public bool? Judge { get => _judge; set { _judge = value; Mutated?.Invoke(); } }
+    public IReadOnlyList<V3MotionKey> PositionKeys { get => _keys; set { _keys = value; Mutated?.Invoke(); } }
     internal EditablePathNode Clone() => new()
     {
         Key = Key, Id = Id, Time = Time, Center = Center, Width = Width, CurveToNext = CurveToNext,
@@ -73,20 +77,51 @@ public sealed class EditablePathNode
 
 public sealed class EditableNote
 {
+    internal Action? Mutated { get; set; }
+    internal Action? IdChanged { get; set; }
     public EditorEntityKey Key { get; internal set; } = EditorEntityKey.New();
-    public required string Id { get; set; }
-    public required V2NoteType Type { get; set; }
-    public required EditorTrack Track { get; set; }
-    public required ExactBarTime Time { get; set; }
-    public required double Center { get; set; }
-    public required double Width { get; set; }
-    public double ScrollSpeedMultiplier { get; set; } = 1.0;
-    public V2PathCurve? CurveToNext { get; set; }
-    public string? CustomExpr { get; set; }
-    public IReadOnlyList<V3MotionKey> SpeedKeys { get; set; } = [];
-    public IReadOnlyList<V3MotionKey> PositionKeys { get; set; } = [];
-    public IReadOnlyList<V3MotionKey> HeadPositionKeys { get; set; } = [];
+    // Scalar edits invalidate comparisons with a detached row. Child lists and motion
+    // key arrays can also be modified in place, so the baseline checks them separately.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long Revision { get; private set; }
+    private string _id = null!;
+    private V2NoteType _type;
+    private EditorTrack _track;
+    private ExactBarTime _time;
+    private double _center;
+    private double _width;
+    private double _scrollSpeedMultiplier = 1.0;
+    private V2PathCurve? _curveToNext;
+    private string? _customExpr;
+    private IReadOnlyList<V3MotionKey> _speedKeys = [];
+    private IReadOnlyList<V3MotionKey> _positionKeys = [];
+    private IReadOnlyList<V3MotionKey> _headPositionKeys = [];
+
+    public required string Id { get => _id; set { _id = value; ++Revision; Mutated?.Invoke(); IdChanged?.Invoke(); } }
+    public required V2NoteType Type { get => _type; set { _type = value; ++Revision; Mutated?.Invoke(); } }
+    public required EditorTrack Track { get => _track; set { _track = value; ++Revision; Mutated?.Invoke(); } }
+    public required ExactBarTime Time { get => _time; set { _time = value; ++Revision; Mutated?.Invoke(); } }
+    public required double Center { get => _center; set { _center = value; ++Revision; Mutated?.Invoke(); } }
+    public required double Width { get => _width; set { _width = value; ++Revision; Mutated?.Invoke(); } }
+    public double ScrollSpeedMultiplier { get => _scrollSpeedMultiplier; set { _scrollSpeedMultiplier = value; ++Revision; Mutated?.Invoke(); } }
+    public V2PathCurve? CurveToNext { get => _curveToNext; set { _curveToNext = value; ++Revision; Mutated?.Invoke(); } }
+    public string? CustomExpr { get => _customExpr; set { _customExpr = value; ++Revision; Mutated?.Invoke(); } }
+    public IReadOnlyList<V3MotionKey> SpeedKeys { get => _speedKeys; set { _speedKeys = value; ++Revision; Mutated?.Invoke(); } }
+    public IReadOnlyList<V3MotionKey> PositionKeys { get => _positionKeys; set { _positionKeys = value; ++Revision; Mutated?.Invoke(); } }
+    public IReadOnlyList<V3MotionKey> HeadPositionKeys { get => _headPositionKeys; set { _headPositionKeys = value; ++Revision; Mutated?.Invoke(); } }
     public List<EditablePathNode> Nodes { get; } = [];
+
+    internal void AttachMutation(Action callback)
+    {
+        Mutated = callback;
+        foreach (var node in Nodes) node.Mutated = () => { ++Revision; callback(); };
+    }
+
+    internal void NotifyStructureChanged()
+    {
+        ++Revision;
+        Mutated?.Invoke();
+    }
 
     public EditableNote Clone()
     {
@@ -130,6 +165,51 @@ public sealed class EditableChart
     public List<EditableBpm> Bpms { get; } = [];
     public List<EditableScroll> ScrollSpeeds { get; } = [];
     public List<EditableNote> Notes { get; } = [];
+    private Dictionary<string, EditableNote>? _noteIndex;
+    private Dictionary<EditorEntityKey, int>? _notePositions;
+    private int _indexedCount = -1;
+    internal EditableNote? FindNote(string id)
+    {
+        if (_noteIndex is null || _indexedCount != Notes.Count)
+        {
+            _noteIndex = Notes.ToDictionary(note => note.Id, StringComparer.Ordinal);
+            _notePositions = new(Notes.Count);
+            for (var i = 0; i < Notes.Count; ++i) _notePositions.Add(Notes[i].Key, i);
+            _indexedCount = Notes.Count;
+        }
+        return _noteIndex.GetValueOrDefault(id);
+    }
+    internal int FindNoteIndex(EditableNote note)
+    {
+        _ = FindNote(note.Id);
+        return _notePositions!.GetValueOrDefault(note.Key, -1);
+    }
+    internal void InvalidateNoteIndex() { _noteIndex = null; _notePositions = null; _indexedCount = -1; }
+    internal long MutationVersion { get; private set; }
+    internal EditableNote? LastMutatedNote { get; private set; }
+    internal bool StructuralMutation { get; private set; }
+    internal bool MutationTrackingAttached { get; private set; }
+    internal void MarkStructureChanged()
+    {
+        ++MutationVersion;
+        StructuralMutation = true;
+        InvalidateNoteIndex();
+    }
+    internal void ClearStructuralMutation() => StructuralMutation = false;
+    internal void AttachMutation(Action callback)
+    {
+        MutationTrackingAttached = true;
+        foreach (var note in Notes)
+        {
+            note.AttachMutation(() => { ++MutationVersion; LastMutatedNote = note; StructuralMutation = false; callback(); });
+            note.IdChanged = InvalidateNoteIndex;
+        }
+    }
+    internal void AttachNote(EditableNote note, Action callback)
+    {
+        note.AttachMutation(() => { ++MutationVersion; LastMutatedNote = note; StructuralMutation = false; callback(); });
+        note.IdChanged = InvalidateNoteIndex;
+    }
 
     public CustomCurveCache CurveCache { get; internal set; } = new();
 
@@ -200,6 +280,14 @@ public sealed partial class EditorDocument
     public bool HasUnsavedChanges { get; private set; }
     public bool IsDirty => HasUnsavedChanges;
     public long ChangeVersion { get; private set; }
+    private bool _executingCommand;
+    internal long ExternalMutationVersion { get; private set; }
+    private void NoteMutated()
+    {
+        if (!_executingCommand) ++ExternalMutationVersion;
+    }
+    private void AttachChartMutations(EditableChart chart) => chart.AttachMutation(NoteMutated);
+    internal void AttachNoteMutations(EditableNote note) => SelectedChart.AttachNote(note, NoteMutated);
     public IReadOnlyList<V2ExternalResourceMapping> PendingResourceReplacements =>
         _pendingResourceReplacements.Select(item => new V2ExternalResourceMapping(item.Value.Source, item.Key)).ToArray();
 
@@ -260,6 +348,7 @@ public sealed partial class EditorDocument
             editable.Notes.AddRange(ToEditableNotes(chart.NotesRight, EditorTrack.Right));
             if (editable.FormatMinor == 0) editable.DeclaredMinorFloor = chart.FormatMinor;
             document.Charts.Add(editable);
+            document.AttachChartMutations(editable);
         }
         if (document.FormatMinor == 0) document._declaredPackMinorFloor = pack.FormatMinor;
         document.SelectedChartId = document.Charts[0].Id;
@@ -356,7 +445,9 @@ public sealed partial class EditorDocument
             throw new InvalidOperationException($"Chart ID '{chart.Id}' already exists.");
         if (Charts.Any(item => string.Equals(item.File, chart.File, StringComparison.Ordinal)))
             throw new InvalidOperationException($"Chart file '{chart.File}' is already used.");
-        Charts.Insert(index, chart.Clone());
+        var copy = chart.Clone();
+        Charts.Insert(index, copy);
+        AttachChartMutations(copy);
         _allIds = null;
     }
 
@@ -417,6 +508,7 @@ public sealed partial class EditorDocument
         var chartId = SelectedChartId;
         ExecuteValidated(command);
         ChangeVersion++;
+        TrackParentEdit(command, undo: false);
         RecordCommand(command, chartId);
         CancelReusedMediaRequests();
         UpdateDirtyState();
@@ -452,7 +544,9 @@ public sealed partial class EditorDocument
         owner.CurveCache = candidates;
         try
         {
-            command.Execute(this);
+            _executingCommand = true;
+            try { command.Execute(this); }
+            finally { _executingCommand = false; }
             // Individual path/Scroll edits can all be valid but their combined chart may
             // exceed the strict limit. Never publish history or an unusable stage snapshot.
             var current = SelectedChart;
@@ -460,7 +554,9 @@ public sealed partial class EditorDocument
             try
             {
                 ValidateReservedMediaReferences();
-                if (current.FormatVersion != V2Format.FormatVersion || minor != 0) V2SemanticValidator.ValidateChart(BuildChartSnapshot(SelectedChartId), requireMainJudgement: false);
+                if (current.FormatVersion != V2Format.FormatVersion || minor != 0)
+                    ValidateEditedChart(current, command);
+                else _validatedNotes = null;
             }
             catch
             {
@@ -488,6 +584,24 @@ public sealed partial class EditorDocument
         _historyPosition++;
     }
 
+    private EditorNoteBaseline? _validatedNotes;
+
+    private void ValidateEditedChart(EditableChart chart, IEditorCommand command)
+    {
+        if (_validatedNotes is not null && command is ISingleParentEdit edit &&
+            BuildParentPatch(chart, edit.ParentId, command is AddNoteCommand, command is DeleteNoteCommand) is { } patch &&
+            _validatedNotes.Advance(chart, patch, validate: true, ExternalMutationVersion))
+        {
+            chart.ClearStructuralMutation();
+            return;
+        }
+        var snapshot = BuildChartSnapshot(chart.Id);
+        V2SemanticValidator.ValidateChart(snapshot, requireMainJudgement: false);
+        _validatedNotes = snapshot.NotesLeft.Count + snapshot.NotesCenter.Count + snapshot.NotesRight.Count == chart.Notes.Count
+            ? new(chart, snapshot, ExternalMutationVersion) : null;
+        chart.ClearStructuralMutation();
+    }
+
     public void Undo()
     {
         EndChartOffsetNudge();
@@ -500,11 +614,15 @@ public sealed partial class EditorDocument
             SelectChart(entry.ChartId);
         try
         {
-            entry.Command.Undo(this);
+            _executingCommand = true;
+            try { entry.Command.Undo(this); }
+            finally { _executingCommand = false; }
             try { ValidateReservedMediaReferences(); }
             catch
             {
-                entry.Command.Execute(this);
+                _executingCommand = true;
+                try { entry.Command.Execute(this); }
+                finally { _executingCommand = false; }
                 SelectChart(priorChart);
                 Select(priorSelection);
                 throw;
@@ -517,6 +635,7 @@ public sealed partial class EditorDocument
         _undo.Pop();
         _redo.Push(entry);
         ChangeVersion++;
+        TrackParentEdit(entry.Command, undo: true);
         _historyPosition--;
         CancelReusedMediaRequests();
         UpdateDirtyState();
@@ -533,6 +652,7 @@ public sealed partial class EditorDocument
         ExecuteValidated(entry.Command);
         _redo.Pop();
         ChangeVersion++;
+        TrackParentEdit(entry.Command, undo: false);
         _undo.Push(entry);
         _historyPosition++;
         CancelReusedMediaRequests();
@@ -576,12 +696,12 @@ public sealed partial class EditorDocument
 
     internal void RequireChartWideIdAvailable(string id, string? exceptId = null)
     {
-        var chartIds = SelectedChart.Notes.SelectMany(note =>
-            new[] { note.Id }.Concat(note.Nodes.Select(node => node.Id)));
-        if (chartIds.Any(existing =>
-                !string.Equals(existing, exceptId, StringComparison.Ordinal) &&
-                string.Equals(existing, id, StringComparison.Ordinal)))
-            throw new InvalidOperationException($"Chart object ID '{id}' already exists.");
+        if (id == exceptId) return;
+        foreach (var note in SelectedChart.Notes)
+        {
+            if (note.Id == id || note.Nodes.Exists(node => node.Id == id))
+                throw new InvalidOperationException($"Chart object ID '{id}' already exists.");
+        }
     }
 
     public V2Pack BuildPackSnapshot() => new()
@@ -613,24 +733,80 @@ public sealed partial class EditorDocument
     /// <summary>Detached graph and curve cache: a background encoder never touches live authoring state.</summary>
     public V2Chart BuildStageSnapshot(string id) => BuildChartSnapshot(id, isolateCache: true);
 
+    private EditorNoteBaseline? _publishedNotes;
+    private long _publishedVersion;
+    public V2Chart CaptureStageBaseline()
+    {
+        var snapshot = BuildStageSnapshot(SelectedChartId);
+        _publishedNotes = new(SelectedChart, snapshot, ExternalMutationVersion);
+        _publishedVersion = ChangeVersion;
+        return snapshot;
+    }
+
+    private (long Version, EditorEntityKey Chart, string Id, bool Added, bool Deleted)? _parentEdit;
+
+    private void TrackParentEdit(IEditorCommand command, bool undo)
+    {
+        _parentEdit = command is ISingleParentEdit edit
+            ? (ChangeVersion, SelectedChart.Key, edit.ParentId,
+                undo ? command is DeleteNoteCommand : command is AddNoteCommand,
+                undo ? command is AddNoteCommand : command is DeleteNoteCommand)
+            : null;
+    }
+
+    public StageNotePatch? BuildStagePatch(long previousVersion)
+    {
+        if (_parentEdit is not { } edit || edit.Version != ChangeVersion || previousVersion != ChangeVersion - 1 ||
+            edit.Chart != SelectedChart.Key || _publishedNotes is null || _publishedVersion != previousVersion) return null;
+        var patch = BuildParentPatch(SelectedChart, edit.Id, edit.Added, edit.Deleted);
+        if (patch is null || !_publishedNotes.Advance(SelectedChart, patch, validate: false, ExternalMutationVersion)) return null;
+        _publishedVersion = ChangeVersion;
+        return patch;
+    }
+
+    private StageNotePatch? BuildParentPatch(EditableChart chart, string id, bool added, bool deleted)
+    {
+        var changes = BuildHeader(chart);
+        if (!deleted)
+        {
+            var parent = chart.FindNote(id);
+            if (parent is null) return null;
+            var note = ToSnapshot(parent);
+            changes = parent.Track switch
+            {
+                EditorTrack.Left => changes with { NotesLeft = [note] },
+                EditorTrack.Center => changes with { NotesCenter = [note] },
+                EditorTrack.Right => changes with { NotesRight = [note] },
+                _ => null,
+            };
+            if (changes is null) return null;
+        }
+        return new(chart.CurveCache.Fork().Attach(changes), added ? [] : [id]);
+    }
+
     private V2Chart BuildChartSnapshot(string id, bool isolateCache)
     {
         var chart = Charts.Single(item => item.Id == id);
-        return (isolateCache ? chart.CurveCache.Fork() : chart.CurveCache).Attach(new V2Chart
+        return (isolateCache ? chart.CurveCache.Fork() : chart.CurveCache).Attach(BuildHeader(chart) with
         {
-            ChartId = chart.Id,
-            FormatVersion = chart.FormatVersion,
-            FormatMinor = chart.FormatMinor,
-            AudioOffsetSec = chart.AudioOffsetSec,
-            Bpms = chart.Bpms.OrderBy(item => item.Time)
-                .Select(item => new V2BpmEvent(item.Time, item.Bpm)).ToArray(),
-            ScrollSpeeds = chart.ScrollSpeeds.OrderBy(item => item.Time)
-                .Select(item => item.ToSnapshot()).ToArray(),
             NotesLeft = BuildTrack(chart, EditorTrack.Left),
             NotesCenter = BuildTrack(chart, EditorTrack.Center),
             NotesRight = BuildTrack(chart, EditorTrack.Right),
         });
     }
+
+    private static V2Chart BuildHeader(EditableChart chart) => new()
+    {
+        ChartId = chart.Id,
+        FormatVersion = chart.FormatVersion,
+        FormatMinor = chart.FormatMinor,
+        AudioOffsetSec = chart.AudioOffsetSec,
+        Bpms = chart.Bpms.OrderBy(item => item.Time)
+            .Select(item => new V2BpmEvent(item.Time, item.Bpm)).ToArray(),
+        ScrollSpeeds = chart.ScrollSpeeds.OrderBy(item => item.Time)
+            .Select(item => item.ToSnapshot()).ToArray(),
+        NotesLeft = [], NotesCenter = [], NotesRight = [],
+    };
 
     public IReadOnlyDictionary<string, V2Chart> BuildAllChartSnapshots() => Charts.ToDictionary(
         chart => chart.Id,
@@ -723,8 +899,15 @@ public sealed partial class EditorDocument
         }
     }
 
-    private IEnumerable<string> AllIds() => Charts.SelectMany(chart => chart.Notes)
-        .SelectMany(note => new[] { note.Id }.Concat(note.Nodes.Select(node => node.Id)));
+    private IEnumerable<string> AllIds()
+    {
+        foreach (var chart in Charts)
+        foreach (var note in chart.Notes)
+        {
+            yield return note.Id;
+            foreach (var node in note.Nodes) yield return node.Id;
+        }
+    }
 
     private sealed record EditorHistoryEntry(IEditorCommand Command, string ChartId);
 

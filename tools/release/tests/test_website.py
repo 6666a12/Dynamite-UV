@@ -38,7 +38,7 @@ class WebsiteTests(unittest.TestCase):
         issues = check.edition_errors(pages)
         self.assertTrue(any('missing guide sections' in issue and 'batch-panel' in issue for issue in issues))
 
-    def test_both_guides_link_the_worked_examples_and_original_contents(self) -> None:
+    def test_both_manuals_link_screenshots_and_sections(self) -> None:
         check = load_tool('check')
         illustrations = {'editor-workspace.webp', 'editor-placement.webp', 'editor-hold.webp'}
         for directory in check.EDITIONS.values():
@@ -48,7 +48,7 @@ class WebsiteTests(unittest.TestCase):
                 targets = {check.local_target(page.path, url.path) for url in urls
                            if url.path and not url.netloc and not url.scheme}
                 assets = check.SITE / 'assets'
-                self.assertTrue({assets / name for name in illustrations | {'practice-120bpm.wav'}} <= targets)
+                self.assertTrue({assets / name for name in illustrations} <= targets)
                 self.assertTrue({'#' + anchor for anchor in check.GUIDE_ANCHORS} <= set(page.navigation))
 
     def test_chinese_coverage_tracks_html_entities_and_dynamic_copy(self) -> None:
@@ -68,11 +68,18 @@ class WebsiteTests(unittest.TestCase):
             self.assertIn('expected a local Chinese-only font face after Space Grotesk',
                           check.typography_errors(site, wrong_order, assets))
 
-    def test_practice_audio_is_reproducible(self) -> None:
-        with tempfile.TemporaryDirectory(prefix='du-site-') as directory:
-            output = Path(directory) / 'practice.wav'
-            load_tool('generate_practice').generate(output)
-            self.assertEqual((ROOT / 'site/assets/practice-120bpm.wav').read_bytes(), output.read_bytes())
+    def test_play_guide_navigation_and_sections(self) -> None:
+        check = load_tool('check')
+        pages = {path.resolve(): check.Page(path) for path in check.SITE.rglob('*.html')}
+        for directory in check.EDITIONS.values():
+            play = pages[(check.SITE / directory / 'play.html').resolve()]
+            self.assertTrue({'#' + anchor for anchor in check.PLAY_ANCHORS} <= set(play.navigation))
+        play.ids.discard('controls')
+        home = pages[(check.SITE / 'index.html').resolve()]
+        home.navigation = [href for href in home.navigation if urlsplit(href).path != 'play.html']
+        issues = check.edition_errors(pages)
+        self.assertTrue(any('no link to play.html' in issue for issue in issues))
+        self.assertTrue(any('missing game guide sections' in issue and 'controls' in issue for issue in issues))
 
     def test_license_line_endings_are_portable_but_content_is_checked(self) -> None:
         check = load_tool('check')

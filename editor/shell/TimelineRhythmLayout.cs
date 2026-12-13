@@ -1,3 +1,4 @@
+using DynamiteUniverse.ChartEditor.Core;
 using DynamiteUniverse.Shared.Chart.V2;
 
 namespace DynamiteUniverse.Editor.Shell;
@@ -5,10 +6,10 @@ namespace DynamiteUniverse.Editor.Shell;
 /// <summary>All layout/hit testing uses chart bars, never seconds, Scroll or playback rate.</summary>
 internal readonly record struct TimelineBarWindow(double Start, double End)
 {
-    internal static TimelineBarWindow Follow(double current, double maximum)
+    internal static TimelineBarWindow Follow(double current, double maximum, double minimum = 0)
     {
-        var length = Math.Min(8, maximum);
-        var start = Math.Clamp(current - length / 4, 0, maximum - length);
+        var length = Math.Min(8, maximum - minimum);
+        var start = Math.Clamp(current - length / 4, minimum, maximum - length);
         return new(start, start + length);
     }
 
@@ -36,23 +37,63 @@ internal sealed class TimelineTrackLayout
             for (int i = gap; i < LastBand; i += gap * 2) result.Add(i);
         return result.ToArray();
     }
+    internal sealed record Mark(TimelineTarget Target, double Bar, V2NoteType Type, bool Judge = false, bool Tail = false);
+
     internal sealed class Series(V2NoteType type, int band)
     {
         internal V2NoteType Type { get; } = type;
         internal double RelativeY => band / (double)LastBand;
         internal readonly List<double> Heads = [], Judgements = [], Tails = [];
         internal readonly List<TimelineSpan> Bodies = [];
+        internal readonly List<Mark> Marks = [];
+        internal readonly List<TimelineRhythmNote> Paths = [];
+        internal readonly List<double> Starts = [], FarthestEnds = [];
+        private readonly List<int> _farthest = [];
+        internal double[] MarkBars = [];
+        internal readonly Dictionary<EditorEntityKey, Mark> HeadIndex = [], NodeIndex = [];
 
         internal void Add(TimelineRhythmNote note)
         {
             Heads.Add(note.Start);
+            Marks.Add(new(note.Target, note.Start, Type));
             if (note.Type is not (V2NoteType.Hold or V2NoteType.Mixer) || note.End <= note.Start) return;
             if (Bodies.Count != 0 && Bodies[^1].End >= note.Start)
                 Bodies[^1] = new(Bodies[^1].Start, Math.Max(Bodies[^1].End, note.End));
             else Bodies.Add(new(note.Start, note.End));
             Tails.Add(note.End);
+            foreach (var node in note.Nodes)
+                Marks.Add(new(node.Target, node.Bar, Type, node.Judge, node.Tail));
             foreach (var bar in note.Judgements)
                 if (bar >= note.Start && bar <= note.End && double.IsFinite(bar)) Judgements.Add(bar);
+            Starts.Add(note.Start);
+            var farthest = FarthestEnds.Count == 0 || note.End > FarthestEnds[^1] ? Paths.Count : _farthest[^1];
+            Paths.Add(note);
+            _farthest.Add(farthest);
+            FarthestEnds.Add(Paths[farthest].End);
+        }
+
+        internal void Finish()
+        {
+            foreach (var mark in Marks)
+            {
+                if (mark.Target.NodeKey is { } node) NodeIndex[node] = mark;
+                else if (mark.Target.NoteKey is { } note) HeadIndex[note] = mark;
+            }
+            Judgements.Sort(); Tails.Sort();
+            Marks.Sort((a, b) =>
+            {
+                var order = a.Target.Time.CompareTo(b.Target.Time);
+                if (order != 0) return order;
+                order = a.Target.Kind.CompareTo(b.Target.Kind);
+                return order != 0 ? order : string.CompareOrdinal(a.Target.NoteId, b.Target.NoteId);
+            });
+            MarkBars = Marks.Select(mark => mark.Bar).ToArray();
+        }
+
+        internal TimelineRhythmNote? BodyAt(double from, double to)
+        {
+            var last = LowerBound(Starts, Math.BitIncrement(to)) - 1;
+            return last >= 0 && FarthestEnds[last] > from ? Paths[_farthest[last]] : null;
         }
     }
 
@@ -76,7 +117,7 @@ internal sealed class TimelineTrackLayout
             ink.Add(note);
         }
         Lanes = series.Values.ToArray();
-        foreach (var lane in Lanes) { lane.Judgements.Sort(); lane.Tails.Sort(); }
+        foreach (var lane in Lanes) lane.Finish();
     }
 
     internal static int LowerBound(IReadOnlyList<double> sorted, double bar, int lo = 0)

@@ -33,6 +33,10 @@ internal sealed class StageCommandOutbox
         }
     }
 
+    // A delta consumes its immediate predecessor. Neither entry may be coalesced across it.
+    internal bool PostDocument(Func<string> encode, StageDocumentTarget target, bool incremental, bool delta) =>
+        Post(encode, incremental && !delta ? target : null, graph: !delta);
+
     internal StageSeekResult PostTimelineSeek(TimelineSeekSample sample, TimelineSeekTarget target, Func<string> encode)
     {
         lock (_gate)

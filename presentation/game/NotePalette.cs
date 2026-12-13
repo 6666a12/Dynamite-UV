@@ -109,11 +109,6 @@ public sealed class NotePalette
         Mine = FactoryMine;
     }
 
-    public bool MatchesFactory() =>
-        Tap.IsEqualApprox(FactoryTap) && ExTap.IsEqualApprox(FactoryExTap) &&
-        Drag.IsEqualApprox(FactoryDrag) && Hold.IsEqualApprox(FactoryHold) &&
-        Mixer.IsEqualApprox(FactoryMixer) && Mine.IsEqualApprox(FactoryMine);
-
     public static NotePalette CreateFactory(string name = "DEFAULT")
     {
         var palette = new NotePalette { Name = name, IsEmpty = false };
@@ -154,21 +149,6 @@ public sealed class NotePalette
 
         var trimmed = builder.ToString().Trim();
         return trimmed.Length == 0 ? DefaultName(index) : trimmed;
-    }
-
-    public static bool IsValidName(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-            return false;
-        var text = raw.Trim();
-        if (text.Length > NameMaxLength)
-            return false;
-        foreach (var ch in text)
-        {
-            if (ch is not (>= 'A' and <= 'Z' or >= '0' and <= '9' or ' ' or '-'))
-                return false;
-        }
-        return true;
     }
 
     public static string ToHex(Color color) => color.ToHtml(false).ToUpperInvariant();

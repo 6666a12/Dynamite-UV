@@ -43,11 +43,12 @@ internal sealed class EditorPreviewHud
         _hud.RefreshTitleTag(_title, _gamePreview);
     }
 
-    public void SetGamePreview(bool value)
+    public void SetGamePreview(bool value, bool authored = false)
     {
         _gamePreview = value;
         _transport.Visible = !value;
         _hud.SetMinimal(!value);
+        _hud.SetTitleTagOffset(authored ? new Vector2(-24, 42) : Vector2.Zero);
         if (_plan is not null) _hud.RefreshTitleTag(_title, value);
     }
     private void ResetScore() { _score = new(JudgePreset.Hard, _plan?.HeadlineUnitCount ?? 0); _cursor = 0; }

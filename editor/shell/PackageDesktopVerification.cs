@@ -70,18 +70,17 @@ internal static class PackageDesktopVerification
         await Task.Delay(600);
         AssertSnapshots(reopened, window.CurrentDocument!);
         await capture("02-saved-reopened.png");
-        if (window.Stage.FindControl<CheckBox>("GamePreviewToggle") is not null)
-            throw new InvalidOperationException("Game preview must not have a public UI entry");
-        window.Stage.SetGamePreviewForVerification(true);
+        window.SetStageViewForVerification(StageViewMode.Effects);
         window.SeekForVerification(1);
         await Task.Delay(600);
         await window.StageServiceForVerification.AudioSnapshotAsync(); // ordered IPC barrier
-        await capture("03-game-preview.png");
-        window.Stage.SetGamePreviewForVerification(false);
+        if (window.StageViewPendingForVerification) throw new InvalidOperationException("Full effects was not acknowledged");
+        await capture("03-full-effects.png");
+        window.SetStageViewForVerification(StageViewMode.Center);
         await Task.Delay(300);
         AssertSnapshots(reopened, window.CurrentDocument!);
         if (window.CurrentDocument!.HasUnsavedChanges) throw new InvalidOperationException("Preview dirtied the document");
-        report("PASS game preview toggle and seek preserve the saved document");
+        report("PASS Full effects and seek preserve the saved document");
         report("PASS Shell reopens saved package with the native stage still running");
     }
 

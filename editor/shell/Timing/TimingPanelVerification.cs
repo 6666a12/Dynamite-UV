@@ -58,8 +58,14 @@ internal static class TimingPanelVerification
             var row = bpmList.Items.OfType<ListBoxItem>().Single(i => Equals(i.Tag, fractional));
             check("Timing table retains exact fraction and unrounded value in distinct columns",
                 row.Content is TimingEventRow { Bar: "2+1/3", Value: "172.125" });
-            bpmList.SelectedItem = row;
             var bpmTime = C<TextBox>("BpmTimeValue");
+            var initialVersion = document.ChangeVersion;
+            bpmTime.Text = "2+2/3";
+            C<TextBox>("BpmValueInput").Text = "175";
+            RegularEditVerification.Press(bpmTime);
+            check("Timing Enter cannot add an unselected event; Add scratch is not a pending submission",
+                document.ChangeVersion == initialVersion && !panel.HasSubmissionDraft);
+            bpmList.SelectedItem = row;
             bpmTime.Text = "2+2/3";
             var innerList = bpmList.GetVisualDescendants().OfType<ScrollViewer>().First();
             innerList.Offset = new(0, 59);
@@ -98,16 +104,16 @@ internal static class TimingPanelVerification
                 bpmTime.Text == "not a bar" && C<TextBlock>("BpmError").IsVisible &&
                 !C<TextBlock>("OffsetError").IsVisible && !C<TextBlock>("ScrollError").IsVisible && document.ChangeVersion == version);
             offsetControl.Text = "bad offset";
-            Submit("OffsetApplyButton");
+            RegularEditVerification.Press(offsetControl);
             check("Offset errors are next to the persistent field", offsetControl.Classes.Contains("invalid") &&
                 C<TextBlock>("OffsetError").IsVisible && document.ChangeVersion == version);
             offsetControl.Text = "0";
-            Submit("OffsetApplyButton");
+            RegularEditVerification.Press(offsetControl);
             check("Correcting offset clears only its own error marker", !offsetControl.Classes.Contains("invalid") &&
                 !C<TextBlock>("OffsetError").IsVisible && C<TextBlock>("BpmError").IsVisible);
 
             bpmTime.Text = "0";
-            Submit("ApplyBpmButton");
+            RegularEditVerification.Press(bpmTime);
             check("Rejected BPM commands also appear at the editing area", C<TextBlock>("BpmError").IsVisible &&
                 !bpmTime.Classes.Contains("invalid") && document.ChangeVersion == version);
 
@@ -127,6 +133,9 @@ internal static class TimingPanelVerification
                 expression.Text == "t ^ 2" && panel.Formula.Revision == formulaVersion &&
                 changedSelections == selections && document.ChangeVersion == version);
             panel.Formula.DiscardAll();
+            check("Timing still exposes the rejected BPM draft after switching to Scroll", panel.HasSubmissionDraft);
+            panel.DiscardSubmissionDrafts();
+            check("Timing discard clears hidden regular drafts without touching history", !panel.HasSubmissionDraft && document.ChangeVersion == version);
             scrollList.SelectedIndex = scrollList.ItemCount - 1;
             localizer.SetLanguage("zh-CN");
             check("Scroll table localizes the visible curve label without changing the selected event",

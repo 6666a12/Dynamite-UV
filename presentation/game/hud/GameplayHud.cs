@@ -67,6 +67,14 @@ public sealed class GameplayHud
         root.AddChild(_progress);
         Build();
     }
+    public void SetTitleTagOffset(Vector2 offset)
+    {
+        var origin = new Vector2(52, 884) + offset;
+        _titleTagPanel.Position = _titleTagAccent.Position = origin;
+        _titleTag.Position = origin + new Vector2(26, 12);
+        _titleTagStatus.Position = origin + new Vector2(26, 60);
+    }
+
     public void SetMinimal(bool minimal)
     {
         _header.SetMinimal(minimal);
@@ -87,7 +95,6 @@ public sealed class GameplayHud
 			// Left-bottom track identity: stable two-line plate with independent title and status.
 			_titleTagPanel = new CutPanel
 			{
-				Position = new Vector2(52, 884),
 				Size = new Vector2(612, 104),
 				Cut = 16,
 				Fill = new Color(0.018f, 0.035f, 0.082f, 0.88f),
@@ -100,7 +107,6 @@ public sealed class GameplayHud
 			_titleTagAccent = new ColorRect
 			{
 				Name = "DifficultyAccent",
-				Position = new Vector2(52, 884),
 				Size = new Vector2(6, 104),
 				Color = _difficultyAccent,
 				MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -110,7 +116,6 @@ public sealed class GameplayHud
 			_titleTag = new Label
 			{
 				Name = "SongTitle",
-				Position = new Vector2(78, 896),
 				Size = new Vector2(556, 42),
 				TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
 				MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -123,7 +128,6 @@ public sealed class GameplayHud
 			_titleTagStatus = new Label
 			{
 				Name = "DifficultyLabel",
-				Position = new Vector2(78, 944),
 				Size = new Vector2(556, 28),
 				TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
 				MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -132,6 +136,7 @@ public sealed class GameplayHud
 			_titleTagStatus.AddThemeFontOverride("font", UiFonts.TechBold);
 			_titleTagStatus.AddThemeFontSizeOverride("font_size", 17);
 			_hudRoot.AddChild(_titleTagStatus);
+			SetTitleTagOffset(Vector2.Zero);
 
 		// 右下：分数（ACC 收进顶部 pill 行）
 		_scoreLabel = new Label

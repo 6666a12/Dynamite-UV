@@ -34,6 +34,19 @@ internal static class WorkbenchTimingKeysVerification
                 w.GuideLevelForVerification(Key.Right)==2 && w.GuideLevelForVerification(Key.Down)==1 && !doc.HasUnsavedChanges &&
                 doc.ChangeVersion == initialVersion && w.StageRevision == loaded);
             Stage("Right"); check("A third guide press switches that side off", w.GuideLevelForVerification(Key.Right)==0);
+            w.SetStageViewForVerification(StageViewMode.Left);
+            Stage("Down"); Stage("Down", echo: true);
+            check("Down on the left single view brightens its visible guide", w.GuideLevelForVerification(Key.Left)==2 &&
+                w.GuideLevelForVerification(Key.Down)==1);
+            w.SetStageViewForVerification(StageViewMode.Right);
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            check("Down in the Shell also controls the visible right guide", w.GuideLevelForVerification(Key.Right)==1 &&
+                w.GuideLevelForVerification(Key.Down)==1);
+            w.SetStageViewForVerification(StageViewMode.Unfolded);
+            Stage("Down");
+            check("Down in Unfolded still controls only the center guide", w.GuideLevelForVerification(Key.Down)==2 &&
+                w.GuideLevelForVerification(Key.Left)==2 && w.GuideLevelForVerification(Key.Right)==1);
+            w.SetStageViewForVerification(StageViewMode.Center);
             var bar = doc.SelectedChart.Notes[0].Time;
             foreach (var key in new[] { "O", "O", "O", "P", "P", "P" }) { Stage(key); Stage(key, false); }
             var readout = w.Timing.FindControl<TextBlock>("OffsetReadout")!;
@@ -67,18 +80,18 @@ internal static class WorkbenchTimingKeysVerification
             var field = w.GetVisualDescendants().OfType<InspectorView>().Single().FindControl<TextBox>("BarTimeValue")!;
             w.UpdateLayout(); field.Focus(); var version=doc.ChangeVersion; Press(Key.P,PhysicalKey.P);
             check("Typing in a chart field cannot nudge offset", field.IsFocused && version==doc.ChangeVersion);
+            RegularEditVerification.ActivateTiming(w);
             var ms = w.Timing.FindControl<TextBox>("OffsetMsInput")!;
-            var apply = w.Timing.FindControl<Button>("OffsetApplyButton")!;
-            void Apply(string input) { ms.Text = input; apply.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
+            void Apply(string input) { ms.Text = input; RegularEditVerification.Press(ms); }
             Apply("1e15");
             w.ShortcutForVerification(Key.R);
             check("Huge finite TIMING offset survives apply and seek to bar zero without readout overflow",
                 doc.SelectedChart.AudioOffsetSec == 1e12 && w.CurrentSecond == 1e12 && w.CurrentBar == 0 &&
-                w.FindControl<TextBlock>("TimeLabel")!.Text!.Contains("1E+12 s"));
+                w.PreviewReadoutForVerification.Contains("1E+12 s"));
             w.ShortcutForVerification(Key.Z, KeyModifiers.Control);
             w.ShortcutForVerification(Key.R);
             check("Undo and seek restore normal mm:ss.fff transport display",
-                w.FindControl<TextBlock>("TimeLabel")!.Text!.Contains("00:00.010"));
+                w.PreviewReadoutForVerification.Contains("00:00.010"));
             Apply("-3.469446951953614E-15");
             check("A preexisting or intentional tiny offset is not rounded to zero in either display",
                 doc.SelectedChart.AudioOffsetSec != 0 && ms.Text == "-3.469446951953614E-15" && readout.Text!.Contains(ms.Text));
@@ -89,6 +102,8 @@ internal static class WorkbenchTimingKeysVerification
             check("Timing panel accepts fractional milliseconds for the current difficulty", Math.Abs(doc.SelectedChart.AudioOffsetSec + .0125)<1e-12);
             version = doc.ChangeVersion; Apply("NaN"); w.Timing.SetCurrentBar(5); w.Timing.SetDocument(doc);
             check("Invalid offset does not edit chart; refresh does not replace typed input", doc.ChangeVersion == version && ms.Text == "NaN");
+            RegularEditVerification.Press(ms, Key.Escape);
+            check("Offset Escape clears the draft without editing the document", doc.ChangeVersion == version && !w.Timing.HasSubmissionDraft);
             w.ShortcutForVerification(Key.Z,KeyModifiers.Control);
             await w.SavePackageForVerification();
             check("Offsets survive strict save and reopen", Math.Abs(EditorPackageRepository.Open(pack).Charts.Single(c=>c.Id==copy).AudioOffsetSec-.010)<1e-12);
