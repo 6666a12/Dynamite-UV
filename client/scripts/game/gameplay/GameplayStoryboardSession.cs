@@ -49,7 +49,10 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
                 return null;
             }
             StoryboardTextureStore? textures = null;
-            var canvas = new StoryboardCanvas(loaded.Sampler, image => textures!.Resolve(image), batchSprites) { Visible = false };
+            var canvas = new StoryboardCanvas(loaded.Sampler, image => textures!.Resolve(image), batchSprites,
+                loaded.StageData, settings.StoryboardQuality, stage.GetWindow().Size) { Visible = false };
+            // Neither the session nor its asynchronous video preflight needs the import buffers.
+            loaded = loaded.WithoutStageData();
             textures = new(loaded.TexturePlan, tierMiB, canvas.InvalidateTextureCommands, verificationLookahead);
             var backdrop = loaded.Document.Backdrop;
             Color? replacement = backdrop.Mode == StoryboardBackdropMode.Replace
@@ -144,7 +147,7 @@ internal sealed class GameplayStoryboardSession(StoryboardCanvas canvas, LoadedS
         var imagesReady = gradientsReady && textures.CurrentReady;
         video?.Tick(mediaSeconds, imagesReady, textures);
         hud?.Sample(mediaSeconds);
-        return imagesReady;
+        return canvas.PrimeStages() && imagesReady;
     }
 
     public void TransportJump()

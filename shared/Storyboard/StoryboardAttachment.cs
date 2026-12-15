@@ -162,8 +162,9 @@ internal static class StoryboardAttachment
         }
         var videos = skipVideoMedia ? Array.Empty<StoryboardPreparedVideoClip>() :
             StoryboardVideoPreflight.Prepare(document, scriptDir, reportPlaybackVideoError);
+        var stageData = StageResources.Prepare(document, scriptDir);
         return new(document, sourcesById, dimensions, sourceBytes, readMs, parseMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds,
-            scriptDir) { VideoClips = videos };
+            scriptDir) { VideoClips = videos, StageData = stageData };
     }
 
     internal static StoryboardTextureSize ReadPngSize(ReadOnlySpan<byte> bytes, string file)
@@ -200,15 +201,26 @@ internal sealed record PreparedStoryboard(StoryboardDocument Document, Dictionar
 {
     internal IReadOnlyList<StoryboardPreparedVideoClip> VideoClips { get; init; } = Array.Empty<StoryboardPreparedVideoClip>();
 
+    internal IReadOnlyDictionary<string, byte[]> StageData { get; init; } = new Dictionary<string, byte[]>();
     internal LoadedStoryboard Compile(V2BpmTimeline? timeline, double audioDuration)
     {
         var start = Stopwatch.GetTimestamp();
         var sampler = StoryboardAttachment.Require(StoryboardSampler.Compile(Document, Sizes, timeline));
+        // Keep the per-instance input budget even when a world reuses its imported prototype.
+        long importBytes = 0;
+        foreach (var pose in sampler.InitialStages)
+        foreach (var part in pose.Stage.Parts)
+            if (part.Model is { } path && (importBytes += StageData[path].Length) > 2L * StageResources.MaxBytes)
+            {
+                var file = Document.StageFiles.First(f => f.Path == path);
+                throw new StoryboardAttachmentException(new("UVSB002", Document.SourceName, file.Point.Line,
+                    file.Point.Column, part.Id, "Total GLB instance input exceeds 128 MiB."));
+            }
         var end = sampler.PlaybackEndSeconds(audioDuration);
         foreach (var clip in Document.VideoClips) end = Math.Max(end, clip.EndSeconds);
         var plan = StoryboardTexturePlan.Build(sampler, Sources, end);
         return new(Document, sampler, plan, SourceBytes, ReadMs, ParseMs, AssetPreflightMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds,
-            ScriptDirectory, end) { VideoClips = VideoClips };
+            ScriptDirectory, end) { VideoClips = VideoClips, StageData = StageData };
     }
 }
 
@@ -224,6 +236,10 @@ internal sealed record LoadedStoryboard(StoryboardDocument Document, StoryboardS
     string ScriptDirectory, double PlaybackEndSeconds)
 {
     internal IReadOnlyList<StoryboardPreparedVideoClip> VideoClips { get; init; } = Array.Empty<StoryboardPreparedVideoClip>();
+
+    internal IReadOnlyDictionary<string, byte[]> StageData { get; init; } = new Dictionary<string, byte[]>();
+    internal LoadedStoryboard WithoutStageData() => StageData.Count == 0 ? this
+        : this with { StageData = System.Collections.ObjectModel.ReadOnlyDictionary<string, byte[]>.Empty };
 
     /// <summary>Probes only referenced videos; does not touch the sampler, texture plan, or any engine state.</summary>
     internal (IReadOnlyList<StoryboardPreparedVideoClip> Clips, IReadOnlyList<StoryboardDiagnostic> Diagnostics)

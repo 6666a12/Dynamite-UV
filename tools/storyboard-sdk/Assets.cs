@@ -82,7 +82,8 @@ public sealed class AssetRegistry
             ValidateAssetPath(relativePath, ".png");
             if (!_byPath.TryGetValue(relativePath, out var snapshot))
             {
-                var source = StoryboardLocalFiles.SafePath(State.ProjectDirectory, relativePath, ".png");
+                var source = _stageFiles.GetValueOrDefault(AssetFile.ExportPrefix + relativePath)?.SnapshotPath
+                    ?? StoryboardLocalFiles.SafePath(State.ProjectDirectory, relativePath, ".png");
                 var bytes = StoryboardLocalFiles.Read(source, StoryboardAttachment.MaxPngBytes);
                 var size = StoryboardAttachment.ReadPngSize(bytes, relativePath);
                 var saved = Path.Combine(_snapshotDirectory, $"{_byPath.Count}.png");
@@ -164,6 +165,39 @@ public sealed class AssetRegistry
         }
     }
 
+    private readonly Dictionary<string, AssetFile> _stageFiles = new(StringComparer.Ordinal);
+    private long _stageBytes;
+
+    public string RegisterStageFile(string path)
+    {
+        State.AssertAuthoring();
+        var call = AuthorErrors.Capture();
+        try
+        {
+            ArgumentException.ThrowIfNullOrEmpty(path);
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            var max = StageResources.Limit(ext);
+            ValidateAssetPath(path, ext);
+            var export = AssetFile.ExportPrefix + path;
+            if (_stageFiles.ContainsKey(export)) return export;
+            if (_stageFiles.Count >= StoryboardLimits.MaxAssetCount) throw new InvalidDataException("Too many stage files.");
+            var source = _byPath.GetValueOrDefault(path)?.File.SnapshotPath
+                ?? StoryboardLocalFiles.SafePath(State.ProjectDirectory, path, ext);
+            var data = StoryboardLocalFiles.Read(source, max);
+            if (_stageBytes + data.Length > StageResources.MaxBytes) throw new InvalidDataException("Stage file budget exceeded.");
+            StageResources.Validate(data, ext);
+            var saved = Path.Combine(_snapshotDirectory, $"stage-{_stageFiles.Count}{ext}");
+            File.WriteAllBytes(saved, data);
+            _stageFiles.Add(export, new(path, saved, max));
+            _stageBytes += data.Length;
+            return export;
+        }
+        catch (Exception e) when (StoryboardAttachmentException.IsReadFailure(e) || e is System.Text.Json.JsonException)
+        {
+            throw AuthorErrors.Create(BuildPhase.Generate, $"Cannot register '{path}': {e.Message}", call);
+        }
+    }
+
     public AssetRef Image(string id)
     {
         State.AssertAuthoring();
@@ -193,6 +227,8 @@ public sealed class AssetRegistry
             Add("Image", image.Id, image.Path, image.Point, _byId.GetValueOrDefault(image.Id)?.Snapshot.File);
         foreach (var (video, point) in document.VideoAssetDeclarations)
             Add("Video", video.Id, video.Path, point, _videosById.GetValueOrDefault(video.Id)?.Snapshot.File);
+        foreach (var stage in document.StageFiles)
+            Add("Stage", stage.ObjectId, stage.Path, stage.Point, _stageFiles.GetValueOrDefault(stage.Path));
         return files.OrderBy(entry => entry.Id, StringComparer.Ordinal).ToArray();
 
         void Add(string kind, string id, string path, SourcePoint point, AssetFile? file)
@@ -216,6 +252,8 @@ public sealed class AssetRegistry
             sizes.Add(image.Id, new(info.Width, info.Height));
         }
         StoryboardScenePreflight.CheckAttachmentImages(document, sizes, State.Cancellation);
+        if (document.StageFiles.Length > 0)
+            StageResources.Prepare(document, file => _stageFiles[file.Path].SnapshotPath);
         foreach (var (clip, point) in document.VideoClipDeclarations)
         {
             State.Cancellation.ThrowIfCancellationRequested();

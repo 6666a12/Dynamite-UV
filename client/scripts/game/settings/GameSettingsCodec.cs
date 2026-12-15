@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DynamiteUniverse.Shared.Storyboard;
 
 namespace DynamiteUniverse.Game;
 
@@ -15,6 +16,7 @@ public sealed record GameSettingsSnapshot
     public bool StoryboardHudEnabled { get; init; } = true;
     public int BackgroundDimPercent { get; init; } = GameSettingsCodec.DefaultBackgroundDimPercent;
     public int StoryboardMemoryMiB { get; init; }
+    public StoryboardRenderQuality StoryboardQuality { get; init; } = StoryboardRenderQuality.Standard;
     public string HitEffectLevel { get; init; } = "full";
     public int NoteBrightnessPercent { get; init; } = 130;
     public int FlashIntensityPercent { get; init; } = 100;
@@ -68,6 +70,14 @@ public static class GameSettingsCodec
             // The retired Storyboard-only RGB brightness preference is intentionally ignored.
             BackgroundDimPercent = data.BackgroundDimPercent.ValueKind == JsonValueKind.Number &&
                 data.BackgroundDimPercent.TryGetInt32(out var dim) ? Math.Clamp(dim, 0, 100) : DefaultBackgroundDimPercent,
+            StoryboardQuality = data.StoryboardQuality.ValueKind == JsonValueKind.String
+                ? data.StoryboardQuality.GetString() switch
+                {
+                    "economy" => StoryboardRenderQuality.Economy,
+                    "high" => StoryboardRenderQuality.High,
+                    _ => StoryboardRenderQuality.Standard
+                }
+                : StoryboardRenderQuality.Standard,
             StoryboardMemoryMiB = data.StoryboardMemoryMiB.ValueKind == JsonValueKind.Number &&
                 data.StoryboardMemoryMiB.TryGetInt32(out var tier) && tier is 128 or 256 ? tier : 0,
             HitEffectLevel = hitEffect,
@@ -99,6 +109,12 @@ public static class GameSettingsCodec
             StoryboardEnabled = JsonSerializer.SerializeToElement(snapshot.StoryboardEnabled),
             StoryboardHudEnabled = JsonSerializer.SerializeToElement(snapshot.StoryboardHudEnabled),
             BackgroundDimPercent = JsonSerializer.SerializeToElement(Math.Clamp(snapshot.BackgroundDimPercent, 0, 100)),
+            StoryboardQuality = JsonSerializer.SerializeToElement(snapshot.StoryboardQuality switch
+            {
+                StoryboardRenderQuality.Economy => "economy",
+                StoryboardRenderQuality.High => "high",
+                _ => "standard"
+            }),
             StoryboardMemoryMiB = JsonSerializer.SerializeToElement(snapshot.StoryboardMemoryMiB is 128 or 256 ? snapshot.StoryboardMemoryMiB : 0),
             GameplayEffectsEnabled = snapshot.HitEffectLevel != "off",
             HitEffectLevel = JsonSerializer.SerializeToElement(NormalizeHitEffect(snapshot.HitEffectLevel)),
@@ -188,6 +204,7 @@ public static class GameSettingsCodec
         [JsonPropertyName("storyboardEnabled")] public JsonElement StoryboardEnabled { get; set; }
         [JsonPropertyName("storyboardHudEnabled")] public JsonElement StoryboardHudEnabled { get; set; }
         [JsonPropertyName("backgroundDimPercent")] public JsonElement BackgroundDimPercent { get; set; }
+        [JsonPropertyName("storyboardQuality")] public JsonElement StoryboardQuality { get; set; }
         [JsonPropertyName("storyboardMemoryMiB")] public JsonElement StoryboardMemoryMiB { get; set; }
         [JsonPropertyName("gameplayEffectsEnabled")] public bool? GameplayEffectsEnabled { get; set; }
         [JsonPropertyName("hitEffectLevel")] public JsonElement HitEffectLevel { get; set; }

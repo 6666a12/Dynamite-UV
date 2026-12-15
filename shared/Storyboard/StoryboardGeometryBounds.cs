@@ -40,13 +40,29 @@ internal readonly record struct StoryboardGeometryBounds(double Scale, double Tr
         }
     }
 
+    internal StoryboardGeometryBounds IncludeStageTransform(string id, SourcePoint point,
+        Dictionary<string, float> bases, Dictionary<string, Key[]> tracks)
+    {
+        double Axis(string name, float fallback = 0) =>
+            MaxMagnitude(id, bases.GetValueOrDefault(name, fallback), tracks.GetValueOrDefault(name), name);
+        // Rotation preserves length. Bound the largest stretch even when axes change between parents.
+        var scale = Math.Max(Axis("sx", 1), Math.Max(Axis("sy", 1), Axis("sz", 1)));
+        var x = Axis("x");
+        var y = Axis("y");
+        var z = Axis("z");
+        var world = new StoryboardGeometryBounds(Scale * scale, Translation + Scale * Math.Sqrt(x*x + y*y + z*z));
+        if (!(world.Translation + world.Scale <= MaxWorldMagnitude))
+            throw new StoryboardError("UVSB054", point, id, "Accumulated 3D transform exceeds the world-space limit.");
+        return world;
+    }
+
     internal void CheckClip(SceneNode source, ClipRect clip)
     {
         var rect = clip.Base;
-        var x = MaxMagnitude(source, rect.X, clip.Tracks?[(int)ClipProperty.X], "clip-rect x");
-        var y = MaxMagnitude(source, rect.Y, clip.Tracks?[(int)ClipProperty.Y], "clip-rect y");
-        var width = MaxMagnitude(source, rect.Width, clip.Tracks?[(int)ClipProperty.Width], "clip-rect width", nonnegative: true);
-        var height = MaxMagnitude(source, rect.Height, clip.Tracks?[(int)ClipProperty.Height], "clip-rect height", nonnegative: true);
+        var x = MaxMagnitude(source.Id, rect.X, clip.Tracks?[(int)ClipProperty.X], "clip-rect x");
+        var y = MaxMagnitude(source.Id, rect.Y, clip.Tracks?[(int)ClipProperty.Y], "clip-rect y");
+        var width = MaxMagnitude(source.Id, rect.Width, clip.Tracks?[(int)ClipProperty.Width], "clip-rect width", nonnegative: true);
+        var height = MaxMagnitude(source.Id, rect.Height, clip.Tracks?[(int)ClipProperty.Height], "clip-rect height", nonnegative: true);
         Check(source, x + width, y + height);
     }
 
@@ -56,10 +72,10 @@ internal readonly record struct StoryboardGeometryBounds(double Scale, double Tr
     }
 
     private static double MaxAxis(SceneNode source, Property property, bool nonnegative = false) =>
-        MaxMagnitude(source, source.Base[(int)property].X, source.Tracks[(int)property],
+        MaxMagnitude(source.Id, source.Base[(int)property].X, source.Tracks[(int)property],
             property == Property.ScaleX ? "scale.x" : "scale.y", nonnegative);
 
-    private static double MaxMagnitude(SceneNode source, float baseValue, Key[]? keys, string dimension, bool nonnegative = false)
+    private static double MaxMagnitude(string id, float baseValue, Key[]? keys, string dimension, bool nonnegative = false)
     {
         double max = Math.Abs(baseValue);
         if (keys is null) return max;
@@ -74,7 +90,7 @@ internal readonly record struct StoryboardGeometryBounds(double Scale, double Tr
                 ? key.Easing.ValueRange(curve.From.X, curve.Until.X)
                 : key.Easing.ValueRange(key.Value.X, keys[i + 1].Value.X);
             if (nonnegative && low < 0)
-                throw new StoryboardError("UVSB042", key.Point, source.Id, $"Outgoing easing makes {dimension} negative.");
+                throw new StoryboardError("UVSB042", key.Point, id, $"Outgoing easing makes {dimension} negative.");
             // Sampling stores float geometry, so bound both the mathematical and rounded values.
             max = Math.Max(max, Math.Max(Math.Abs(low), Math.Abs(high)));
             max = Math.Max(max, (float)max);

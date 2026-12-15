@@ -31,7 +31,7 @@ internal sealed class StoryboardGeometry
 
     internal void Draw(StoryboardDrawRun target, StoryboardCanvas owner, in StoryboardDrawItem item)
     {
-        Texture2D? texture = null;
+        Texture2D? texture = item.StageSample is { } stage ? owner.StageTexture(stage) : null;
         var gradientRow = -1f;
         if (item.Image is { } binding && (texture = owner.ResolveTexture(binding)) is null) return;
         if (item.Gradient is { } gradient)
@@ -80,7 +80,7 @@ internal sealed class StoryboardGeometry
         RemoveDuplicateVertices(vertices);
         if (vertices.Count < 3 || MathF.Abs(TwicePolygonArea(vertices)) < 0.00001f) return;
         Span<Vector2> points = stackalloc Vector2[vertices.Count];
-        Span<Vector2> uvs = texture is null ? [] : stackalloc Vector2[vertices.Count];
+        Span<Vector2> uvs = texture is null && item.StageSample is null ? [] : stackalloc Vector2[vertices.Count];
         for (var i = 0; i < vertices.Count; i++)
         {
             points[i] = vertices[i].At;

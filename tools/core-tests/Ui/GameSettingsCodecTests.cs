@@ -1,4 +1,6 @@
 using System.Text.Json;
+using DynamiteUniverse.Shared.Storyboard;
+using DynamiteUniverse.Game;
 
 namespace CoreTests;
 
@@ -19,6 +21,19 @@ internal static class GameSettingsCodecTests
             "legacy effects boolean migrates while string modes retain their values");
         check(defaults.StoryboardEnabled && migrated.StoryboardEnabled,
             "missing Storyboard preference defaults to ON even when legacy effects and UI motion are OFF");
+
+        foreach (var quality in new[] { StoryboardRenderQuality.Economy, StoryboardRenderQuality.Standard, StoryboardRenderQuality.High })
+        {
+            var qualitySettings = GameSettingsCodec.Decode(GameSettingsCodec.Encode(defaults with { StoryboardQuality = quality }));
+            check(qualitySettings.StoryboardQuality == quality && qualitySettings.StoryboardMemoryMiB == defaults.StoryboardMemoryMiB,
+                $"Storyboard quality {quality} roundtrips independently of texture residency");
+        }
+        check(defaults.StoryboardQuality == StoryboardRenderQuality.Standard &&
+            GameSettingsCodec.Decode("""{"storyboardQuality":2}""").StoryboardQuality == StoryboardRenderQuality.Standard &&
+            GameSettingsCodec.Decode("""{"storyboardQuality":"offline"}""").StoryboardQuality == StoryboardRenderQuality.Standard &&
+            GameSettingsCodec.Decode(GameSettingsCodec.Encode(defaults with { StoryboardQuality = StoryboardRenderQuality.Offline }))
+                .StoryboardQuality == StoryboardRenderQuality.Standard,
+            "Missing, malformed and capture-only quality settings fall back to standard");
 
         var storyboardOff = defaults with { StoryboardEnabled = false, HitEffectLevel = "reduced" };
         var encodedOff = DynamiteUniverse.Game.GameSettingsCodec.Encode(storyboardOff);

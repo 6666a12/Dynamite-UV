@@ -7,9 +7,9 @@ if (args is [var materialsOutput, "--typography-materials" or "--typography-mate
     return await TypographyGallery.RunAsync(materialsOutput, materialsPython, [], assetsOnly: args[1] == "--typography-materials-plan",
         materials: new(variableFont, texture));
 var help = args is ["--help" or "-h"];
-if (help || args.Length is < 1 or > 2 || args.Length == 2 && args[1] is not ("--hud" or "--sweep"))
+if (help || args.Length is < 1 or > 2 || args.Length == 2 && args[1] is not ("--hud" or "--sweep" or "--stage" or "--ensemble"))
 {
-    Console.WriteLine("Usage: StoryboardSdkDemo <new-output-directory> [--hud | --sweep]");
+    Console.WriteLine("Usage: StoryboardSdkDemo <new-output-directory> [--hud | --sweep | --stage | --ensemble]");
     Console.WriteLine("       StoryboardSdkDemo <new-output-directory> [--typography | --typography-plan] <python> [regular.otf bold.otf display.ttf]");
     Console.WriteLine("       StoryboardSdkDemo <new-output-directory> [--typography-materials | --typography-materials-plan] <python> <variable-wght.ttf> <texture.png>");
     Console.WriteLine("The destination's parent must exist. The demo creates its own chart, PCM audio and artwork.");
@@ -26,12 +26,16 @@ try
     scratch = BuildDirectories.PhysicalPath(scratch);
     var project = Directory.CreateDirectory(Path.Combine(scratch, "project")).FullName;
     var pack = Directory.CreateDirectory(Path.Combine(scratch, "pack")).FullName;
-    DemoInput.Write(project, pack);
+    DemoInput.Write(project, pack, stage: args is [_, "--stage" or "--ensemble"]);
+    if (args is [_, "--stage" or "--ensemble"]) Meridian.Write(project);
+    if (args is [_, "--ensemble"]) Ensemble.Write(project);
     var request = new BuildRequest(project, Path.GetFullPath(args[0]), Seed: 2026,
         Binding: new ChartBinding(pack, DemoInput.ChartId));
     var result = StoryboardBuild.Run(request, (context, scene) =>
     {
-        Switchyard.Build(context, scene);
+        if (args is [_, "--stage"]) Meridian.Build(scene);
+        else if (args is [_, "--ensemble"]) Ensemble.Build(scene);
+        else Switchyard.Build(context, scene);
         if (args.Length == 2 && args[1] == "--hud") SwitchyardHud.Add(scene);
         if (args.Length == 2 && args[1] == "--sweep") SweepStudy.Add(scene);
     }, cancellation.Token);

@@ -155,7 +155,120 @@ inline void base(commands& tree, std::size_t parent, std::string_view name, std:
     unique(tree, parent, prefix);
     tree.add(parent, prefix + ' ' + value);
 }
+inline std::string stage_file(commands& tree, std::string_view path) {
+    return quoted(tree.owner()->wire.call("stagefile", {path}, 1).at(0));
+}
 } // namespace detail
+
+template<class T> class stage_part_builder : private detail::handle {
+    std::size_t node_;
+    stage_part_builder(const std::shared_ptr<detail::commands>& t, std::size_t node) : detail::handle(t), node_(node) {}
+    template<class, class, bool> friend class object_builder;
+    template<class> friend class world_builder;
+    static detail::property_spec spec(std::string_view name) {
+        return name == "progress" ? detail::property_spec{name, 0, 1} : detail::property_spec{name};
+    }
+public:
+    stage_part_builder& set(std::string_view name, double value) {
+        detail::base(*tree(), node_, name, detail::value_text(spec(name), value));
+        return *this;
+    }
+    stage_part_builder& parent(std::string_view id) {
+        tree()->add(node_, "parent " + detail::quoted(id)); return *this;
+    }
+    stage_part_builder& paint(std::string_view id) {
+        tree()->add(node_, "paint " + detail::quoted(id)); return *this;
+    }
+    stage_part_builder& slot(int index, std::string_view surface) {
+        tree()->add(node_, "slot " + detail::decimal(index) + " " + detail::quoted(surface)); return *this;
+    }
+    stage_part_builder& billboard() { tree()->add(node_, "billboard"); return *this; }
+    stage_part_builder& albedo(std::string_view path, std::optional<double> width = {}) {
+        auto t = tree();
+        t->add(node_, "albedo " + detail::stage_file(*t, path) + (width ? " width=" + detail::number(*width) : ""));
+        return *this;
+    }
+    stage_part_builder& pbr(double r, double g, double b, double metallic = 0, double roughness = 1) {
+        return set("red", r).set("green", g).set("blue", b).set("metallic", metallic).set("roughness", roughness);
+    }
+    stage_part_builder& position(double x, double y, double z) { return set("x", x).set("y", y).set("z", z); }
+    stage_part_builder& rotation(double x, double y, double z) { return set("rx", x).set("ry", y).set("rz", z); }
+    stage_part_builder& scale(double x, double y, double z) { return set("sx", x).set("sy", y).set("sz", z); }
+    stage_part_builder& uniform(std::string_view name, double value) { return set("u." + std::string(name), value); }
+    stage_part_builder& texture(std::string_view name, std::string_view path) {
+        auto t = tree();
+        auto prefix = "texture " + detail::quoted(name);
+        detail::unique(*t, node_, prefix);
+        t->add(node_, prefix + " file=" + detail::stage_file(*t, path));
+        return *this;
+    }
+    stage_part_builder& vertex(double x, double y, double z, double u, double v, double nx, double ny, double nz) {
+        std::string line = "vertex";
+        for (double n : {x,y,z,u,v,nx,ny,nz}) line += " " + detail::number(n);
+        tree()->add(node_, std::move(line));
+        return *this;
+    }
+    stage_part_builder& triangle(int a, int b, int c) {
+        tree()->add(node_, "triangle " + detail::decimal(a) + " " + detail::decimal(b) + " " + detail::decimal(c));
+        return *this;
+    }
+    template<class F> stage_part_builder& track(std::string_view name, F&& callback) {
+        track_builder<T, double>::write(tree(), node_, spec(name), std::forward<F>(callback));
+        return *this;
+    }
+    template<class F> stage_part_builder& progress(F&& callback) { return track("progress", std::forward<F>(callback)); }
+};
+
+template<class T> class world_builder : private detail::handle {
+    std::size_t node_;
+    world_builder(const std::shared_ptr<detail::commands>& t, std::size_t node) : detail::handle(t), node_(node) {}
+    template<class> friend class shape_builder;
+    using part = stage_part_builder<T>;
+    part add(std::string kind, std::string_view id, std::string_view shader = {}, std::string_view file = {},
+             std::string_view animation = {}) {
+        auto t = tree();
+        detail::check_id(id);
+        auto header = kind + " " + detail::quoted(id);
+        if (!shader.empty()) header += " shader=" + detail::stage_file(*t, shader);
+        if (kind == "instance") header += " use=" + detail::quoted(file);
+        if (kind == "model" || kind == "model-def") header += " file=" + detail::stage_file(*t, file);
+        if (!animation.empty()) header += " animation=" + detail::quoted(animation);
+        return {t, t->add(node_, std::move(header), true)};
+    }
+public:
+    part node(std::string_view id) { return add("node", id); }
+    part surface(std::string_view id, std::string_view shader = {}) { return add("surface", id, shader); }
+    part define_mesh(std::string_view id) { return add("mesh-def", id); }
+    void define_model(std::string_view id, std::string_view file) { add("model-def", id, {}, file); }
+    part instance(std::string_view id, std::string_view use, std::string_view animation = {}, std::string_view shader = {}) {
+        return add("instance", id, shader, use, animation);
+    }
+    template<class F> void instances(std::string_view prefix, std::string_view use, int count, F&& configure,
+                                     std::string_view animation = {}, std::string_view shader = {}) {
+        if (count < 0) detail::reject("Negative instance count.");
+        // The callback may mutate the strings backing its caller's views.
+        const std::string base(prefix), prototype(use), clip(animation), material(shader);
+        for (int i = 0; i < count; ++i) {
+            auto item = instance(base + detail::decimal(i), prototype, clip, material);
+            detail::invoke_body([&](part& p) -> decltype(auto) { return std::invoke(configure, i, p); }, item);
+        }
+    }
+    part image_plane(std::string_view id, std::string_view path, double width) {
+        auto item = plane(id);
+        item.albedo(path, width);
+        return item;
+    }
+    part camera(std::string_view id) { return add("camera", id); }
+    part sun(std::string_view id) { return add("sun", id); }
+    part point(std::string_view id) { return add("point", id); }
+    part spot(std::string_view id) { return add("spot", id); }
+    part box(std::string_view id, std::string_view shader = {}) { return add("box", id, shader); }
+    part plane(std::string_view id, std::string_view shader = {}) { return add("plane", id, shader); }
+    part mesh(std::string_view id, std::string_view shader = {}) { return add("mesh", id, shader); }
+    part model(std::string_view id, std::string_view file, std::string_view animation = {}, std::string_view shader = {}) {
+        return add("model", id, shader, file, animation);
+    }
+};
 
 template<class T, class Self, bool Group> class object_builder : private detail::handle {
     Self& self() noexcept { return static_cast<Self&>(*this); }
@@ -195,6 +308,17 @@ public:
     Self& tint(rgb v) requires (!Group) { base_value(props::tint.spec(), v); return self(); }
     Self& flip_x(bool v) requires (!Group) { base_value(props::flip_x.spec(), v); return self(); }
     Self& flip_y(bool v) requires (!Group) { base_value(props::flip_y.spec(), v); return self(); }
+    stage_part_builder<T> filter(std::string_view id, std::string_view shader) requires (Group) {
+        auto t = tree();
+        detail::check_id(id);
+        return {t, t->add(node_, "filter " + detail::quoted(id) + " shader=" + detail::stage_file(*t, shader), true)};
+    }
+    stage_part_builder<T> material(std::string_view shader) requires (!Group) {
+        auto t = tree();
+        detail::unique(*t, node_, "scene3d");
+        detail::unique(*t, node_, "material");
+        return {t, t->add(node_, "material \"surface\" shader=" + detail::stage_file(*t, shader), true)};
+    }
     Self& pivot(double u, double v) requires (!Group) {
         detail::range(u, 0, 1, "Pivot U"); detail::range(v, 0, 1, "Pivot V");
         detail::base(*tree(), node_, "pivot", detail::point({u, v}));
@@ -267,6 +391,12 @@ template<class T> class shape_builder : public object_builder<T, shape_builder<T
     using base::base;
     template<class, class, bool> friend class child_scope;
 public:
+    world_builder<T> scene3d() {
+        auto t = this->tree();
+        detail::unique(*t, this->node_, "scene3d");
+        detail::unique(*t, this->node_, "material");
+        return {t, t->add(this->node_, "scene3d", true)};
+    }
     shape_builder& fill(const gradient& value) {
         auto t = this->tree();
         detail::unique(*t, this->node_, "linear-gradient");

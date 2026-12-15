@@ -23,6 +23,8 @@ public partial class StoryboardCanvas : Node2D
     private readonly CanvasItemMaterial _add = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
     private readonly StoryboardParticleGlowDrawing _particleGlow = new();
     private readonly StoryboardSampler _sampler;
+    private readonly StoryboardStageDrawing? _stage;
+    internal Texture2D? StageTexture(StoryboardStageSample sample) => _stage?.Resolve(sample);
     private readonly bool _batchSprites;
     private Mesh? _spriteQuad;
     private int _reservedInstances;
@@ -33,7 +35,8 @@ public partial class StoryboardCanvas : Node2D
     public int DrawRuns { get; private set; }
     public int SpriteBatches { get; private set; }
     public StoryboardCanvas(StoryboardSampler sampler, Func<StoryboardImage, Texture2D?> resolveTexture,
-        bool batchSprites = true)
+        bool batchSprites = true, IReadOnlyDictionary<string, byte[]>? stageData = null,
+        StoryboardRenderQuality quality = StoryboardRenderQuality.Standard, Vector2I outputSize = default)
     {
         _sampler = sampler;
         _resolveTexture = resolveTexture;
@@ -41,6 +44,11 @@ public partial class StoryboardCanvas : Node2D
         _batchSprites = batchSprites && RenderingServer.GetCurrentRenderingMethod() == "mobile";
         _items = new(sampler.MaxDrawItems);
         Name = "StoryboardCanvas";
+        if (sampler.InitialStages.Count > 0)
+        {
+            try { _stage = new(this, sampler, stageData ?? new Dictionary<string, byte[]>(), quality, outputSize); }
+            catch { ReleaseDrawing(); Free(); throw; }
+        }
     }
 
     // Clear RID references synchronously in the command stream before the owner retires a
@@ -50,6 +58,7 @@ public partial class StoryboardCanvas : Node2D
         if (_released) return;
         _sampleTime = double.NaN;
         foreach (var run in _runs) run.ClearCommands();
+        _stage?.ClearCommands();
     }
 
     public override void _ExitTree() => ReleaseDrawing();
@@ -68,28 +77,43 @@ public partial class StoryboardCanvas : Node2D
         // Drop retained commands before freeing their native mesh, material and image references.
         foreach (var run in _runs) run.ReleaseDrawing();
         _spriteQuad?.Dispose();
+        _stage?.Dispose();
         _particleGlow.Dispose();
         Gradients = null;
         _add.Dispose();
     }
+
+    public bool PrimeStages() => _released || _stage == null || _stage.Prime(this, _sampler);
 
     public void Sample(double time)
     {
         if (_released || time == _sampleTime) return;
         _sampleTime = time;
         _sampler.Sample(time, _items);
-        var run = 0;
         SpriteBatches = 0;
-        for (var start = 0; start < _items.Count;)
+        DrawRuns = SubmitRange(this, _runs, DrawRuns, 0, _items.Count);
+        _stage?.EndSample();
+    }
+
+    internal int SubmitRange(Node parent, List<StoryboardDrawRun> runs, int previous, int first, int limit)
+    {
+        var run = 0;
+        for (var start = first; start < limit;)
         {
             var style = _items[start];
             var filter = Filter(style);
+            if (style.StageSample is not null)
+            {
+                SubmitRun(parent, runs, run++, start, start + 1, style.Blend, filter, batchable: false);
+                start += 1 + style.FilterChildCount;
+                continue;
+            }
             if (StoryboardParticleGlowDrawing.TryGet(style, out var glow))
             {
                 if (style.Kind == StoryboardDrawKind.SoftParticle) StoryboardParticleTextures.Prepare(ParticleShape(style));
                 var glowEnd = start + 1;
-                while (glowEnd < _items.Count && SameGlowRun(style, _items[glowEnd])) glowEnd++;
-                SubmitRun(run++, start, glowEnd, style.Blend, filter, batchable: false, glow);
+                while (glowEnd < limit && SameGlowRun(style, _items[glowEnd])) glowEnd++;
+                SubmitRun(parent, runs, run++, start, glowEnd, style.Blend, filter, batchable: false, glow);
                 start = glowEnd;
                 continue;
             }
@@ -97,25 +121,25 @@ public partial class StoryboardCanvas : Node2D
             var partStart = start;
             var batchableSprite = canBatch && IsBatchableSprite(style);
             var end = start;
-            while (end < _items.Count)
+            while (end < limit)
             {
                 var item = _items[end];
-                if (item.Blend != style.Blend || Filter(item) != filter || StoryboardParticleGlowDrawing.TryGet(item, out _)) break;
+                if (item.StageSample != null || item.Blend != style.Blend || Filter(item) != filter || StoryboardParticleGlowDrawing.TryGet(item, out _)) break;
                 if (item.Kind == StoryboardDrawKind.SoftParticle) StoryboardParticleTextures.Prepare(ParticleShape(item));
                 if (canBatch && IsBatchableParticle(item))
                 {
                     var particleStart = end++;
-                    while (end < _items.Count && IsBatchableParticle(_items[end]) &&
+                    while (end < limit && IsBatchableParticle(_items[end]) &&
                            SameEmitter(item, _items[end]) && ParticleShape(item) == ParticleShape(_items[end])) end++;
                     if (end - particleStart >= MinBatchSize)
                     {
                         // Only split state runs around long particle stretches. Small bursts and
                         // alternating textures use the same direct-draw run in original order.
                         if (particleStart > partStart)
-                            SubmitRun(run++, partStart, particleStart, style.Blend, filter, batchableSprite);
-                        SubmitRun(run++, particleStart, end, style.Blend, filter, batchable: true);
+                            SubmitRun(parent, runs, run++, partStart, particleStart, style.Blend, filter, batchableSprite);
+                        SubmitRun(parent, runs, run++, particleStart, end, style.Blend, filter, batchable: true);
                         partStart = end;
-                        batchableSprite = end < _items.Count && IsBatchableSprite(_items[end]);
+                        batchableSprite = end < limit && IsBatchableSprite(_items[end]);
                     }
                     else
                         batchableSprite = false;
@@ -124,29 +148,31 @@ public partial class StoryboardCanvas : Node2D
                 batchableSprite = batchableSprite && IsBatchableSprite(item) && item.Image == _items[partStart].Image;
                 end++;
             }
-            if (end > partStart) SubmitRun(run++, partStart, end, style.Blend, filter, batchableSprite);
+            if (end > partStart) SubmitRun(parent, runs, run++, partStart, end, style.Blend, filter, batchableSprite);
             start = end;
         }
-        for (var i = run; i < DrawRuns; i++) _runs[i].Hide();
-        DrawRuns = run;
+        for (var i = run; i < previous; i++) runs[i].Hide();
+        return run;
     }
 
-    private void SubmitRun(int run, int start, int end, StoryboardBlend blend, TextureFilterEnum filter,
+    private void SubmitRun(Node parent, List<StoryboardDrawRun> runs, int run, int start, int end, StoryboardBlend blend, TextureFilterEnum filter,
         bool batchable, StoryboardParticleGlow glow = default)
     {
-        if (run == _runs.Count)
+        if (run == runs.Count)
         {
             var child = new StoryboardDrawRun(this);
-            AddChild(child);
-            _runs.Add(child);
+            parent.AddChild(child);
+            runs.Add(child);
         }
-        var node = _runs[run];
+        var node = runs[run];
         Material? material = blend == StoryboardBlend.Add ? _add : null;
         if (glow.Strength > 0f)
         {
             var item = _items[start];
             material = _particleGlow.Material(blend, item.Kind == StoryboardDrawKind.SoftParticle ? ParticleShape(item) : null, glow);
         }
+        if (_items[start].StageSample is { } sample)
+            material = _stage!.Apply(sample, blend, start);
         if (node.Material != material) node.Material = material;
         if (node.TextureFilter != filter) node.TextureFilter = filter;
         if (node.SetRange(start, end, batchable && end - start >= MinBatchSize)) SpriteBatches++;

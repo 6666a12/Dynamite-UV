@@ -30,6 +30,7 @@ internal static class StoryboardValidationTests
             SourceOnly(directory, check);
             LargeSource(directory, check);
             BindingAndTimelines(directory, check);
+            StageAttachment(directory, check);
             MissingPackAndUnbound(directory, check);
             InvalidIndex(directory, check);
             InvalidChartAndAssets(directory, check);
@@ -124,6 +125,61 @@ internal static class StoryboardValidationTests
         File.WriteAllBytes(path, [.. "storyboard 0\n//"u8, 0xE9, 0x9B]);
         check(StoryboardValidation.CheckSource(path).Diagnostic is { Code: "UVSB001" },
             "UVSB source check: rejects an incomplete UTF-8 scalar at EOF in a comment");
+    }
+
+    private static void StageAttachment(string directory, Action<bool, string> check)
+    {
+        var pack = NewPack(directory, "stage");
+        WriteIndex(pack, """{"version":0,"charts":{"pulse":"acts/cue.uvsb"}}""");
+        WriteText(pack, CueSource, """
+            storyboard 0
+            shape "world" kind="rect" width=32 height=32 clock="media-ms" {
+                active from=0 until=1000
+                scene3d {
+                    camera "lens"
+                    model "actor" file="move.GLB" animation="Lift"
+                }
+            }
+            """);
+        const string model = "move.GLB";
+        void WriteGlb(string animation)
+        {
+            var json = $$"""
+                {"asset":{"version":"2.0"},"buffers":[{"byteLength":4}],"meshes":[{}],"animations":[{"name":"{{animation}}"}]}
+                """;
+            var bytes = Encoding.UTF8.GetBytes(json.PadRight((json.Length + 3) & ~3));
+            using var writer = new BinaryWriter(File.Create(Path.Combine(pack, "storyboard", "acts", model)));
+            writer.Write("glTF"u8);
+            writer.Write(2);
+            writer.Write(32 + bytes.Length);
+            writer.Write(bytes.Length);
+            writer.Write("JSON"u8);
+            writer.Write(bytes);
+            writer.Write(4);
+            writer.Write("BIN\0"u8);
+            writer.Write(0);
+        }
+
+        WriteGlb("Lift");
+        var loaded = StoryboardAttachment.Prepare(pack, CuePath, skipVideoMedia: true).Compile(null, 2);
+        var playback = loaded.WithoutStageData();
+        check(playback.StageData.Count == 0 && loaded.StageData[model].Length > 0 &&
+            ReferenceEquals(playback.Sampler, loaded.Sampler) && ReferenceEquals(playback.TexturePlan, loaded.TexturePlan),
+            "Release gameplay import buffers without modifying the source snapshot or playback state");
+        WriteGlb(@"\ud800");
+        try
+        {
+            StoryboardAttachment.Prepare(pack, CuePath, skipVideoMedia: true);
+            check(false, "Malformed GLB must be rejected during gameplay attachment");
+        }
+        catch (StoryboardAttachmentException e)
+        {
+            check(e.Diagnostic is { Code: "UVSB100", ObjectId: "actor", Line: 6, Column: > 1, SourceName: CueSource } &&
+                e.Diagnostic.Message.Contains(model), "Gameplay can skip malformed GLB with a located resource error");
+        }
+        var preview = StoryboardValidation.OpenBoundPreview(pack, "pulse");
+        check(preview.Preview == null && preview.Check.Diagnostics.Any(d => d is { Code: "UVSB100", ObjectId: "actor" }),
+            "Preview reports malformed GLB without returning a sampler");
     }
 
     private static void BindingAndTimelines(string directory, Action<bool, string> check)

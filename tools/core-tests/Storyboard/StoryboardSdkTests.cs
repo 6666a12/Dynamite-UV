@@ -27,6 +27,7 @@ internal static class StoryboardSdkTests
             ValuesAndContext(root, check);
             Binding(root, check);
             AssetsAndSequence(root, check);
+            StageFiles(root, check);
             AuthoringHelpers(root, check);
             Videos(root, check);
             Hud(root, check);
@@ -37,6 +38,67 @@ internal static class StoryboardSdkTests
             PhysicalDirectories(root, check);
         }
         finally { Directory.Delete(scratch, recursive: true); }
+    }
+
+    private static void StageFiles(string root, Action<bool, string> check)
+    {
+        var project = MakeDirectory(root, "stage-project");
+        var shader = Path.Combine(project, "panel.gdshader");
+        var tile = Path.Combine(project, "tile.png");
+        const string code = "shader_type canvas_item; uniform sampler2D mask;";
+        foreach (bool imageFirst in new[] { true, false })
+        {
+            File.WriteAllText(shader, code);
+            File.WriteAllBytes(tile, PngHeader(8, 4));
+            var target = Path.Combine(root, "stage-out-" + imageFirst);
+            var result = StoryboardBuild.Run(new(project, target), (ctx, scene) =>
+            {
+                if (imageFirst) ctx.Assets.Register("tile", "tile.png");
+                else ctx.Assets.RegisterStageFile("tile.png");
+                File.WriteAllBytes(tile, PngHeader(1, 1));
+                var image = ctx.Assets.Register("tile", "tile.png");
+                scene.Media.Sprite("panel", image).Active(M(0), M(500))
+                    .Material("panel.gdshader").Texture("mask", "tile.png");
+                File.WriteAllText(shader, "modified");
+            });
+            check(result.Status == BuildStatus.Succeeded &&
+                File.ReadAllText(Path.Combine(target, "assets", "panel.gdshader")) == code &&
+                File.ReadAllBytes(Path.Combine(target, "assets", "tile.png")).SequenceEqual(PngHeader(8, 4)),
+                "Stage and sprite reuse the first snapshot regardless of registration order");
+        }
+        foreach (var count in new[] { -1, 3 })
+        {
+            var target = Path.Combine(root, "failed-instances-" + count);
+            var result = StoryboardBuild.Run(new(project, target), (_, scene) =>
+            {
+                var world = scene.Media.Rect("world", 32, 32).Active(M(0), M(500)).Scene3D();
+                world.Camera("lens");
+                world.DefineMesh("tri").Vertex(0,0,0,0,0,0,0,1).Vertex(1,0,0,1,0,0,0,1)
+                    .Vertex(0,1,0,0,1,0,0,1).Triangle(0,1,2);
+                try
+                {
+                    world.Instances("copy", "tri", count, (i, part) =>
+                    {
+                        if (i == 1) throw new InvalidOperationException("second instance failed");
+                        part.Position(i, 0, 0);
+                    });
+                }
+                catch (Exception e) when (e is StoryboardAuthoringException or InvalidOperationException) { }
+            });
+            check(result.Status == BuildStatus.Failed && !Directory.Exists(target) &&
+                result.Diagnostics is [{ Phase: BuildPhase.Generate, Detail: var issue }] &&
+                issue.ObjectId == (count < 0 ? "world" : "copy1") &&
+                issue.Message.Contains(count < 0 ? "Negative instance count" : "second instance failed"),
+                "Caught instance failure must block publication for count " + count);
+        }
+        File.WriteAllBytes(Path.Combine(project, "bad.glb"), [0, 1, 2]);
+        File.WriteAllText(shader, "#include \"other.gdshaderinc\"");
+        foreach (var file in new[] { "bad.glb", "missing.glb", "panel.gdshader" })
+        {
+            var target = Path.Combine(root, "bad-stage-" + file);
+            var result = StoryboardBuild.Run(new(project, target), (ctx, _) => ctx.Assets.RegisterStageFile(file));
+            check(result.Status == BuildStatus.Failed && !Directory.Exists(target), "Reject invalid stage input " + file);
+        }
     }
 
     private static void ValuesAndContext(string root, Action<bool, string> check)

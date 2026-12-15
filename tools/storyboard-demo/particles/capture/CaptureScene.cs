@@ -16,6 +16,45 @@ public partial class CaptureScene : Node2D
         try
         {
             var args = OS.GetCmdlineUserArgs();
+            if (args is ["--validate-render", var root, var chart, var report])
+            {
+                var issue = await RenderValidation.Run(this, root, chart);
+                File.WriteAllText(report, JsonSerializer.Serialize(issue));
+                GetTree().Quit(issue == null ? 0 : 1);
+                return;
+            }
+            if (args is ["--ensemble", var ensemble, var folder, ..] && args.Length <= 4)
+            {
+                using var log = new RenderValidation();
+                OS.AddLogger(log);
+                try
+                {
+                    await EnsembleCheck.Run(this, ensemble, folder, args.Length == 4 ? args[3] : null);
+                    log.ThrowOnError();
+                }
+                finally { OS.RemoveLogger(log); }
+                GD.Print("ENSEMBLE_OK");
+                GetTree().Quit(0);
+                return;
+            }
+            if (args is ["--check-stage-quality"])
+            {
+                await StageQualityCheck.Run(this);
+                GetTree().Quit(0);
+                return;
+            }
+            if (args is ["--stage" or "--stage-standard" or "--stage-economy", var pack, var directory, ..] && args.Length <= 4)
+            {
+                var quality = args[0] switch
+                {
+                    "--stage-standard" => StoryboardRenderQuality.Standard,
+                    "--stage-economy" => StoryboardRenderQuality.Economy,
+                    _ => StoryboardRenderQuality.Offline
+                };
+                await CaptureStage(pack, directory, args.Length == 4 ? args[3] : null, quality);
+                GetTree().Quit(0);
+                return;
+            }
             if (args.Length is not (3 or 5))
                 throw new ArgumentException("Usage: <generated bundle> <ffmpeg exe> <output.mp4> [start frame count].");
             if (DisplayServer.GetName() == "headless")
@@ -87,17 +126,7 @@ public partial class CaptureScene : Node2D
                 }
                 frames.Flush();
             }
-            finally
-            {
-                try { encoder.StandardInput.Close(); }
-                catch (IOException) { /* FFmpeg may already have closed its stdin; check exit below. */ }
-                if (!encoder.WaitForExit(90_000))
-                {
-                    encoder.Kill();
-                    throw new IOException("FFmpeg finalization timed out.");
-                }
-            }
-            if (encoder.ExitCode != 0) throw new IOException($"FFmpeg failed with exit code {encoder.ExitCode}.");
+            finally { FinishEncoder(encoder); }
             File.Move(partial, output);
             GD.Print($"AFTERLIGHT_DONE frames={count} bytes={new FileInfo(output).Length}");
             GetTree().Quit(0);
@@ -107,6 +136,83 @@ public partial class CaptureScene : Node2D
             GD.PushError(error.ToString());
             GetTree().Quit(1);
         }
+    }
+
+    private async Task CaptureStage(string pack, string directory, string? encoderPath, StoryboardRenderQuality quality)
+    {
+        var result = StoryboardValidation.OpenBoundPreview(Path.GetFullPath(pack), "switchyard");
+        var preview = result.Preview ?? throw new InvalidDataException(string.Join("\n", result.Check.Diagnostics));
+        if (Directory.Exists(directory)) throw new IOException("Use a new checkpoint directory.");
+        Directory.CreateDirectory(directory);
+        RenderingServer.SetDefaultClearColor(new Color(0.012f, 0.024f, 0.070f));
+        var view = new SubViewport { Size = new(1920,1080), RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        AddChild(view);
+        _canvas = new StoryboardCanvas(preview.Sampler, _ => null, stageData: preview.StageData,
+            quality: quality, outputSize: view.Size);
+        var world = _canvas.GetChildren().OfType<SubViewport>().Single();
+        GD.Print($"STAGE_QUALITY quality={quality} target={world.Size} msaa={world.Msaa3D}");
+        view.AddChild(_canvas);
+        _canvas.Hide();
+        if (_canvas.PrimeStages()) throw new InvalidDataException("Expected a stage preparation draw.");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!_canvas.PrimeStages()) throw new InvalidDataException("Stage preparation did not finish.");
+        _canvas.Show();
+        double[] times = [0.25, 2.125, 4.125, 5.625, 6.125, 7.125, 10.125, 1.65, 2.125];
+        var centers = new double[times.Length];
+        byte[]? reference = null;
+        for (int i = 0; i < times.Length; i++)
+        {
+            _canvas.Sample(times[i]);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = view.GetTexture().GetImage();
+            if (image.IsEmpty() || image.SavePng(Path.Combine(directory, $"stage-{i}.png")) != Error.Ok)
+                throw new IOException("Unable to read back stage.");
+            // Inside the dial only the skinned diamond is amber. Reject an empty or frozen model.
+            int count = 0, sumY = 0;
+            for (int y = 350; y < 730; y += 4)
+            for (int x = 900; x <= 1020; x += 4)
+            {
+                var pixel = image.GetPixel(x, y);
+                if (pixel.R > .4f && pixel.B < .35f) { count++; sumY += y; }
+            }
+            if (count < 300) throw new InvalidDataException($"Missing diamond at {times[i]}.");
+            centers[i] = sumY / (double)count;
+            if (i == 1) reference = image.GetData();
+            if (i == times.Length - 1 && !image.GetData().SequenceEqual(reference!))
+                throw new InvalidDataException("Stage pixels changed after seeking back.");
+        }
+        if (centers[0] - centers[1] < 40 || centers[1] - centers[2] < 40 || centers[2] - centers[3] < 40 ||
+            Math.Abs(centers[3] - centers[4]) > 1 || Math.Abs(centers[3] - centers[5]) > 1 ||
+            Math.Abs(centers[6] - centers[1]) > 1)
+            throw new InvalidDataException("GLB animation did not advance, hold and reverse as authored.");
+        GD.Print("STAGE_SEEK_OK frames=" + times.Length + " centers=" +
+            string.Join(",", centers.Select(y => Math.Round(y))));
+        if (encoderPath != null)
+            await RecordStage(_canvas, view, encoderPath, Path.Combine(pack, preview.AudioRelativePath), directory, "Meridian");
+        _canvas.Finish();
+    }
+
+    internal async Task RecordStage(StoryboardCanvas canvas, SubViewport view, string encoderPath,
+        string audio, string directory, string title)
+    {
+        const int frames = Fps * 12;
+        var output = Path.Combine(directory, title + ".mp4");
+        using var encoder = StartEncoder(encoderPath, audio, output, 0, frames, title);
+        try
+        {
+            for (int frame = 0; frame < frames; frame++)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                canvas.Sample(frame / (double)Fps);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                using var image = view.GetTexture().GetImage();
+                if (image.GetFormat() != Image.Format.Rgb8) image.Convert(Image.Format.Rgb8);
+                encoder.StandardInput.BaseStream.Write(image.GetData());
+            }
+        }
+        finally { FinishEncoder(encoder); }
+        GD.Print($"STAGE_VIDEO_OK frames={frames}");
     }
 
     private StoryboardSampler LoadTextures(StoryboardDocument document, string directory)
@@ -162,7 +268,20 @@ public partial class CaptureScene : Node2D
         return result;
     }
 
-    private static Process StartEncoder(string exe, string audio, string output, int start, int count)
+    private static void FinishEncoder(Process encoder)
+    {
+        try { encoder.StandardInput.Close(); }
+        catch (IOException) { /* FFmpeg may already have closed its stdin; check exit below. */ }
+        if (!encoder.WaitForExit(90_000))
+        {
+            encoder.Kill();
+            throw new IOException("FFmpeg finalization timed out.");
+        }
+        if (encoder.ExitCode != 0) throw new IOException($"FFmpeg failed with exit code {encoder.ExitCode}.");
+    }
+
+    private static Process StartEncoder(string exe, string audio, string output, int start, int count,
+        string title = "AFTERLIGHT / UVSB Particle Studies")
     {
         if (!File.Exists(audio)) throw new FileNotFoundException("Missing original WAV; run prepare first.", audio);
         var options = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardInput = true, CreateNoWindow = true };
@@ -176,7 +295,7 @@ public partial class CaptureScene : Node2D
             "-pix_fmt", "yuv420p", "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:v", "libx264", "-preset", "veryfast",
             "-crf", "16", "-threads:v", "8", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-map_metadata", "-1",
-            "-metadata", "title=AFTERLIGHT / UVSB Particle Studies", output);
+            "-metadata", "title=" + title, output);
         return Process.Start(options) ?? throw new IOException("Could not start FFmpeg.");
     }
 

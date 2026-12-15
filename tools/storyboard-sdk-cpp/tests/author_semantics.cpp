@@ -76,6 +76,17 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("intentional callback exception");
                 });
             } catch (const std::exception&) {} // still fatal for the build
+        } else if (mode == "caught-instances") {
+            auto world = sb.media().rect("world", 400, 300).active(media_ms{}, media_ms{1000}).scene3d();
+            world.camera("lens").position(0, 0, 5);
+            world.define_mesh("tri").vertex(0,0,0,0,0,0,0,1).vertex(1,0,0,1,0,0,0,1)
+                .vertex(0,1,0,0,1,0,0,1).triangle(0,1,2);
+            try {
+                world.instances("copy", "tri", 3, [](int i, auto& item) {
+                    if (i == 1) throw std::runtime_error("second instance failed");
+                    item.position(i + 1, 0, 0);
+                });
+            } catch (const std::runtime_error&) {}
         } else if (mode == "duplicate-anchor" || mode == "anchor-budget" || mode == "anchor-end") {
             auto media = sb.media();
             auto flash = media.fragment("flash", ms_duration{20}, [](auto& body) {

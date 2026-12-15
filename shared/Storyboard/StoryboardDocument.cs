@@ -140,6 +140,8 @@ public readonly record struct StoryboardDrawItem(
     // Inline clips keep their original globally unique object IDs and draw-record equality.
     public StoryboardInstance? Instance { get; init; }
     public StoryboardParticleShape? ParticleShape { get; init; }
+    public StoryboardStageSample? StageSample { get; init; }
+    public int FilterChildCount { get; init; }
     public StoryboardParticleGlow? ParticleGlow { get; init; }
 }
 
@@ -154,6 +156,7 @@ public sealed class StoryboardDocument
     public IReadOnlyList<StoryboardVideoClip> VideoClips { get; }
     public StoryboardBackdrop Backdrop { get; }
     public bool UsesBarClock { get; }
+    internal StageFile[] StageFiles { get; init; } = [];
     internal AssetDeclaration[] AssetDeclarations { get; }
     internal RegionDeclaration[] RegionDeclarations { get; }
     internal SceneNode[] Roots { get; }
@@ -295,6 +298,7 @@ internal sealed class SceneNode(string id, SourcePoint point, NodeKind kind, Clo
     internal Vector2 Size { get; set; }
     internal StoryboardGradient? Gradient { get; set; }
     internal EmitterSpec? Emitter { get; set; }
+    internal StageSpec? Stage { get; set; }
     internal ClipRect? ClipRect { get; set; }
     internal SceneNode[] Children { get; set; } = [];
 }

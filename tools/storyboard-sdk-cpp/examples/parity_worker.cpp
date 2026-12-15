@@ -71,8 +71,8 @@ int main() {
               ctx.random().for_key("Lane:\xCE\xB1").next_unit() != first,
               "independent, case-sensitive UTF-8 RNG streams");
 
-        auto image = ctx.assets().register_image("atlas", "art/atlas.png");
-        const auto alias = ctx.assets().register_image("atlas-alias", "art/atlas.png");
+        auto image = ctx.assets().register_image("atlas", "art/atlas.PNG");
+        const auto alias = ctx.assets().register_image("atlas-alias", "art/atlas.PNG");
         const auto unused = ctx.assets().register_image("unused", "art/unused.png");
         const auto info = ctx.assets().info(image);
         check(info.width == 8 && info.height == 4 && ctx.assets().image("atlas").id() == image.id(),
@@ -89,8 +89,28 @@ int main() {
         sb.backdrop(backdrop::replace({16, 19, 26}));
         sb.video("signal-cue", video, m(250), m(750), m(250));
 
+        sb.media().rect("panel", 320, 180).active(m(0), m(1000)).material("art/panel.GDSHADER")
+            .texture("tile", "art/atlas.PNG").uniform("amount", .75);
+        auto world = sb.media().rect("world", 400, 300).active(m(0), m(1000)).scene3d();
+        world.camera("lens").position(0, 0, 5);
+        world.model("moving", "art/move.GLB", "Move")
+            .progress([&](auto& t) { t.key(m(0), 0).key(m(500), 1).key(m(1000), 0); });
+
         auto window = sb.media().group("window", 1);
         window.active(m(200), m(900)).position(500, 320).rotation(10);
+        world.node("rig").rotation(0, 12, 0);
+        world.surface("glaze").pbr(.2, .4, .6, .1, .5);
+        world.define_model("actor", "art/move.GLB");
+        std::string prefix = "copy", use = "actor", animation = "Move";
+        world.instances(prefix, use, 2, [&](int i, auto& item) {
+            prefix[0] = use[0] = animation[0] = 'X';
+            item.parent("rig").set("progress", i).slot(0, "glaze");
+        }, animation);
+        world.image_plane("icon", "art/atlas.PNG", 2).billboard();
+        world.define_mesh("tri").vertex(0,0,0,0,0,0,0,1).vertex(1,0,0,1,0,0,0,1).vertex(0,1,0,0,1,0,0,1).triangle(0,1,2);
+        world.instance("flag", "tri").paint("glaze").set("blue", 1);
+        window.filter("first", "art/panel.GDSHADER").uniform("amount", .25);
+        window.filter("last", "art/panel.GDSHADER").uniform("amount", .5);
         window.clip_rect(-60, -35, 120, 70).track(clip_props::width, [&](auto& t) {
             t.key(m(200), 0, ease::quad_out).key(m(800), 120);
         });

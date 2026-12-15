@@ -19,6 +19,19 @@ public sealed class StoryboardSampler
     /// Data is valid until the next sample.</summary>
     public IReadOnlyList<StoryboardClipRect> Clips { get; }
     public int MaxDrawItems { get; }
+    /// <summary>First pose per placement for offscreen preparation, independent of the playback cursor.</summary>
+    public IReadOnlyList<StoryboardStageSample> InitialStages { get; }
+    private static IEnumerable<StoryboardStageSample> Visit(SamplerNode node, SamplerTimeTable moments)
+    {
+        if (node.Stage is { } stage)
+        {
+            var start = moments[node.First].Seconds;
+            yield return new(stage, moments, start, start);
+        }
+        if (node.Windows is { Length: > 0 } windows) moments = windows[0].Moments;
+        foreach (var child in node.Children)
+            foreach (var layer in Visit(child, moments)) yield return layer;
+    }
 
     /// <summary>Whether the storyboard declares any HUD override windows.</summary>
     public bool HasHudOverrides => _hud.Length > 0;
@@ -27,9 +40,12 @@ public sealed class StoryboardSampler
     public IReadOnlyList<StoryboardGradient> Gradients { get; }
 
     internal StoryboardSampler(SamplerRoot[] roots, IReadOnlyDictionary<string, string> assetPaths,
-        IReadOnlyList<StoryboardGradient> gradients, int drawCount, int clipCapacity, SamplerHudWindow[]?[] hud)
+        IReadOnlyList<StoryboardGradient> gradients, int drawCount, int clipCapacity, SamplerHudWindow[]?[] hud, bool hasStages)
     {
         _roots = roots;
+        InitialStages = hasStages
+            ? Array.AsReadOnly(roots.SelectMany(root => Visit(root.Node, root.Moments)).ToArray())
+            : Array.Empty<StoryboardStageSample>();
         _hud = hud;
         _assetPaths = assetPaths;
         Gradients = gradients;
@@ -59,7 +75,7 @@ public sealed class StoryboardSampler
 
     /// <summary>Last authored drawable or HUD boundary in media seconds, independent of asset readiness.
     /// Parent windows clip their children. Particle ancestry has a deterministic lifetime bound.
-    /// An unbounded drawable uses the recording duration; declarations and empty groups add no time.</summary>
+    /// An unbounded drawable uses the recording duration; declarations and empty unfiltered groups add no time.</summary>
     internal double PlaybackEndSeconds(double recordingSeconds)
     {
         var end = 0d;
@@ -94,6 +110,8 @@ public sealed class StoryboardSampler
             if (from >= until) return;
             if (node.Kind == NodeKind.Group)
             {
+                // A pass can generate pixels from transparent input after all of its children end.
+                if (node.Stage != null) end = Math.Max(end, until);
                 foreach (var child in node.Children) Visit(child, moments, from, until);
             }
             else
@@ -198,7 +216,17 @@ public sealed class StoryboardSampler
                 _clipStack[clipCount++] = new(rect.X, rect.Y, rect.Width, rect.Height, world);
                 _clipStarts[clipCount] = -1;
             }
+            var first = destination.Count;
+            if (node.Stage != null) destination.Add(default);
             SampleChildren(node, moments, seconds, world, clipCount, destination, instance);
+            if (node.Stage is { } filter)
+                destination[first] = new(node.Id, StoryboardDrawKind.Rect, node.Size.X, node.Size.Y,
+                    Matrix3x2.Identity, null, null, 1, Vector3.One, StoryboardBlend.Normal,
+                    StoryboardSampling.Linear, ClipSlice(clipCount), clipCount)
+                {
+                    Instance = instance, FilterChildCount = destination.Count - first - 1,
+                    StageSample = new(filter, moments, seconds, moments[node.First].Seconds)
+                };
             return;
         }
         var local = node.HasAnimatedFlip ? CreatePivotTransform(node.Origin,
@@ -208,7 +236,11 @@ public sealed class StoryboardSampler
         destination.Add(new(node.Id, node.DrawKind, node.Size.X, node.Size.Y, local * world, image, node.Gradient,
             PropertyAt(node, Property.Opacity, moments, seconds).X, PropertyAt(node, Property.Tint, moments, seconds),
             (StoryboardBlend)(int)PropertyAt(node, Property.Blend, moments, seconds).X,
-            node.Sampling, ClipSlice(clipCount), clipCount) { Instance = instance });
+            node.Sampling, ClipSlice(clipCount), clipCount)
+        {
+            Instance = instance,
+            StageSample = node.Stage is { } stage ? new(stage, moments, seconds, moments[node.First].Seconds) : null
+        });
     }
 
     // Compile-time constants and sampled properties must use the same arithmetic; in
@@ -259,7 +291,7 @@ public sealed class StoryboardSampler
             ? TrackAt(keys, node.Base[(int)property], moments, seconds, property is Property.Opacity or Property.Tint)
             : node.Base[(int)property];
 
-    private static Vector3 TrackAt(SamplerKey[] keys, Vector3 baseValue, SamplerTimeTable moments, double seconds,
+    internal static Vector3 TrackAt(SamplerKey[] keys, Vector3 baseValue, SamplerTimeTable moments, double seconds,
         bool unit = false, bool clip = false)
     {
         var lo = 0;

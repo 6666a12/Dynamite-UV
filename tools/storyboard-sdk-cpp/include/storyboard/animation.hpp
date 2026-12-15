@@ -223,6 +223,7 @@ template<class T, class V> class track_builder : private detail::handle {
         : detail::handle(tree), node_(node), spec_(spec) {}
     template<class, class, bool> friend class object_builder;
     template<class> friend class clip_rect_builder;
+    template<class> friend class stage_part_builder;
     template<class> friend class hud_builder;
     template<class F> static void write(const std::shared_ptr<detail::commands>& t, std::size_t parent,
                                         detail::property_spec spec, F&& callback) {

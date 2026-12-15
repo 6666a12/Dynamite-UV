@@ -51,7 +51,11 @@ chart_<diff>.json
 <optional cover file>
 ```
 
-`meta.json` 提供 `id/title/artist/charter/audio/cover/charts[]`，是 legacy 包入口。游戏在 Godot 编辑器或 Internal 环境先扫描 `res://testdata/packs`，再扫描 `user://charts`；同 id 的手工包覆盖开发包。Public 与未分类导出不扫描内部目录。商店安装另按已完成安装的凭据纳入曲库，不按手工目录的 id 覆盖规则合并，见[运行时加载边界](runtime-architecture.md#3-谱面加载与格式边界)。
+`meta.json` 提供 `id/title/artist/charter/audio/cover/charts[]`。Godot 编辑器或 Internal 先扫描 `res://testdata/packs`，再扫描 `user://charts`。同 ID 的手工包覆盖开发包。Public 与未分类导出不扫描内部目录。商店安装按完成凭据纳入曲库，见[加载边界](<runtime-architecture.md#3-谱面加载与格式边界>)。
+
+<a id="local-zip"></a>
+
+**本地 ZIP 导入**　从[选曲页](<../client/scripts/ui/song_select/SongSelect.ZipImport.cs>)打开系统文件选择器。一个 ZIP 最多 128 MiB，包含一个 legacy 或 v2 谱包，`meta.json` 位于根目录或唯一的顶层文件夹。验证后安装到应用私有的 `user://charts`，保留原 ZIP。重复 ID 拒绝导入，成功后清空搜索并选中新曲。Android 无需共享存储权限，[真机验证待做](<verification.md#android-真机集中回归待安排>)。
 
 ### 1.4 与正式 v2 的边界
 

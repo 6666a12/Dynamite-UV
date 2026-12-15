@@ -2,6 +2,10 @@
 
 用 C++ 或 [C#](<../storyboard-sdk/README.md>) 都可以直接生成完整的 `.uvsb`。C++ 作者程序自行写出 UVSB 源码（包括素材声明）；.NET 宿主提供谱面查询、素材登记和随机数服务，收到源码后只做共享预检、素材复制、可选绑定和发布，原样保存源码，不重建 C# Builder。玩家端只读取 UVSB 和素材，不执行 C++，也不需要安装编译器。
 
+## 材质和 GLB 动作
+
+矩形调用 `.scene3d()` 创建独立舞台，`.model(id, file, animation, shader)` 导入模型，`.progress()` 写动作轨。精灵和矩形也可直接用 `.material(path)`。部件通过 `.track()`、`.texture()` 和 `.uniform()` 控制实例。组调用 `.filter(id, shader)` 叠加离屏处理。舞台使用 `.node()`、`.parent()` 组织层级，`.define_mesh()`、`.define_model()`、`.instances()` 复用资源，`.surface()`、`.paint()`、`.slot()` 指定材质。可运行 [parity_worker.cpp](<examples/parity_worker.cpp>)，时间语义和资源限制见[舞台说明](<../../docs/storyboard-stage.md>)。
+
 ## 最小例子
 
 ```cpp

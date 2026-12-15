@@ -52,9 +52,6 @@ public partial class SongSelect : Node2D
     {
         GameSession.EnsureInit();
         GameSession.RefreshInstalledPacks();
-        _browse = new SongBrowseState(GameSession.Packs.Select(pack => new SongBrowseEntry(
-            pack.LibraryId, pack.Title, pack.Artist, pack.Charts.Select(chart =>
-                new SongBrowseChart(chart.ChartId, chart.CharterDisplay)).ToArray())).ToArray());
 
         AddChild(new NeonBackground { Size = UiLayout.DesignSize, BaseColor = MenuStyle.Background });
 
@@ -104,6 +101,7 @@ public partial class SongSelect : Node2D
 
     public override void _ExitTree()
     {
+        _zipImport?.Cancel();
         _detailRequest.Dispose();
         StopPreview();
         _previewPlayer.Dispose();

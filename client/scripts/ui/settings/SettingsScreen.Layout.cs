@@ -2,6 +2,7 @@ using Godot;
 using DynamiteUniverse.Game;
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Judge;
+using StoryboardRenderQuality = DynamiteUniverse.Shared.Storyboard.StoryboardRenderQuality;
 
 namespace DynamiteUniverse.Ui;
 
@@ -89,7 +90,8 @@ public partial class SettingsScreen
         // Only the Internal display tab needs denser rows for its extra settings.
         var showStoryboardSettings = ChartPack.IsEditorOrInternal;
         Control DisplayRow(int index, string name, string? description = null) =>
-            Row(root, index, name, description, height: showStoryboardSettings ? 104 : RowHeight);
+            showStoryboardSettings ? Row(root, index, name, description, height: 99, firstCenter: 384)
+                : Row(root, index, name, description);
         AddSegments(DisplayRow(0,"界面动效"),accent,MotionNames,()=> (int)s.MotionMode,
             n=>s.MotionMode=n switch {1=>UiMotionMode.Reduced,2=>UiMotionMode.Off,_=>UiMotionMode.Full},"Motion");
         if (showStoryboardSettings)
@@ -106,6 +108,9 @@ public partial class SettingsScreen
             AddSegments(DisplayRow(4,"演出内存预算","两档均最多驻留 128 张物理纹理；下一局生效。"),
                 accent,["128 MiB", "256 MiB"], ()=>s.EffectiveStoryboardMemoryMiB == 128 ? 0 : 1,
                 n=>s.StoryboardMemoryMiB = n == 0 ? 128 : 256,"StoryboardMemory");
+            AddSegments(DisplayRow(5,"演出 3D 画质","节能 720p，标准 1080p，高按屏幕分辨率。下一局生效。"),
+                accent,["节能", "标准", "高"], ()=> (int)s.StoryboardQuality,
+                n=>s.StoryboardQuality = (StoryboardRenderQuality)n,"StoryboardQuality");
         }
         Footer(root,accent);
     }
@@ -138,9 +143,9 @@ public partial class SettingsScreen
         Line(entry,1,11,3,54,accent);
     }
 
-    private Control Row(Control root,int index,string name,string? description=null,float height=RowHeight)
+    private Control Row(Control root,int index,string name,string? description=null,float height=RowHeight,float? firstCenter=null)
     {
-        var row=new Control { Name="SettingRow"+index, Position=new(ColumnLeft,RowY(0)+index*height-height*.5f),
+        var row=new Control { Name="SettingRow"+index, Position=new(ColumnLeft,(firstCenter ?? RowY(0))+index*height-height*.5f),
             Size=new(ColumnRight-ColumnLeft,height), MouseFilter=Control.MouseFilterEnum.Ignore };
         root.AddChild(row); _enterItems.Add(row);
         var centerY=height*.5f;

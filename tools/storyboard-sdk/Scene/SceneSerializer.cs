@@ -230,7 +230,7 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
         };
         header += (topLevel ? $" clock={ClockValue(node.Clock)}" : "") + Order(node.Order);
         if (node.Kind == NodeKind.Group && node.Active is null && node.Bases.Count == 0 && node.Tracks.Count == 0 &&
-            node.Path is null && node.ClipRect is null && node.Children.Count == 0)
+            node.Path is null && node.ClipRect is null && node.Stage is null && node.Children.Count == 0)
         {
             Line(header, node.Call, id);
             return;
@@ -243,6 +243,26 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
         foreach (var (name, @base) in node.Bases.OrderBy(entry => entry.Key, StringComparer.Ordinal))
             Line($"base {Quote(name)} {Value(@base.Value)}", @base.Call ?? node.Call);
         Tracks(node, node.Tracks);
+        if (node.Stage is { } stage)
+        {
+            if (stage.World) Open("scene3d", node.Call, id);
+            foreach (var part in stage.Parts)
+            {
+                Open(part.Header, part.Call, id);
+                foreach (var field in part.Fields) Line(field, part.Call, id);
+                foreach (var (name, val) in part.Bases.OrderBy(k => k.Key, StringComparer.Ordinal))
+                    Line($"base {Quote(name)} {Number(val)}", part.Call, id);
+                foreach (var (name, texturePath) in part.Textures.OrderBy(k => k.Key, StringComparer.Ordinal))
+                    Line($"texture {Quote(name)} file={Quote(texturePath)}", part.Call, id);
+                foreach (var vertex in part.Vertices)
+                    Line("vertex " + string.Join(" ", vertex.Select(Number)), part.Call, id);
+                foreach (var (a,b,c) in part.Triangles)
+                    Line($"triangle {Integer(a)} {Integer(b)} {Integer(c)}", part.Call, id);
+                Tracks(node, part.Tracks);
+                Close();
+            }
+            if (stage.World) Close();
+        }
         if (node.Path is { } path) Path(node, path);
         if (node.Sequence is { } sequence) Sequence(node, sequence);
         if (node.Gradient is { } gradient) Gradient(node, gradient.Value, gradient.Call ?? node.Call);
@@ -381,7 +401,7 @@ internal sealed class SceneSerializer(CancellationToken cancellation)
         _ => throw new InvalidOperationException("Unsupported storyboard value.")
     };
 
-    private static string Number(double value)
+    internal static string Number(double value)
     {
         if (value == 0) return "0"; // Includes IEEE negative zero.
         var roundtrip = value.ToString("R", CultureInfo.InvariantCulture);

@@ -12,6 +12,15 @@ internal static class ZipDirectoryPreflightTests
         Accept("entry-limit", WriteZip(1024), 1024);
         Reject("too-many", WriteZip(1025), "Invalid entry count");
         Reject("empty", WriteZip(0), "Invalid entry count");
+        AcceptPackageFolder();
+        RejectPackageFolderWithOutsideFiles();
+        RejectLocalLayout("nested", "outer/inner/meta.json");
+        RejectLocalLayout("multiple", "meta.json", "second/meta.json");
+        RejectLocalLayout("siblings", "a/meta.json", "b/meta.json");
+        RejectLocalLayout("outside-directory", "a/meta.json", "b/");
+        RejectLocalLayout("duplicate", "package/meta.json", "package/META.json");
+        RejectLocalLayout("parent", "../meta.json");
+        RejectLocalLayout("empty", "package/");
 
         var two = WriteZip(2);
         var footer = two.Length - 22;
@@ -67,6 +76,54 @@ internal static class ZipDirectoryPreflightTests
             }
             check(false, $"ZIP preflight must reject {name}");
         }
+
+        void AcceptPackageFolder()
+        {
+            var file = Path.Combine(root, "wrapped-package.zip");
+            var output = Path.Combine(root, "wrapped-package");
+            File.WriteAllBytes(file, WriteWrappedZip(includeOutsideFile: false));
+            SafePackageArchive.Extract(file, output, allowSingleTopLevelFolder: true);
+            check(File.ReadAllText(Path.Combine(output, "meta.json")) == "{}" &&
+                File.ReadAllText(Path.Combine(output, "charts", "easy.json")) == "{}" &&
+                !Directory.Exists(Path.Combine(output, "package")),
+                "ZIP import extracts one top-level package without retaining wrapper folder");
+            try { SafePackageArchive.Extract(file, output + "-store"); }
+            catch (InvalidDataException)
+            {
+                check(true, "Store extraction still rejects wrapped packages");
+                return;
+            }
+            check(false, "Store extraction must reject wrapped packages");
+        }
+
+        void RejectLocalLayout(string label, params string[] entries)
+        {
+            var path = Path.Combine(root, $"local-{label}.zip");
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+                foreach (var entry in entries) zip.CreateEntry(entry);
+            try { SafePackageArchive.Extract(path, path + "-out", allowSingleTopLevelFolder: true); }
+            catch (InvalidDataException)
+            {
+                check(true, $"Local ZIP rejects {label}");
+                return;
+            }
+            check(false, $"Local ZIP must reject {label}");
+        }
+
+        void RejectPackageFolderWithOutsideFiles()
+        {
+            var file = Path.Combine(root, "wrapped-package-outside.zip");
+            var output = Path.Combine(root, "wrapped-package-outside");
+            File.WriteAllBytes(file, WriteWrappedZip(includeOutsideFile: true));
+            try { SafePackageArchive.Extract(file, output, allowSingleTopLevelFolder: true); }
+            catch (InvalidDataException ex)
+            {
+                check(ex.Message == "ZIP must contain one chart package at its root or in one folder" && !Directory.Exists(output),
+                    "ZIP import rejects files beside a wrapped package");
+                return;
+            }
+            check(false, "ZIP import must reject files beside a wrapped package");
+        }
     }
 
     private static byte[] WriteZip(int entries, string comment = "")
@@ -79,6 +136,27 @@ internal static class ZipDirectoryPreflightTests
             {
                 using var file = zip.CreateEntry(i == 0 ? "meta.json" : $"entry-{i}.json").Open();
                 file.Write("{}"u8);
+            }
+        }
+        return bytes.ToArray();
+    }
+
+    private static byte[] WriteWrappedZip(bool includeOutsideFile)
+    {
+        using var bytes = new MemoryStream();
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            zip.CreateEntry("package/");
+            zip.CreateEntry("package/charts/");
+            foreach (var name in new[] { "package/meta.json", "package/charts/easy.json" })
+            {
+                using var file = zip.CreateEntry(name).Open();
+                file.Write("{}"u8);
+            }
+            if (includeOutsideFile)
+            {
+                using var file = zip.CreateEntry("notes.txt").Open();
+                file.Write("extra"u8);
             }
         }
         return bytes.ToArray();

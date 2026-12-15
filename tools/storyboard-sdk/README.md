@@ -2,6 +2,7 @@
 
 在可信本地 .NET 项目中编写生成器，把素材、对象和轨道写成现有的 `.uvsb`。不需要 Godot、工程素材表或参数 JSON；游戏不执行作者程序集。
 
+- [舞台与组滤镜](<../../docs/storyboard-stage.md>) 和 [Ensemble 示例](<../storyboard-sdk-demo/Ensemble.cs>) 包含 `Filter`、`Node`、`Instances`、`ImagePlane`、`Surface` 与 `Slot`。
 - [完整 API 与失败合同](<../../docs/storyboard-sdk-v1.md>)
 - [可直接运行的原创 Switchyard 示例](<../storyboard-sdk-demo/README.md>)
 - [下一阶段短方法评估](<../../docs/storyboard-editor-plan.md#作者短方法评估>)

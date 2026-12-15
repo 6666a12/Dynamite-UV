@@ -109,7 +109,7 @@ internal sealed class StoryboardDecoder
         CheckHudWindows(hud);
         return new StoryboardDocument(sourceName, assets.ToArray(), regions.ToArray(), Sort(roots), fragments,
             backdrop ?? new(StoryboardBackdropMode.Keep, new(0x10, 0x13, 0x1a)), videoAssets.Values.ToArray(), sortedVideos,
-            hud.ToArray(), particles);
+            hud.ToArray(), particles) { StageFiles = _stageFiles.Values.ToArray() };
     }
 
     private sealed record FragmentDeclaration(StoryboardFragment Definition, List<KdlNode> Body);
@@ -422,6 +422,8 @@ internal sealed class StoryboardDecoder
             scene.Size = new(PositiveMeasure(input, "width"), PositiveMeasure(input, "height"));
         var block = input.Block(required: kind != NodeKind.Group);
         var children = new List<SceneNode>();
+        KdlNode? stage = null;
+        List<KdlNode>? filters = null;
         var bases = new HashSet<string>(StringComparer.Ordinal);
         foreach (var child in block)
         {
@@ -432,6 +434,11 @@ internal sealed class StoryboardDecoder
                 case "base": ReadBase(field, scene, bases); break;
                 case "track": ReadTrack(field, scene); break;
                 case "path" when scene.Path is null: scene.Path = ReadPath(field, clock); break;
+                case "filter" when kind == NodeKind.Group:
+                    (filters ??= []).Add(child); break;
+                case "material" when stage is null && kind is NodeKind.Rect or NodeKind.Sprite:
+                case "scene3d" when stage is null && kind == NodeKind.Rect:
+                    stage = child; break;
                 case "sequence" when kind == NodeKind.Sprite && scene.Sequence is null:
                     scene.Sequence = ReadSequence(field); break;
                 case "linear-gradient" when kind is NodeKind.Rect or NodeKind.Ellipse && scene.Gradient is null:
@@ -454,9 +461,270 @@ internal sealed class StoryboardDecoder
             CheckTrackRanges(input, clipTracks, scene.Active, clipDuration);
         if (scene.Path is not null)
             foreach (var key in scene.Path) CheckKeyRange(input, key.At, key.Point, scene.Active, clipDuration);
+        if (filters != null)
+        {
+            if (scene.Active == null) throw input.Error(node.Point, "Filtered groups require an active interval.");
+            stage = new("filters", filters[0].Point, [], new(), filters);
+        }
+        if (stage != null)
+        {
+            if (scene.Gradient != null) throw input.Error(stage.Point, "Stage and gradient cannot share the same surface.");
+            if (stage.Name == "material" && (scene.Base[(int)Property.Blend].X != 0 || scene.Tracks[(int)Property.Blend] != null))
+                throw input.Error(stage.Point, "A canvas shader controls blending. Set render_mode in its source.");
+            scene.Stage = ReadStage(input, stage, scene, clipDuration);
+        }
         scene.Children = Sort(children);
         return scene;
     }
+
+    private readonly Dictionary<string, StageFile> _stageFiles = new(StringComparer.Ordinal);
+
+    private string StagePath(NodeInput input, KdlValue value, string extension)
+    {
+        var path = Text(input, value);
+        ValidatePath(input, value.Point, path, extension);
+        _stageFiles.TryAdd(path, new(path, extension, input.ObjectId!, value.Point));
+        if (_stageFiles.Count > StoryboardLimits.MaxAssetCount)
+            throw input.Error(value.Point, "Stage resource limit exceeded.", "UVSB002");
+        return path;
+    }
+
+    private StageSpec ReadStage(NodeInput owner, KdlNode block, SceneNode scene, ExactBarTime? duration)
+    {
+        var parts = new List<StoryboardPart>();
+        var curves = new List<StageChannel[]>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var world = block.Name == "scene3d";
+        var filtering = block.Name == "filters";
+        var parents = new Dictionary<string, (int Depth, StoryboardGeometryBounds Bounds)>(StringComparer.Ordinal);
+        var definitions = new Dictionary<string, StoryboardPart>(StringComparer.Ordinal);
+        var surfaces = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (world && (scene.Size.X > 4096 || scene.Size.Y > 4096 ||
+            scene.Size.X != MathF.Truncate(scene.Size.X) || scene.Size.Y != MathF.Truncate(scene.Size.Y)))
+            throw owner.Error(block.Point, "3D target dimensions must be integers in [1,4096].");
+        var input = new NodeInput(block, scene.Id);
+        if (world || filtering) input.Arity(0);
+        foreach (var child in world || filtering ? input.NonEmptyBlock() : new List<KdlNode> { block })
+        {
+            var part = Identified(child, scene.Id);
+            var id = part.ObjectId!;
+            if (!ids.Add(id)) throw part.Error(child.Point, "Duplicate stage part ID.");
+            var definition = child.Name is "mesh-def" or "model-def";
+            StoryboardPart? prototype = null;
+            if (child.Name == "instance" && !definitions.TryGetValue(Id(part, part.Require("use")), out prototype))
+                throw part.Error(child.Point, "Declare a mesh-def or model-def before using it.");
+            var kind = child.Name switch
+            {
+                "filter" when filtering => StoryboardPartKind.Filter,
+                "material" when !world => StoryboardPartKind.Material,
+                "node" => StoryboardPartKind.Node,
+                "surface" => StoryboardPartKind.Surface,
+                "instance" => prototype!.Kind,
+                "model-def" => StoryboardPartKind.Model,
+                "mesh-def" => StoryboardPartKind.Mesh,
+                "camera" => StoryboardPartKind.Camera,
+                "plane" => StoryboardPartKind.Plane,
+                "mesh" => StoryboardPartKind.Mesh,
+                "box" => StoryboardPartKind.Box,
+                "model" => StoryboardPartKind.Model,
+                "sun" => StoryboardPartKind.Sun,
+                "point" => StoryboardPartKind.Point,
+                "spot" => StoryboardPartKind.Spot,
+                _ => throw part.Error(child.Point, $"Unknown scene part '{child.Name}'.")
+            };
+            var shape = !definition && kind is StoryboardPartKind.Plane or StoryboardPartKind.Box or StoryboardPartKind.Mesh or StoryboardPartKind.Model;
+            var isSurface = kind == StoryboardPartKind.Surface;
+            var shader = !world ? StagePath(part, part.Require("shader"), ".gdshader")
+                : (shape || isSurface) && part.Optional("shader") is { } sh ? StagePath(part, sh, ".gdshader") : null;
+            var model = prototype?.Model ?? (kind == StoryboardPartKind.Model ? StagePath(part, part.Require("file"), ".glb") : null);
+            var animation = !definition && model != null && part.Optional("animation") is { } anim ? Id(part, anim) : null;
+            if (animation != null) _stageFiles[model!].Animations.Add(animation);
+            var bases = new Dictionary<string, float>(StringComparer.Ordinal);
+            var tracks = new Dictionary<string, Key[]>(StringComparer.Ordinal);
+            var textures = new Dictionary<string, string>(StringComparer.Ordinal);
+            List<StoryboardVertex> vertices = [];
+            List<int> indices = [];
+            string? parent = null, surface = null, albedo = null;
+            var billboard = false;
+            float? imageWidth = null;
+            var slots = new Dictionary<int, string>();
+            var members = part.Block(false);
+            foreach (var member in members.Where(m => m.Name == "paint"))
+            {
+                var field = new NodeInput(member, id);
+                field.Arity(1);
+                field.Leaf();
+                if (!shape || surface != null || shader != null ||
+                    !surfaces.TryGetValue(surface = Id(field, field.Argument(0)), out int index))
+                    throw field.Error(member.Point, "Expected one previously declared surface without a shader override.");
+                shader = parts[index].Shader;
+            }
+            foreach (var member in members)
+            {
+                var field = new NodeInput(member, id);
+                if (member.Name == "paint") continue;
+                if (member.Name == "parent" && world && !definition && !isSurface && parent == null)
+                {
+                    field.Arity(1);
+                    parent = Id(field, field.Argument(0));
+                    if (!parents.TryGetValue(parent, out var ancestor) || ancestor.Depth >= StoryboardLimits.MaxDepth)
+                        throw field.Error(member.Point, "Parent must be a previous node within the hierarchy depth limit.");
+                    field.Leaf();
+                    continue;
+                }
+                if (member.Name == "slot" && shape && model != null)
+                {
+                    field.Arity(2);
+                    var slot = Integer(field, field.Argument(0), 0, 65535);
+                    var paint = Id(field, field.Argument(1));
+                    if (!surfaces.ContainsKey(paint) || !slots.TryAdd(slot, paint))
+                        throw field.Error(member.Point, "Unknown surface or repeated GLB slot.");
+                    field.Leaf();
+                    continue;
+                }
+                if (member.Name == "billboard" && kind == StoryboardPartKind.Plane && !billboard)
+                {
+                    field.Arity(0);
+                    field.Leaf();
+                    billboard = true;
+                    continue;
+                }
+                if (member.Name == "albedo" && (shape || isSurface) && shader == null && albedo == null)
+                {
+                    field.Arity(1);
+                    albedo = StagePath(field, field.Argument(0), ".png");
+                    if (kind == StoryboardPartKind.Plane && field.Optional("width") is { } width)
+                        imageWidth = Number(field, width, .001f, MaxMeasure);
+                    field.Leaf();
+                    continue;
+                }
+                if (prototype == null && kind == StoryboardPartKind.Mesh && member.Name == "vertex")
+                {
+                    field.Arity(8);
+                    float N(int i) => Measure(field, field.Argument(i));
+                    var normal = new Vector3(N(5), N(6), N(7));
+                    if (normal.LengthSquared() < 1e-12f) throw field.Error(member.Point, "Zero normal.");
+                    vertices.Add(new(new(N(0), N(1), N(2)), new(N(3), N(4)), Vector3.Normalize(normal)));
+                    field.Leaf();
+                    continue;
+                }
+                if (prototype == null && kind == StoryboardPartKind.Mesh && member.Name == "triangle")
+                {
+                    field.Arity(3);
+                    for (int i = 0; i < 3; ++i) indices.Add(Integer(field, field.Argument(i), 0, int.MaxValue));
+                    field.Leaf();
+                    continue;
+                }
+                var name = Id(field, field.Argument(0));
+                if (member.Name == "texture" && shader != null && IsUniform(name))
+                {
+                    field.Arity(1);
+                    if (!textures.TryAdd(name, StagePath(field, field.Require("file"), ".png")))
+                        throw field.Error(member.Point, "Duplicate texture binding.");
+                    field.Leaf();
+                    continue;
+                }
+                ReadStageValue(member, field, name, child.Name, kind, scene, duration, bases, tracks,
+                    transform: world && !definition && !isSurface, standard: (shape || isSurface) && shader == null,
+                    animated: animation != null, custom: shader != null);
+            }
+            if (world && !definition && !isSurface)
+            {
+                var (depth, bounds) = parent == null ? (0, new StoryboardGeometryBounds(1, 0)) : parents[parent];
+                bounds = bounds.IncludeStageTransform(id, child.Point, bases, tracks);
+                if (kind == StoryboardPartKind.Node) parents.Add(id, (depth + 1, bounds));
+            }
+            if (isSurface) surfaces.Add(id, parts.Count);
+            if (surface != null)
+            {
+                int index = surfaces[surface];
+                var source = parts[index];
+                albedo ??= source.Albedo;
+                foreach (var texture in source.Textures) textures.TryAdd(texture.Key, texture.Value);
+                for (int i = 0; i < source.Channels.Count; i++)
+                {
+                    var channel = source.Channels[i];
+                    var curve = curves[index][i];
+                    if (bases.TryAdd(channel, curve.Base) && curve.Keys != null) tracks.TryAdd(channel, curve.Keys);
+                }
+            }
+            var pbr = (shape || isSurface) && shader == null && (isSurface || surface != null || albedo != null ||
+                billboard || bases.Keys.Concat(tracks.Keys).Any(n => n is "red" or "green" or "blue" or "metallic" or "roughness"));
+            if (billboard && shader != null) throw part.Error(child.Point, "Use billboard with a standard material.");
+            if (slots.Count != 0 && (shader != null || pbr)) throw part.Error(child.Point, "Choose GLB slots or a whole-model material.");
+            if (prototype == null && kind == StoryboardPartKind.Mesh && (indices.Count == 0 || indices.Any(i => i >= vertices.Count)))
+                throw part.Error(child.Point, "Mesh needs triangles with valid vertex indices.");
+            var names = bases.Keys.Union(tracks.Keys).Order(StringComparer.Ordinal).ToArray();
+            if (names.Contains("fov") && names.Contains("ortho")) throw part.Error(child.Point, "Choose one projection.");
+            if (textures.Keys.Any(n => names.Contains("u." + n))) throw part.Error(child.Point, "Conflicting uniform bindings.");
+            var resolved = new StoryboardPart(id, kind, shader, model, animation, textures.AsReadOnly(),
+                prototype?.Vertices ?? vertices.AsReadOnly(), prototype?.Indices ?? indices.AsReadOnly(), Array.AsReadOnly(names))
+            {
+                Definition = prototype?.Id, Parent = parent, Surface = surface, Slots = slots.AsReadOnly(),
+                Albedo = albedo, Billboard = billboard, ImageWidth = imageWidth, Pbr = pbr,
+                Line = child.Point.Line, Column = child.Point.Column
+            };
+            if (definition) { definitions.Add(id, resolved); continue; }
+            parts.Add(resolved);
+            curves.Add(Array.ConvertAll(names, n => new StageChannel(bases.GetValueOrDefault(n, n switch
+            {
+                "sx" or "sy" or "sz" or "energy" or "red" or "green" or "blue" or "ortho" or "roughness" => 1,
+                "fov" => 75, "range" => 5, "angle" => 45, _ => 0
+            }), tracks.GetValueOrDefault(n))));
+        }
+        if (world && parts.Count(p => p.Kind == StoryboardPartKind.Camera) != 1)
+            throw input.Error(block.Point, "Each scene3d requires exactly one camera.");
+        return new(new(scene.Id, filtering ? 1920 : scene.Size.X, filtering ? 1080 : scene.Size.Y, parts.AsReadOnly()), curves.ToArray());
+    }
+
+    private void ReadStageValue(KdlNode member, NodeInput field, string name, string partName, StoryboardPartKind kind,
+        SceneNode scene, ExactBarTime? duration, Dictionary<string, float> bases, Dictionary<string, Key[]> tracks,
+        bool transform, bool standard, bool animated, bool custom)
+    {
+        var light = kind is StoryboardPartKind.Point or StoryboardPartKind.Sun or StoryboardPartKind.Spot;
+        var valid = name switch
+        {
+            "x" or "y" or "z" or "rx" or "ry" or "rz" => transform,
+            "sx" or "sy" or "sz" => transform && !light && kind != StoryboardPartKind.Camera,
+            "fov" or "ortho" => kind == StoryboardPartKind.Camera,
+            "energy" => light,
+            "red" or "green" or "blue" => light || standard,
+            "metallic" or "roughness" => standard,
+            "range" => kind is StoryboardPartKind.Point or StoryboardPartKind.Spot,
+            "angle" => kind == StoryboardPartKind.Spot,
+            "progress" => animated,
+            _ => custom && name.StartsWith("u.", StringComparison.Ordinal) && IsParameter(name[2..])
+        };
+        if (!valid) throw field.Error(member.Point, $"Unsupported {partName} property '{name}'.");
+        float Scalar(NodeInput f, KdlValue v) => name switch
+        {
+            "progress" or "red" or "green" or "blue" or "metallic" or "roughness" => Unit(f,v),
+            "fov" or "angle" => Number(f,v,1,179),
+            "energy" => Number(f,v,0,MaxMeasure),
+            "range" or "ortho" => Number(f,v,0.001f,MaxMeasure),
+            _ => Measure(f,v)
+        };
+        if (member.Name == "base")
+        {
+            field.Arity(2);
+            if (!bases.TryAdd(name, Scalar(field, field.Argument(1)))) throw field.Error(member.Point, "Duplicate base.");
+            field.Leaf();
+        }
+        else if (member.Name == "track")
+        {
+            field.Arity(1);
+            var keys = ReadKeys(field, scene.Clock, name, (f,v) => new(Scalar(f,v),0,0));
+            CheckTrackRange(field, keys, scene.Active, duration);
+            if (!tracks.TryAdd(name, keys)) throw field.Error(member.Point, "Duplicate track.");
+        }
+        else throw field.Error(member.Point, $"Unknown field '{member.Name}'.");
+    }
+
+    private static bool IsParameter(string name) => IsUniform(name) ||
+        (name.Length > 2 && name[^2] == '.' && "xyzw".Contains(name[^1]) && IsUniform(name[..^2]));
+
+    private static bool IsUniform(string name) => name.Length > 0 && !char.IsAsciiDigit(name[0]) &&
+        name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') && name is not ("uv_song_time" or "uv_local_time" or "uv_size" or "uvsb_compile_marker");
 
     private SceneNode ReadEmitter(NodeInput input, bool template = false)
     {
@@ -810,7 +1078,7 @@ internal sealed class StoryboardDecoder
         Func<NodeInput, KdlValue, Vector3> readValue, bool discrete, bool clip)
     {
         var keys = new List<Key>(block.Count);
-        var unit = !clip && name is "opacity" or "tint";
+        var unit = !clip && name is "opacity" or "tint" or "progress";
         foreach (var node in block)
         {
             var part = new NodeInput(node, input.ObjectId);

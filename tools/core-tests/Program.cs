@@ -57,6 +57,7 @@ public static class Program
             StoryboardTypographyTests.Model(Check);
             StoryboardTests.Run(Check);
             StoryboardAnimationTests.Run(Check);
+            StoryboardStageTests.Run(Check);
             StoryboardTrackSegmentTests.Run(Check);
             StoryboardSequencePhaseTests.Run(Check);
             StoryboardFragmentTests.Run(Check);

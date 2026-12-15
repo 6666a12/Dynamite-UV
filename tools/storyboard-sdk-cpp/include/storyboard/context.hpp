@@ -279,6 +279,9 @@ public:
         if (i == images_.end()) detail::reject("Image ID has not been registered in this build.");
         return i->second;
     }
+    std::string register_stage_file(std::string_view path) {
+        return detail::require(owner_)->wire.call("stagefile", {path}, 1).at(0);
+    }
     video_ref register_video(std::string_view id, std::string_view path) {
         auto owner = detail::require(owner_);
         detail::check_id(id);

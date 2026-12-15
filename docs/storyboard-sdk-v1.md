@@ -2,7 +2,7 @@
 
 本文以托管 C# API 为主，并列出部分 C++ 对应接口。C++ 作者程序通过[独立工作进程入口](<../tools/storyboard-sdk-cpp/README.md>)复用同一组构建、预检及交付操作。
 
-> C# 作者生成链已在 [Storyboard SDK](<../tools/storyboard-sdk/README.md>) 实现；可运行 [Switchyard](<../tools/storyboard-sdk-demo/README.md>)。已有的播放格式仍以 [UVSB 脚本规格](<storyboard-script-spec.md>) 为准；游戏、商店和录制行为未改。后续短方法另见[评估](<storyboard-editor-plan.md#作者短方法评估>)。
+> [C# SDK](<../tools/storyboard-sdk/README.md>) 和 [C++ SDK](<../tools/storyboard-sdk-cpp/README.md>) 均可离线生成 [UVSB](<storyboard-script-spec.md>)。材质、3D 与组滤镜见[舞台扩展](<storyboard-stage.md>)。另见[作者样例](<../tools/storyboard-sdk-demo/README.md>)和[短方法评估](<storyboard-editor-plan.md#作者短方法评估>)。
 
 ## 1. 入口与生命周期
 
@@ -216,7 +216,7 @@ scene.Hud(StoryboardHudTarget.JudgmentLineLeft, MediaMs.At(0), MediaMs.At(4000))
 | `Frame.Of(ImageRef image, MsDuration duration)` / `Frame.Of(ImageRef image, SequenceMs duration)` | 返回不可变帧；时长必须为正，即使所属精灵按拍，也使用媒体毫秒。`SequenceMs.Fraction(numerator, denominator)` 可以精确写出每帧时长，如 `1000/3` 毫秒。 |
 | `Sequence.Loop(params Frame[] frames)` / `OnceHold`；也可传 `SequenceMs phase` 作为首参数 | 返回不可变序列，复制输入数组、保留顺序、至少一帧；相位和总时长不超过 86,400,000 ms。图像须来自本次构建且裁后尺寸一致。`Loop` 播完循环，`OnceHold` 停在末帧；从精灵每次自身出现点起算，用媒体经过时间加上指定相位查帧。省略相位行为不变。 |
 | `GradientStop(double At, Rgba Color)` | 不可变色标，`At` 是 `0..1` 的位置（不是时间）。 |
-| `static Gradient Linear(Point2 from, Point2 to, params GradientStop[] stops)` | 返回不可变静态填充，复制色标数组、保留顺序。两端坐标为形状内部的归一化坐标；要求至少两根色标、首尾 `0` 与 `1`，不得自动排序或补色标。端点距离、色标间距及线性 RGB 插值沿用[现有规格](<storyboard-script-spec.md#L114-L126>)。 |
+| `static Gradient Linear(Point2 from, Point2 to, params GradientStop[] stops)` | 返回不可变静态填充，复制色标数组、保留顺序。两端坐标为形状内部的归一化坐标；要求至少两根色标、首尾 `0` 与 `1`，不得自动排序或补色标。端点距离、色标间距及线性 RGB 插值沿用[现有规格](<storyboard-script-spec.md#gradients>)。 |
 
 ### 规则图集转序列
 
@@ -287,7 +287,7 @@ C# 和 C++ 的网格助手每次最多接收 **262,144 个索引项**（重复�
 | `Props.Blend` | `public static Property<BlendMode> Blend { get; }`（`Normal`／`Add`） | `blend` |
 | `ClipProps.X`、`Y`、`Width`、`Height` | `public static ClipProperty … { get; }`；轨值固定为 `double` | `x`、`y`、`width`、`height` |
 
-`Props` 和 `ClipProps` 都是 `public static class`；`Property<TValue>` 与 `ClipProperty` 是不可由作者构造的密封令牌。每个属性只收一条显式轨，且不能和同属性的区间助手混用。基值可共存：首键／首段前用基值，踩到键或段的起点用该处的值，末键后或段间空档持有终值。所有命名缓动都是 `public static Ease … { get; }`。除 `Ease.Step`、`Ease.Linear` 外，其余按 `Ease.SineIn`、`Ease.SineOut`、`Ease.SineInOut` 的规则提供 `Sine`、`Quad`、`Cubic`、`Quart`、`Quint`、`Expo`、`Circ`、`Back`、`Elastic`、`Bounce` 三个变体。公式、超调和数值边界沿用[共享规则](<storyboard-script-spec.md#L48-L67>)，SDK 不额外钳值。
+`Props` 和 `ClipProps` 都是 `public static class`；`Property<TValue>` 与 `ClipProperty` 是不可由作者构造的密封令牌。每个属性只收一条显式轨，且不能和同属性的区间助手混用。基值可共存：首键／首段前用基值，踩到键或段的起点用该处的值，末键后或段间空档持有终值。所有命名缓动都是 `public static Ease … { get; }`。除 `Ease.Step`、`Ease.Linear` 外，其余按 `Ease.SineIn`、`Ease.SineOut`、`Ease.SineInOut` 的规则提供 `Sine`、`Quad`、`Cubic`、`Quart`、`Quint`、`Expo`、`Circ`、`Back`、`Elastic`、`Bounce` 三个变体。公式、超调和数值边界沿用[共享规则](<storyboard-script-spec.md#easing>)，SDK 不额外钳值。
 
 ### 5.4 路径
 

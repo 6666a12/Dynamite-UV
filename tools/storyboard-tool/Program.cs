@@ -10,10 +10,12 @@ internal static class Program
         Usage:
           storyboard-tool check <file.uvsb> [--json]
           storyboard-tool check-pack <pack-dir> [--chart <id>] [--json]
+          storyboard-tool validate-render <pack-dir> [--chart <id>] [--json]
           storyboard-tool --help
 
         check       Check UVSB source only, without a pack or chart context.
         check-pack  Preflight Storyboard bindings in a local v2 pack directory.
+        validate-render  Preflight and draw bound charts in Godot .NET (GODOT_BIN overrides the executable).
         --chart     Select an exact, case-sensitive chart ID (default: all charts).
         --json      Write the check result as one JSON object.
 
@@ -39,7 +41,7 @@ internal static class Program
 
     public static int Main(string[] args)
     {
-        if (args is ["--help" or "-h" or "help"] or ["check" or "check-pack", "--help" or "-h"])
+        if (args is ["--help" or "-h" or "help"] or ["check" or "check-pack" or "validate-render", "--help" or "-h"])
         {
             Console.Out.WriteLine(Usage);
             return 0;
@@ -48,7 +50,7 @@ internal static class Program
             return ArgumentError("a command is required");
 
         var command = args[0];
-        if (command is not ("check" or "check-pack"))
+        if (command is not ("check" or "check-pack" or "validate-render"))
             return ArgumentError($"unknown command '{command}'");
 
         string? input = null;
@@ -64,8 +66,8 @@ internal static class Program
                     json = true;
                     break;
                 case "--chart":
-                    if (command != "check-pack")
-                        return ArgumentError("--chart is only supported by check-pack");
+                    if (command == "check")
+                        return ArgumentError("--chart is only supported by check-pack and validate-render");
                     if (chartId is not null)
                         return ArgumentError("--chart may be given only once");
                     if (i + 1 == args.Length || !IsOperand(args[i + 1]))
@@ -83,6 +85,12 @@ internal static class Program
             return ArgumentError(command == "check" ? "a source path is required" : "a pack directory is required");
 
         var report = command == "check" ? CheckSource(input) : CheckPack(input, chartId);
+        if (command == "validate-render")
+        {
+            var result = RenderValidator.Validate(input, report.Charts, report.Diagnostics);
+            report = report with { Command = command, Scope = RenderValidator.Scope, Charts = result.Charts,
+                Diagnostics = result.Diagnostics, IsValid = result.Diagnostics.All(d => d.Severity != StoryboardDiagnosticSeverity.Error) };
+        }
         if (json)
             Console.Out.WriteLine(JsonSerializer.Serialize(report, JsonOptions));
         else
@@ -115,7 +123,10 @@ internal static class Program
 
     private static void WriteText(CheckReport report, TextWriter output)
     {
-        var label = report.Command == "check" ? "Source check" : "Pack preflight";
+        var label = report.Command switch
+        {
+            "check" => "Source check", "validate-render" => "Godot render validation", _ => "Pack preflight"
+        };
         output.WriteLine($"{label} {(report.IsValid ? "passed" : "failed")}: {report.Input}");
         foreach (var chart in report.Charts)
         {

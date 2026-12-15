@@ -27,6 +27,7 @@ public partial class SongSelect
     private const float SearchWidth = 336f;
     private const float SearchHeight = 52f;
     private const float SearchCut = 14f;
+    private CutButton _importZipButton = null!;
     private static Rect2 ListRect => new(ListX, ListY, ListWidth, ListHeight);
     private VBoxContainer _rowBox = null!;
     private readonly List<Control> _rowSlots = new();
@@ -78,9 +79,24 @@ public partial class SongSelect
         UiLabels.Apply(name, MenuStyle.HeadingFont, 38, MenuStyle.Text);
         name.Text = "Song library";
         _listRoot.AddChild(name);
-        _libTitle = MakeLabel(new(ListX + 290, HeaderY), new(423, 32), 17, MenuStyle.Secondary);
+        _libTitle = MakeLabel(new(ListX + 290, HeaderY), new(310, 32), 17, MenuStyle.Secondary);
         _libTitle.Name = "LibraryCount";
         _listRoot.AddChild(_libTitle);
+
+        _importZipButton = new CutButton
+        {
+            Name = "ImportChartZip",
+            AccessibilityName = "导入 ZIP 谱包",
+            Text = "导入 ZIP",
+            Position = new Vector2(1210, SearchY + 2),
+            Size = new Vector2(220, SearchHeight - 2),
+            Cut = SearchCut,
+            FontSize = 19,
+            Accent = MenuStyle.Accent,
+            LowBorder = true,
+        };
+        _importZipButton.Pressed += ChooseChartZip;
+        _listRoot.AddChild(_importZipButton);
 
         // 筛选占位：只有描边、整体压到 55%，无交互（筛选项待拍板）。
         _listRoot.AddChild(new DisabledPlaceholder
@@ -125,6 +141,21 @@ public partial class SongSelect
         _songScroll.GetVScrollBar().GuiInput += OnScrollbarInput;
         _rowBox.SortChildren += OnSongRowsSorted;
 
+        BuildSongRows();
+        BuildExpandedCard();
+
+        _emptyState = MakeLabel(Vector2.Zero, new Vector2(ListWidth, 60), 24, MenuStyle.Secondary);
+        _emptyState.Text = "曲库为空";
+        _emptyState.HorizontalAlignment = HorizontalAlignment.Center;
+        _emptyState.Visible = GameSession.Packs.Count == 0;
+        _rowBox.AddChild(_emptyState);
+    }
+
+    private void BuildSongRows()
+    {
+        _browse = new SongBrowseState(GameSession.Packs.Select(pack => new SongBrowseEntry(
+            pack.LibraryId, pack.Title, pack.Artist, pack.Charts.Select(chart =>
+                new SongBrowseChart(chart.ChartId, chart.CharterDisplay)).ToArray())).ToArray());
         for (var i = 0; i < GameSession.Packs.Count; i++)
         {
             var idx = i;
@@ -148,22 +179,6 @@ public partial class SongSelect
             row.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
             _rowSlots.Add(slot);
             _rowBox.AddChild(slot);
-        }
-
-        BuildExpandedCard();
-
-        _emptyState = MakeLabel(Vector2.Zero, new Vector2(ListWidth, 60), 24, MenuStyle.Secondary);
-        _emptyState.Text = "没有匹配的谱面";
-        _emptyState.HorizontalAlignment = HorizontalAlignment.Center;
-        _emptyState.Visible = false;
-        _rowBox.AddChild(_emptyState);
-
-        if (GameSession.Packs.Count == 0)
-        {
-            _emptyState.Text = OS.HasFeature("internal_testdata") || OS.HasFeature("editor")
-                ? "曲库为空：把谱面包放进 user://charts/ 或 res://testdata/packs/"
-                : "曲库为空：把社区谱面包放进 user://charts/";
-            _emptyState.Visible = true;
         }
     }
 

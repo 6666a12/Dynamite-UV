@@ -5,6 +5,7 @@ import argparse
 import base64
 import difflib
 import hashlib
+import json
 import os
 from pathlib import Path
 import shlex
@@ -25,7 +26,9 @@ EXPECTED_FILES = {
     "charts/pulse.json",
     "meta.json",
     "silence.wav",
-    "storyboard/assets/art/atlas.png",
+    "storyboard/assets/art/atlas.PNG",
+    "storyboard/assets/art/panel.GDSHADER",
+    "storyboard/assets/art/move.GLB",
     "storyboard/assets/art/particle.png",
     "storyboard/assets/art/signal.mp4",
     "storyboard/assets/art/template-only.png",
@@ -57,10 +60,31 @@ def write_media(project, pack):
     )
     atlas = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
              + chunk(b"IDAT", zlib.compress(scanlines)) + chunk(b"IEND", b""))
-    (art / "atlas.png").write_bytes(atlas)
+    (art / "atlas.PNG").write_bytes(atlas)
     (art / "particle.png").write_bytes(atlas)
     (art / "template-only.png").write_bytes(atlas)
     (art / "unused.png").write_bytes(atlas)
+    (art / "panel.GDSHADER").write_text("shader_type canvas_item; uniform float amount; uniform sampler2D tile;", encoding="utf-8")
+    # Triangle, two key times and a node translation, for explicit GLB animation sampling.
+    binary = struct.pack("<17f", 0,0,0, 0,1,0, 1,0,0, 0,1, 0,0,0, 0,1,0)
+    model = {
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "buffers": [{"byteLength": len(binary)}],
+        "bufferViews": [{"buffer": 0, "byteOffset": a, "byteLength": b} for a,b in [(0,36), (36,8), (44,24)]],
+        "accessors": [{"bufferView": 0, "type": "VEC3", "componentType": 5126, "count": 3,
+                       "min": [0,0,0], "max": [1,1,0]},
+                      {"bufferView": 1, "type": "SCALAR", "componentType": 5126, "count": 2,
+                       "min": [0], "max": [1]},
+                      {"bufferView": 2, "type": "VEC3", "componentType": 5126, "count": 2}],
+        "animations": [{"name": "Move", "samplers": [{"input": 1, "output": 2}],
+                        "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]}],
+    }
+    header = json.dumps(model).encode("utf-8")
+    header += b" " * (-len(header) % 4)
+    (art / "move.GLB").write_bytes(struct.pack("<4sIII4s", b"glTF", 2, 28 + len(header) + len(binary),
+                                               len(header), b"JSON") + header +
+                                   struct.pack("<I4s", len(binary), b"BIN\0") + binary)
 
     with wave.open(str(pack / "silence.wav"), "wb") as audio:
         audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
@@ -124,7 +148,8 @@ def compare(managed, native, project, pack, original_project, original_pack):
     for name, original in original_pack.items():
         if original != outputs[0][name]:
             raise ValueError(f"Source pack file changed in the output: {name}")
-    for name in ("art/atlas.png", "art/particle.png", "art/signal.mp4", "art/template-only.png"):
+    for name in ("art/atlas.PNG", "art/particle.png", "art/signal.mp4", "art/template-only.png",
+                 "art/panel.GDSHADER", "art/move.GLB"):
         if original_project[name] != outputs[0][f"storyboard/assets/{name}"]:
             raise ValueError(f"Copied asset differs from synthetic input: {name}")
 

@@ -102,6 +102,7 @@ internal static class CppWorker
             return (op, args) switch
             {
                 ("image", [var id, var path]) => Image(id, path),
+                ("stagefile", [var path]) => [context.Assets.RegisterStageFile(path)],
                 ("video", [var id, var path]) => Video(id, path),
                 ("bpm", [var at]) => [Number(Chart().BpmAt(Time(at)))],
                 ("media", [var at, var mode]) => [Number(Chart().ToMediaMs(Time(at), RoundingMode(mode)).Value)],

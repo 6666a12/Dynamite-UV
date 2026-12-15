@@ -58,8 +58,8 @@ static void Author(BuildContext ctx, SceneBuilder scene)
           ctx.Random.ForKey(Key).NextUnit() == first && ctx.Random.ForKey("Lane:\u03b1").NextUnit() != first,
           "independent, case-sensitive UTF-8 RNG streams");
 
-    var image = ctx.Assets.Register("atlas", "art/atlas.png");
-    var alias = ctx.Assets.Register("atlas-alias", "art/atlas.png");
+    var image = ctx.Assets.Register("atlas", "art/atlas.PNG");
+    var alias = ctx.Assets.Register("atlas-alias", "art/atlas.PNG");
     var unused = ctx.Assets.Register("unused", "art/unused.png");
     Check(ctx.Assets.Info(image) == new ImageInfo(8, 4) && ReferenceEquals(ctx.Assets.Image("atlas"), image),
           "registered PNG lookup and dimensions");
@@ -72,7 +72,23 @@ static void Author(BuildContext ctx, SceneBuilder scene)
     scene.Backdrop(Backdrop.Replace(new(16, 19, 26)));
     scene.Video("signal-cue", video, M(250), M(750), sourceIn: M(250));
 
+    scene.Media.Rect("panel", 320, 180).Active(M(0), M(1000)).Material("art/panel.GDSHADER")
+        .Texture("tile", "art/atlas.PNG").Uniform("amount", .75);
+    var world = scene.Media.Rect("world", 400, 300).Active(M(0), M(1000)).Scene3D();
+    world.Camera("lens").Position(0, 0, 5);
+    world.Model("moving", "art/move.GLB", "Move")
+        .Progress(t => t.Key(M(0), 0).Key(M(500), 1).Key(M(1000), 0));
+
     var window = scene.Media.Group("window", order: 1).Active(M(200), M(900)).Position(500, 320).Rotation(10);
+    world.Node("rig").Rotation(0, 12, 0);
+    world.Surface("glaze").Pbr(.2, .4, .6, .1, .5);
+    world.DefineModel("actor", "art/move.GLB");
+    world.Instances("copy", "actor", 2, (i, item) => item.Parent("rig").Set("progress", i).Slot(0, "glaze"), "Move");
+    world.ImagePlane("icon", "art/atlas.PNG", 2).Billboard();
+    world.DefineMesh("tri").Vertex(0,0,0,0,0,0,0,1).Vertex(1,0,0,1,0,0,0,1).Vertex(0,1,0,0,1,0,0,1).Triangle(0,1,2);
+    world.Instance("flag", "tri").Paint("glaze").Set("blue", 1);
+    window.Filter("first", "art/panel.GDSHADER").Uniform("amount", .25);
+    window.Filter("last", "art/panel.GDSHADER").Uniform("amount", .5);
     window.ClipRect(-60, -35, 120, 70).Track(ClipProps.Width, t => t.Key(M(200), 0, Ease.QuadOut).Key(M(800), 120));
     window.Sprite("static-sprite", left).Active(M(200), M(900)).Position(15, -5).Scale(16, 16)
         .Pivot(.5, .5).Sampling(SamplingMode.Nearest)

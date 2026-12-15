@@ -18,10 +18,20 @@
 | 要查什么 | 入口 |
 | --- | --- |
 | DynaMaker UV 文件、对轨、预览、工作流及限制 | [制谱器说明](<dyna-maker-uv.md>) · [运行入口](<../editor/README.md>) · [UI 回归覆盖](<verification.md#制谱器-ui-回归覆盖>) |
-| 本地演出播放、流式驻留与样片复跑 | [Storyboard 运行时](<storyboard-runtime.md>) · [UVSB 脚本规格](<storyboard-script-spec.md>) · [只读 CLI 预检](<../tools/storyboard-tool/README.md>) |
-| 用 C# 或 C++ 生成 UVSB | [C# SDK 合同](<storyboard-sdk-v1.md>) · [Switchyard 样例](<../tools/storyboard-sdk-demo/README.md>) · [C++ SDK 和双语言回归](<../tools/storyboard-sdk-cpp/README.md>) |
-| 独立 Storyboard IDE、后续可视化与高级作者方法 | [首版项目协议与实施顺序](<storyboard-ide-implementation.md>) · [路线、跨领域参考及短方法](<storyboard-editor-plan.md>) · [接线审计](<storyboard-wiring-audit.md>) · [IDE 交互设计稿](<ui-mock/storyboard-ide.html>)；独立 IDE 尚未实现 |
-| 文字效果与作者接口怎么组织 | [文字效果清单与 SDK 组织方案](<storyboard-typography-plan.md>)；设计记录 |
+| 生成与播放 | [运行与回退](<storyboard-runtime.md>) · [UVSB 规格](<storyboard-script-spec.md>) · [C# SDK](<storyboard-sdk-v1.md>) · [C++ SDK](<../tools/storyboard-sdk-cpp/README.md>) |
+| 材质、滤镜和 3D | [舞台语法与限制](<storyboard-stage.md>) · [可运行样例](<../tools/storyboard-sdk-demo/README.md>) · [静态检查和 Godot 校验](<../tools/storyboard-tool/README.md>) |
+| 接手 Storyboard | [代码审查与修复](<storyboard-wiring-audit.md#review-20261215>) · [实绘证据](<verification.md#storyboard-ensemble>) · [IDE 决策摘要](<storyboard-ide-decisions.md>) |
+
+### Storyboard IDE 设计资料
+
+独立 IDE 尚未实现。先读[决策摘要](<storyboard-ide-decisions.md>)，按需查下表。
+
+| 主题 | 设计与调研 |
+| --- | --- |
+| 工作区和交付 | [打开、生成、写包与导出](<storyboard-ide-implementation.md>) · [会话、候选与 Git](<storyboard-ide-sessions.md>) · [个人库与 Web 预览](<storyboard-ide-library.md>) |
+| 作者交互 | [专业工作区与短方法](<storyboard-editor-plan.md>) · [循环、溯源、版本对照](<storyboard-ide-creative-review.md>) · [早期原型](<ui-mock/storyboard-ide.html>) |
+| Agent | [运行时组合](<storyboard-ide-harness.md>) · [19 个工具与长结果](<storyboard-ide-tools.md>) · [系统提示词与 Skills](<storyboard-ide-prompt.md>) · [开源对照与评估](<storyboard-ide-prompt-research.md>) |
+| 制作与渲染 | [文字效果](<storyboard-typography-plan.md>) · [Shader 设备端编译](<storyboard-ide-shader.md>) · [3D 烘焙与实时分工](<storyboard-ide-3d.md#bake>) |
 
 ## 网络、网站与分发
 

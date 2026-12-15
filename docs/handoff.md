@@ -60,13 +60,13 @@ Avalonia Shell 已接本地目录包的新建、打开、保存、差分管理�
 
 - 网络发布审查 [H2/H4](<network-services-phase1.md#暂缓的发布审查>)暂缓、未排期；当前协议保持不变。
 - Mixer 是否增加尾判是玩法决策。低端设备性能和 UI 每帧分配优化由用户暂缓，不自动启动专项。
-- Storyboard 已接本地 Editor/Internal 演出和 Windows 单轨视频；不进商店或 Public。作者覆盖、独立 IDE 和正式制谱器录制尚未接入，配置、限制和验证边界分别见[运行说明](<storyboard-runtime.md>)与验证页。旧制谱器方案见[归档提案](<archive/proposals/storyboard-editor-proposal.md>)。
+- Storyboard 已接 Editor／Internal 本地演出、Windows 单轨视频、[材质与 3D](<storyboard-stage.md>)、双语言 SDK 和 Godot 校验。[收尾审查的七项问题](<storyboard-wiring-audit.md#review-20261215>)已修复。独立 IDE 尚未开工，接手先读[决策摘要](<storyboard-ide-decisions.md>)。P1 暂缓，商店、Public 和 DynaMaker 正式录制未接入。
 - 原生对象磁吸因坐标偏差停用；不要恢复旧开启偏好。封面制作和 BPM 导入是内置工具，不代表开放插件 API。
 - Android 本轮未测新版首页触屏、试听切换、后续 HUD 调整和联网流程。Mixer 暂停恢复、多指取消/失焦、多屏/DPI、长谱性能及更广环境播放仍需专项。
 
 ### 后续方向与未覆盖专项
 
-- 游戏面向移动端；Windows 是熟悉的开发环境，不是主要游玩平台。当前没有面向玩家的本地谱面导入入口。后续计划支持移动端本地导入谱包；功能实现前，不要向玩家提供开发机文件路径作为导入步骤。
+- 游戏面向移动端，Windows 用于开发。选曲页支持[本地 ZIP 导入](<gameplay-spec.md#local-zip>)，Android 导出、验包与[集中真机回归](<verification.md#android-真机集中回归待安排>)待做。
 - 游戏以视觉调整为主，制谱器继续完善；新功能另行确定。
 - 低端性能仍未验收，用户暂缓；密集曲线和 Smooth 路径重建也不据旧数据宣称达标。
 

@@ -1,5 +1,6 @@
 using DynamiteUniverse.Shared.Chart;
 using DynamiteUniverse.Shared.Judge;
+using DynamiteUniverse.Shared.Storyboard;
 using DynamiteUniverse.Ui;
 using Godot;
 
@@ -25,6 +26,8 @@ public sealed class GameSettings : IGameplayVisualSettings
 
     /// <summary>游玩背景的压暗程度；0 不压暗，100 为纯黑，不影响前景。</summary>
     public int BackgroundDimPercent { get; set; } = GameSettingsCodec.DefaultBackgroundDimPercent;
+
+    public StoryboardRenderQuality StoryboardQuality { get; set; } = StoryboardRenderQuality.Standard;
 
     // Zero means no saved override; there are only two runtime tiers.
     public int StoryboardMemoryMiB { get; set; }
@@ -120,6 +123,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         StoryboardEnabled = true;
         StoryboardHudEnabled = true;
         BackgroundDimPercent = GameSettingsCodec.DefaultBackgroundDimPercent;
+        StoryboardQuality = StoryboardRenderQuality.Standard;
         StoryboardMemoryMiB = 0;
         HitEffectLevel = HitEffectLevel.Full;
         NoteBrightnessPercent = 130;
@@ -233,6 +237,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         StoryboardEnabled = snapshot.StoryboardEnabled;
         StoryboardHudEnabled = snapshot.StoryboardHudEnabled;
         BackgroundDimPercent = snapshot.BackgroundDimPercent;
+        StoryboardQuality = snapshot.StoryboardQuality;
         StoryboardMemoryMiB = snapshot.StoryboardMemoryMiB;
         HitEffectLevel = snapshot.HitEffectLevel switch
         {
@@ -286,6 +291,7 @@ public sealed class GameSettings : IGameplayVisualSettings
         StoryboardEnabled = StoryboardEnabled,
         StoryboardHudEnabled = StoryboardHudEnabled,
         BackgroundDimPercent = BackgroundDimPercent,
+        StoryboardQuality = StoryboardQuality,
         StoryboardMemoryMiB = StoryboardMemoryMiB,
         HitEffectLevel = HitEffectLevel switch
         {

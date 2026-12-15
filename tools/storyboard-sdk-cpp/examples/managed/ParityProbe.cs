@@ -38,7 +38,7 @@ internal static class ParityProbe
                 "a delayed branch contributes its crop to image usage; unreachable definitions do not");
             var texturesA = a.Sampler.BuildTextureUsage(a.Duration).ToDictionary(x => x.Path, x => x.Intervals);
             var texturesB = b.Sampler.BuildTextureUsage(b.Duration).ToDictionary(x => x.Path, x => x.Intervals);
-            Check(texturesA.Count == 2 && texturesA.ContainsKey("assets/art/atlas.png") &&
+            Check(texturesA.Count == 2 && texturesA.ContainsKey("assets/art/atlas.PNG") &&
                 texturesA.ContainsKey("assets/art/particle.png") && texturesB.Count == 2 &&
                 texturesA.All(p => texturesB.TryGetValue(p.Key, out var times) && p.Value.SequenceEqual(times)),
                 "texture usage coalesces atlas aliases and includes the particle PNG with no soft-dot file");
@@ -67,7 +67,27 @@ internal static class ParityProbe
                     var x = drawsA[i];
                     var y = drawsB[i];
                     var where = $"draw {i} ({x.Id}) at {time:R}s";
-                    Check((x with { Gradient = null, ClipStart = 0 }) == (y with { Gradient = null, ClipStart = 0 }),
+                    if (x.StageSample is { } stage)
+                    {
+                        var other = y.StageSample ?? throw new InvalidDataException(where);
+                        Check(stage.Stage.Parts.Count == other.Stage.Parts.Count && stage.LocalSeconds == other.LocalSeconds, where);
+                        for (int p = 0; p < stage.Stage.Parts.Count; p++)
+                        {
+                            var left = stage.Stage.Parts[p];
+                            var right = other.Stage.Parts[p];
+                            Check(left.Kind == right.Kind && left.Id == right.Id && left.Shader == right.Shader &&
+                                left.Model == right.Model && left.Animation == right.Animation &&
+                                left.Parent == right.Parent && left.Surface == right.Surface && left.Definition == right.Definition &&
+                                left.ImageWidth == right.ImageWidth && left.Billboard == right.Billboard && left.Albedo == right.Albedo &&
+                                left.Pbr == right.Pbr && left.Slots.SequenceEqual(right.Slots) &&
+                                left.Vertices.SequenceEqual(right.Vertices) && left.Indices.SequenceEqual(right.Indices) &&
+                                left.Textures.SequenceEqual(right.Textures) && left.Channels.SequenceEqual(right.Channels), where);
+                            for (int j = 0; j < left.Channels.Count; j++) Check(stage.Value(p, j) == other.Value(p, j), where);
+                        }
+                    }
+                    else Check(y.StageSample == null, where);
+                    Check((x with { Gradient = null, ClipStart = 0, StageSample = null }) ==
+                          (y with { Gradient = null, ClipStart = 0, StageSample = null }),
                         $"draw identity, image, blend, transform and color of {where}");
                     Check(a.Sampler.Clips.Skip(x.ClipStart).Take(x.ClipCount).SequenceEqual(
                         b.Sampler.Clips.Skip(y.ClipStart).Take(y.ClipCount)), $"ancestor clips of {where}");
@@ -82,6 +102,8 @@ internal static class ParityProbe
             b.Sampler.Sample(.2, drawsB);
             Check(drawsB.All(x => x.Id != "static-sprite"), "zero clip width at its start hides the sprite");
             b.Sampler.Sample(.5, drawsB);
+            Check(drawsB.Single(x => x.Id == "world").StageSample!.Value(1, 0) == 1 &&
+                drawsB.Single(x => x.Id == "panel").StageSample!.Value(0, 0) == .75f, "animation peak and shader parameter");
             var sprite = drawsB.Single(x => x.Id == "static-sprite");
             Check(sprite.Image == Left && sprite.Opacity == .4f && sprite.Blend == StoryboardBlend.Add &&
                 sprite.Sampling == StoryboardSampling.Nearest && sprite.ClipCount == 1,
@@ -188,8 +210,8 @@ internal static class ParityProbe
         var document = Checked(StoryboardValidation.CheckSource(script));
         Check(document.UsesBarClock && document.Backdrop == new StoryboardBackdrop(StoryboardBackdropMode.Replace, new(16, 19, 26)),
             $"bar-clock and backdrop metadata for {root}");
-        Check(document.Assets.Count == 4 && document.Assets.GetValueOrDefault("atlas") == "assets/art/atlas.png" &&
-            document.Assets.GetValueOrDefault("atlas-alias") == "assets/art/atlas.png" &&
+        Check(document.Assets.Count == 4 && document.Assets.GetValueOrDefault("atlas") == "assets/art/atlas.PNG" &&
+            document.Assets.GetValueOrDefault("atlas-alias") == "assets/art/atlas.PNG" &&
             document.Assets.GetValueOrDefault("particle") == "assets/art/particle.png" &&
             document.Assets.GetValueOrDefault("template-only") == "assets/art/template-only.png" &&
             document.Regions.GetValueOrDefault("particle-crop") == Particle &&

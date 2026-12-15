@@ -3,9 +3,192 @@
 > 维护原则：**执行日期、对象、条件、结果、未覆盖范围**一起写。静态核对、自动检查、导出验包、用户验收是四种证据，不能合并为“全通过”。
 > 当前功能与待办以 [交接](<handoff.md>) 为准；这里统一维护最近验证记录、测试包身份与操作命令，避免各 README 重复漂移。
 
+<a id="storyboard-review-20261215"></a>
+
+## 2026-12-15 Storyboard · 收尾审查与修复
+
+- **修复前**　Ensemble 的 GLB 动作名含孤立 UTF-16 代理项时，Debug CLI 异常退出且没有 JSON。Clang C++20 worker 请求 3 个实例，作者捕获第二次回调异常后，Release host 返回 0，交付完整的 `copy0` 和空的 `copy1`。两份复现在 `.tmp/storyboard-review-kwmkpyf2/`。其余五项见[审查清单](<storyboard-wiring-audit.md#review-20261215>)。
+- **原样复测**　重新构建后两例都返回 1。`check-pack --json` 返回 `UVSB100`，定位 `gem`、`scene.uvsb` 第 338 行第 34 列。worker 报 `UVSDK002` 且未创建输出目录。见 `.tmp/storyboard-review-14hfe7ai/` 的 `check.txt` 和 `worker.txt`。
+- **回归**　全仓 `python -B tools/verify.py --no-restore` 通过，日志 `.tmp/review-verify.log`。`CoreTests --storyboard-only`、`smoke_cli.py` 和 `smoke_render.py` 通过，覆盖挂载和预览损坏输入、父级缩放和缓动超调、播放快照、C# 捕获异常、预检与试绘时长字段。Clang C++20 传输回归通过，非 void 实例回调编译失败符合预期。双 SDK 含大写扩展名与回调改写字符串的对照通过，725 个采样点及 10 个非脚本文件一致。见 `.tmp/review-core.log`、`.tmp/review-render.log`、`.tmp/review-final-transport.log` 和 `.tmp/review-final-parity.log`。
+- **独立实绘**　Windows、Godot 4.7.1 .NET、Vulkan Forward Mobile、RTX 4060 Laptop GPU。滤镜内同源 PNG 的两个相同裁片与一个不同裁片占 2 个纹理槽，清空后为 0，下一时段整图占 1 个，结束后归零。画布存活时 GLB 副本弱引用已失效，预览仍保留独立快照。四档画质各测直出和滤镜，8 组通过。`tmp_shots/ensemble-fix1/` 与修复前 `tmp_shots/ensemble4/` 的 5 张 PNG 逐字节一致。见 `.tmp/ensemble-fix1.log` 和 `.tmp/quality-review.log`。
+- **边界**　检查的是缓存对象与托管引用，未测驱动显存峰值。游戏共用挂载路径已测，未启动完整游戏观察回退、早停或结算，未做移动端真机验收。
+
+<a id="storyboard-ensemble"></a>
+
+## 2026-12-15 Storyboard · 离屏组、实例、材质与制作端校验
+
+- **自动回归**　`python -B tools/verify.py --no-restore` 通过，日志 `.tmp/p0-final-verify.log`。覆盖滤镜顺序与嵌套区间、子项结束后的滤镜时长、父子关系、共享几何体、材质继承和覆盖、错误引用及过量 pass。Clang C++20 传输测试和双 SDK 对照通过，725 个采样点、10 个非脚本文件一致，见 `.tmp/p0-transport.log` 和 `.tmp/stage-parity5.log`。
+- **实绘**　Windows、Godot 4.7.1 .NET、Vulkan Forward Mobile、RTX 4060 Laptop GPU。按[独立取帧命令](<../tools/storyboard-sdk-demo/README.md>)生成 Ensemble。用一份 GLB 同时运行两个方向相反的动作。0.25 秒两者中心纵坐标为 629、454，5.625 秒为 445、628。五次取帧检查滤镜顺序、组外参照线、裁切、父节点旋转、网格与材质参数、图片比例和回跳像素。额外的单帧连续跳转曾触发旧绘制范围越界，失活时清除旧命令后通过，取帧器会捕获 Godot 错误。见 `.tmp/ensemble4.log`。
+- **一致性**　四档画质分别在直出与恒等滤镜下检验透明度、加色和父层淡入，8 组通过，见 `.tmp/p0-blend.log`。旧样片 Meridian 重新取帧，`tmp_shots/meridian10/` 与 `tmp_shots/meridian8/` 的 9 张同位置 PNG 逐字节一致。
+- **制作端**　`python -B tools/storyboard-tool/smoke_render.py` 用真实 Godot 验证成功样例、双材质槽、Shader 文件与第 6 行编译错误、uniform 类型不符、越界材质槽和 GLB 导入失败，见 `.tmp/p0-render.log`。纯 CLI 测试另覆盖无绑定时拒绝宣告渲染通过。
+- **产物身份**　谱包 `.tmp/ensemble4/`，差分 `switchyard`。取帧和视频在 `tmp_shots/ensemble4/`。FFprobe 确认 `Ensemble.mp4` 为 1920×1080、60 fps、720 帧、12 秒，H.264 与 AAC，SHA-256 为 `8A36976B53DDE59AC5CFC96506978E6EB28D64B5E8B7BFAF329BF462CAE49889`。
+- **验收范围**　独立画布自动检查。没有启动完整游玩流程做目测，未验证 Android、iOS 真机效果、显存与帧时间，尚无用户视觉验收。P1 留待后续。
+
+<a id="storyboard-quality"></a>
+
+## 2026-12-15 Storyboard · 3D 分辨率和透明合成
+
+- **自动回归**　`python -B tools/verify.py --no-restore` 通过，日志 `.tmp/quality-verify.log`。覆盖设置迁移和保存、带父组的缩放动画、黑边、重复放置和总像素限制。
+- **执行**　在 Windows、Godot 4.7.1 .NET、Vulkan Forward Mobile、RTX 4060 Laptop GPU 上复跑[独立取帧器](<../tools/storyboard-sdk-demo/README.md>)。`--check-stage-quality` 使用有色背景和半透明旋转平面，核对四档视口与 MSAA，逐帧检查普通混合、加色、对象淡出、父层进场淡入、全透明与回跳。初测发现父层淡入时 RGB 偏亮，改为在顶点阶段计入继承透明度后通过，见 `.tmp/quality-blend.log`。
+- **同帧对照**　旧版 Meridian 3D 层为 1280×720、无 MSAA。对原脚本按节能、标准、离线三档各取 9 帧，实际目标为 1280×720 2×、1920×1080 4×、3840×2160 4×。每档跳回 2.125 秒时两次原始图像相同，动作停留与倒放通过。1.65 秒三处局部对照保存在 `tmp_shots/meridian8/comparison.png`。高档由独立合成用例传入 2560×1440 输出尺寸验证。
+- **产物**　`.tmp/meridian8/storyboard/scene.uvsb` 和上一版脚本 SHA-256 一致。新版 `tmp_shots/meridian8/Meridian.mp4` 的 SHA-256 为 `faa8678ad7ed2ec58593c42fd97eef576135ed96d15e000e8806a2f24f4f5291`。ffprobe 核对 H.264、1920×1080、60 fps、720 帧、AAC、12 秒。
+- **待验收**　未运行完整游玩和设置界面，未测 Android/iOS 真机性能和显存，用户尚未验收画面。后续真机批测补充多视口、进场淡入、密集演出和各档耗时。
+
+<a id="storyboard-meridian"></a>
+
+## 2026-12-15 Storyboard · Meridian 可控动画和材质
+
+- **执行**　`python -B tools/verify.py --no-restore` 通过，日志 `.tmp/stage-verify2.log`。核心测试含跨 BPM、进度倒放与停留、区间裁切端点超调、重复和重叠放置、资源快照、非法属性和视口上限。C++ 的 `run_parity.py --cxx clang++ --work-dir .tmp/stage-parity3` 比较 725 个采样时刻与 10 个非脚本文件，通过。`check_transport.py --compiler clang++` 通过。
+- **预检与取帧**　按[样例步骤](<../tools/storyboard-sdk-demo/README.md>)生成 `.tmp/meridian6`，`check-pack` 报差分 `switchyard` 有效，录音 12 秒，演出结束于 11.625 秒。Windows、Godot 4.7.1 .NET、Vulkan Forward Mobile、RTX 4060 Laptop GPU。独立场景经隐藏预热后对 0.25、2.125、4.125、5.625、6.125、7.125、10.125、2.125 秒取帧。中心区域琥珀色像素的纵坐标均值取整为 638、574、505、437、437、437、574、574。两次 2.125 秒原始图像逐字节一致，见 `.tmp/meridian6.log`。此前用临时副本分别注入错误着色器、错误 uniform 类型、动作缺失、GLB 长度不符和 URI，均报错退出，见 `.tmp/meridian-test1-*.log`。
+- **产物**　脚本 `.tmp/meridian6/storyboard/scene.uvsb` 的 SHA-256 为 `55c73a5f8c2bdd7e5ef2f33b1535ef4227cd86b9974fca0367691fb7d24585ab`。本地 `tmp_shots/meridian6/Meridian.mp4` 的 SHA-256 为 `1ec4b704a51fb3d5a409adee0dec80ee4a5036136de3e5c87cdac20b619811db`。ffprobe 核对 H.264、1920×1080、60 fps、720 帧、AAC 和 12 秒时长。录制采样帧率不代表实时设备性能。
+- **范围与验收**　客户端编译和独立 Godot 取帧已验证。未启动完整游玩流程、未验收手机、商店或 Public，也未测设备缓存命中率、稳定帧时间与显存峰值。用户尚未验收画面。后续真机批测沿用下节清单，另加 GLB 的动作端点、重叠实例、退歌释放与演出失败后的原生背景。
+
+<a id="storyboard-shader-platforms"></a>
+
+## 2026-12-15 Storyboard Shader · Godot 移动端编译与缓存调查
+
+静态核对 [Godot 4.7 官方文档和 4.7.1-stable 源码](<storyboard-ide-shader.md>)，节选留在忽略目录 `.tmp/harness-probe-1214/godot47/`。当前 [client 工程](<../client/project.godot>)选择 Mobile，[两个 Android 预设和 iOS 预设](<../client/export_presets.cfg>)均关闭 Shader Baker。默认 Android Vulkan 与 iOS Metal 使用不同中间表示，GPU 管线仍依赖硬件和驱动。Vulkan 后端验证缓存设备身份，Metal 后端当前关闭引擎的管线缓存创建。尚未在手机或导出应用中验证动态材质加载。
+
+后续真机批测用相同谱包记录原生驱动与实际渲染器，分别覆盖 Android 不同 GPU 和 iOS。对比首次加载、同进程重开、重启应用、改源码、只改参数、缺失缓存与编译失败。区分引擎缓存和系统缓存。进歌前与正式播放分别记录 Canvas、Mesh、Surface、Draw 管线编译计数和首次出现时刻。覆盖副歌才出现的 2D 材质及带材质覆写的蒙皮模型、暂停倒拖、跳转和失败回退。后续按实际帧时间统一分析性能。
+
+<a id="storyboard-large-results"></a>
+
+## 2026-12-14 Storyboard 超长工具结果 · 模拟日志
+
+在 `.tmp/harness-probe-1214/` 运行 `node large-results.mjs`。构造 10,000 行英文日志，唯一一条模拟 C# 报错位于第 5,000 行。调用 Pi 的 `truncateHead` 和 `truncateTail`，另用 DSH [默认字符数和标记](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/packages/compaction/compaction-tool-result-pruner/src/config.ts#L6-L14)模拟单段文本保留首尾。用固定错误格式筛出诊断，附上状态、位置和日志引用。以 js-tiktoken 的 `o200k_base` 估算各段文本开销。
+
+| 该样本的返回内容 | token | 能否看到第 5,000 行错误 |
+| --- | ---: | --- |
+| 原文 | 119,013 | 能 |
+| Pi 默认取头部 | 13,940 | 不能 |
+| Pi 默认取尾部 | 14,627 | 不能 |
+| 模拟保留前 4,096 和后 1,024 字符 | 1,428 | 不能 |
+| 诊断与引用 JSON | 84 | 能 |
+| 另取第 4,998–5,002 行 | 72 | 能 |
+
+脚本断言了上述节选中错误的去留和补读位置，并按每页 250 行读取临时文件，40 页拼回原文一致。见 `mock-build.log` 与 `large-results.json`。这里比较的是不同文本节选方式。未执行 DSH 运行时、实际编译器、宿主或真实模型，也未测试任意日志的诊断识别率。结果用于[工具返回设计](<storyboard-ide-tools.md#large-results>)，不代表固定预算或各 Agent 的实际任务表现。
+
+<a id="storyboard-tools-budget"></a>
+
+## 2026-12-14 Storyboard 宿主工具定义开销
+
+沿用[二稿条件指令场景](<#storyboard-prompt-budget>)的同一消息、快照与本地 Pi 模拟请求。用 js-tiktoken 的 `o200k_base` 估算序列化 JSON。保留 7 个真实通用工具，其余按[工具提案](<storyboard-ide-tools.md>)给出模拟函数描述、必选与可选字段、时间范围、枚举和引用。检查实际发出的工具名称与参数属性。各行累计增加工具。
+
+| 工具组合 | 工具定义 token | 整份请求 token |
+| --- | ---: | ---: |
+| 7 个通用 | 1,111 | 1,886 |
+| 11 个，加入 4 个协作工具 | 1,439 | 2,214 |
+| 19 个，加入 8 个创作工具 | 2,436 | 3,211 |
+| 24 个，再加入亮度扫描、分轨、性能分析、导出和效果登记 | 2,861 | 3,636 |
+
+临时材料在 `.tmp/harness-probe-1214/`，执行 `node tool-budget.mjs`，定义和结果见 `tool-shapes.mjs`、`tool-budget.json` 与 `tool-19.json`。未执行模拟工具，未向真实模型发请求。数字不含工具返回、额外工程资料、图片、视频和后续对话，不能据此确定最佳数量或推算计费。
+
+<a id="storyboard-prompt-budget"></a>
+
+## 2026-12-14 Storyboard 系统提示词草案的首轮开销
+
+取[草案](<storyboard-ide-prompt.md>)前两个文本块作为固定指令和消息快照，附加「这里的碎片太亮，别动第一次副歌，也别改重聚的节奏。」沿用 [Pi 临时探针](<verification.md#harness-probe>)的本地模拟响应、7 个真实工具和 8 个简化工具定义，以 js-tiktoken 的 `o200k_base` 估算 token。示例快照 98，工具定义 1,533。整份请求 JSON 含转义、结构与短用户消息，分项不能直接相加。
+
+| 场景 | 系统段 | 整份请求 | 额外塞入 100 条 Pi 格式个人目录后的整份请求 |
+| --- | ---: | ---: | ---: |
+| 一稿固定指令 | 613 | 2,337 | 9,303 |
+| 二稿固定指令 | 369 | 2,087 | 9,053 |
+| 二稿加三条条件指令与两个内置 Skill 摘要 | 579 | 2,308 | 未测 |
+
+三条条件指令选普通工作区、持续目标运行中、模型收不到音频且宿主提供分析工具，合计约 96 token。两个名称与发现描述约 114 token。探针显式选择段落，断言实际请求不含专业工作区、目标受阻和中断恢复三段。模拟个人库分别含 0、100、10,000 条 Skill，保留同一个搜索入口，每种场景的首轮请求在三种库规模下重新序列化后逐字节一致。
+
+未加载完整工程约定、个人偏好、图片、正式工具参数或长会话摘要，未测真实模型调用质量、检索命中率或供应商计费。实验材料在 `.tmp/harness-probe-1214/`。一稿文本备份为 `study/prompt-v1.md`，结果见 `prompt-budget.json`。二稿在该目录运行 `node prompt-v2.mjs`，结果见 `prompt-v2.json`。下一步可按[同题对照方案](<storyboard-ide-prompt-research.md>)评估创作质量。
+
+<a id="electron-size-probe"></a>
+
+## 2026-12-14 Electron 桌面包体临时探针
+
+**Windows x64**　[Electron 45.7.0](https://github.com/electron/electron/releases/tag/v45.7.0) 官方 ZIP 校验 SHA-256 为 `911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82`。复核本机 DynaMaker UV 旧测试 ZIP 与下方基线哈希一致。下表按 MiB 统计文件内容，解压列不计文件系统分配、运行缓存和用户数据。
+
+| 测量对象 | ZIP | 7z | 解压后 |
+| --- | ---: | ---: | ---: |
+| DynaMaker UV 2026-11-12 完整测试包，含 Avalonia 和 Godot | 67.15 | 未测 | 168.11 |
+| Electron 官方运行时 | 151.17 | 104.41 | 357.58 |
+| 仅保留简中、繁中、美式英文并移除默认示例 | 142.91 | 97.15 | 310.35 |
+| 精简运行时加 React、Pi 和 Web 舞台小样 | 147.47 | 101.00 | 321.58 |
+
+前两行 ZIP 使用原件，后两行用 DEFLATE 6，压缩参数未统一。7z 为 7-Zip 24.09、`-mx=7 -mmt=2`，小样追加到运行时归档。语言和示例裁剪在同一 7z 设置下节省 7.26 MiB，解压后节省 47.23 MiB。主程序自身 239.16 MiB。保留图形、媒体、软件渲染回退和 Chromium 许可文件。ZIP、7z 小样通过归档完整性检查。
+
+**运行范围**　React 19.3.1 挂载测试元素，esbuild 0.28.2 按入口打包 Pi 1.10.0 核心、一个模型适配器与指定文件和 PowerShell 工具。使用[舞台探针](<verification.md#web-stage-probe>)首帧实际引用的 WASM、脚本和图片。精简 Electron 在隐藏窗口以 zh-CN 启动，运行 Pi、构造读取工具并实际写入临时文件。RTX 4060 Laptop 上 WebGL 2 绘制 AFTERLIGHT 17.3 秒的 85 项并读回画布，GL 无错误。日志回调有旧签名弃用提示。
+
+**边界**　这是临时小样，React 只验证挂载。未包含完整版工作区、完整 Agent、样片音频、Git、编译工具链、安装器和更新系统。未验低端 GPU、其他系统语言、真实模型和第三方分发条款。7z 大小不能当作最终安装包承诺。脚本与测量记录在 Git 忽略的 `.tmp/electron-probe-1214/`，包括 `README.md`、`metrics.json`、`runtime.log` 和 `probe-result.json`。大型实验归档可由脚本重建。没有发布或引入产品依赖。
+
+<a id="harness-probe"></a>
+
+## 2026-12-14 Storyboard Agent 临时探针
+
+**条件与证据**　Windows，Node 24.13.0，Pi agent-core、pi-ai、pi-coding-agent 1.10.0。上游版本与研究范围见[组合建议](<storyboard-ide-harness.md>)。实验代码、上游源码和 npm 依赖均在 Git 忽略的 `.tmp/harness-probe-1214/`。本地 HTTP 服务按脚本返回模拟模型流，真实 Pi 循环及 Chat Completions 适配器向回环地址发请求。未调用线上模型。用 `node test.mjs`、`node --experimental-transform-types repair.mjs`、`node imports.mjs` 复测，证据在 `tests.log`、`budget.json`、`repair.log`、`run.jsonl`、`imports.json`。未启动完整 DSH、OpenCode、Codex 或正式 IDE。
+
+| 场景 | 观察与断言 |
+| --- | --- |
+| 授权等待 | 同批模拟导出与读帧。在 Pi 的 `beforeToolCall` 等决定时，读帧尚未开始。移至独立工具执行入口后，读帧先完成，下一次模型请求仍等整批结束。拒绝和取消后迟到的批准均写入 0 次，允许时写入 1 次。取消用例预期报告 `Request aborted`。 |
+| 收藏同意 | 模拟宿主检查内容版本并消费一次同意。拒绝、同意、同意后版本改变三种情况下，即使脚本连续尝试保存两次，分别写入 0、1、0 次。没有测试通用终端写入或完整权限体系。 |
+| 前台转后台 | 模拟任务等待期间补充消息，转后台后下一次请求同时含原任务 ID、进度和补充消息。单次启动，用户读日志不消耗模型游标。实际 DSH OutputRing 淘汰旧数据时标明丢失并保留完整中文字符。另用本地 Promise 模拟两种完成顺序共 100 次，通知各一次。未测试真实长进程、子代理或跨进程竞态。 |
+| Web 舞台 | 前台改到 9 秒，独立 Edge 页面按引用获取 17.3 秒 AFTERLIGHT 帧，和原画布 PNG 一致，前台仍为 9 秒。初次、取图后、切到模拟纯文本模型的请求体分别为 501、3,535,319、814 字节。第三次保留文字引用，历史仍有原图。该帧缩至 960 × 540、WebP 质量 0.9 后数据 URI 约 37.8 KB，仅比较传输量。 |
+| 文件与恢复 | 真实 Pi 工具在临时文件中完成写入、替换、回读。另在写入完成后立即取消，工具报取消但文件存在。独立子进程写入样例文件后在记录成功前退出。将模拟事件交给 DSH 原始 `interruptedTurnClosers`，已完成读取不补写，导出标为结果未知，未启动收藏标为未开始，补齐中断记录。再次恢复无新增事件。未接入完整存储提供者。 |
+| 模块加载 | 两组各六个新 Node 进程交替运行，测动态导入耗时与前后 RSS 差。Pi 核心和一个模型适配器中位约 346 ms、24 MiB，再导入完整 coding-agent 后合计约 2,035 ms、87.5 MiB。未打包，不能外推桌面应用首屏耗时。 |
+
+**首轮输入**　以 js-tiktoken 1.0.21 的 `o200k_base` 估算重新序列化的请求 JSON，包含短用户消息、简短系统说明、7 个真实 Pi 文件和 PowerShell 工具定义及 8 个简化的创作工具定义。定义约 1,533 token，整次请求约 1,630 token。仅提供检索入口，0、100、10,000 条模拟收藏的首轮请求逐字节相同。另用两个工具在一万条模拟记录中按名称返回前三条，再按 ID 读取第二条。选择由脚本指定，没有测模型召回率。
+
+用 Pi 的 `formatSkillsForPrompt` 格式化 100 条模拟 Skill，目录文本约 6,460 token，加进同一短请求后完整 JSON 约 8,596 token。10,000 条仅在本地格式化目录，约 658,060 token。条目用固定中文描述和模拟路径，结果随内容、转义和分词器变化。上述估算不等于服务商计费，尚未验证完整系统提示、工具参数、真实长对话压缩后或换供应商后是否满足 5–7k 目标。
+
+<a id="web-stage-probe"></a>
+
+## 2026-12-14 Web 舞台临时探针
+
+**结论**　四组 UVSB 样片可在本地静态网站独立播放。原样复用 C# 解析与采样，TypeScript 用 WebGL 2 绘制。适合继续验证[独立效果库](<storyboard-ide-library.md#web-preview>)。没有迁移正式工程或发布站点。
+
+**条件**　Windows，Edge 158.0.4370.45 无头，ANGLE D3D11，RTX 4060 Laptop，1920 × 1080。基线逐字节核对了 `shared` 和 `tools/chart-editor-core` 的 167 个 C# 与工程文件副本。用 .NET 10.0.302 SDK、Release、非 AOT、未装可选 wasm-tools，引用原 net9.0 库。临时桥每帧传一批数值。浏览器只访问本地静态文件，另测了 `/community/stage/` 子路径。Godot 参照来自已有 4.7.1 Mono 录制帧，本轮未启动 Godot。
+
+### 正确性
+
+- Switchyard、Motion Study 跨 BPM 缓动和旋转裁切、AFTERLIGHT 分别按 60 Hz 对照 480、780、780、2,160 帧。桌面 .NET 与浏览器共比对 123,960 个绘制项、836 条裁切数据。每帧数量、枚举、探针标识摘要和裁切一致。三组有浮点差异，变换后角点最大偏差 0.000245 px 以内。各组在浏览器内按步长 127 乱序重取，和顺序结果逐字节一致。
+- AFTERLIGHT 第 97、155、556、718、1038、1471、1764、1941 帧对照原生 PNG。改用与原生相同的 64 × 64 蒙版取样规则后，八帧 RGB 单通道绝对差最大 3/255，单帧全图平均绝对差最高 0.000703 个 8 位色阶。其余样片只做浏览器截图与数据对照，未做原生像素比对。
+- 桌面和浏览器执行真实 ChartEditor.Core 加 Note、撤销、重做，数量 13 → 14 → 13 → 14，舞台快照保留精确时间 `0+7/12`。未测试编辑器 UI、导入导出或完整制谱流程。
+- 静态服务缺少 Range 时，媒体元素从 17.3 秒起播会退回开头。样片在首次播放时读取整个 WAV 并创建 Blob URL，切换时释放。检查指定位置起播、暂停、拖动后步进及续播、播放中切换、13 秒区间循环、重叠加载只显示最后一次选择。未测大音频流式读取或听感。
+
+### 性能与对照
+
+同一浏览器进程开五个新上下文，基线导航至首帧读回为 423–727 ms，中位 436 ms。首个上下文 727 ms，其余可受进程预热影响。首帧资源响应体约 6.92 MB（不含 HTML 和延迟加载的音频），其中框架与程序集 17 个请求共 5.24 MB，发布目录对应 Brotli 文件合计 1.67 MB。实测服务未启用压缩，不能据此外推公网加载速度。
+
+另在独立副本按粒子类型、初始状态与出生时间缓存每 16 个完整积分步的状态，每类型达到 4,096 项即清空。四组 4,200 帧的浏览器输出与基线逐字节一致，乱序复测通过。下表单位为毫秒。同步读回一个像素包含 GPU 等待，无法代表输入到屏幕显示的全部延迟。
+
+| 场景 | 原样基线 P50 / P95 | 加积分缓存 P50 / P95 |
+| --- | --- | --- |
+| AFTERLIGHT 8.4 秒起，密集段 450 次采样、绘制与读回 | 0.9 / 1.4 | 0.9 / 1.3 |
+| 16.5 秒起，力场段 200 次采样含跨语言传输 | 7.6 / 8.7 | 1.2 / 1.8 |
+| 同一力场段含绘制与读回 | 8.5 / 9.8 | 1.7 / 2.3 |
+| 跨片段 240 次模拟定位到读回 | 0.7 / 8.1 | 0.6 / 2.1 |
+| 音频驱动约 36 秒回放，15–21 秒浏览器动画回调间隔 | 9.7 / 11.9 | 7.0 / 7.4 |
+
+两次整段回放分别记录 4,969 和 5,183 个回调间隔，最大 15.3 和 8.8 ms。回调频率不等于显示器实际出帧率。定位和力场微测有重复访问，缓存版定位 P99 仍达 8.0 ms。尚未验证任意输入、跨工程失效、全局内存上限或长时资源释放。
+
+**切换成本**　四组各轮转 12 次，另做一次预热。重回 AFTERLIGHT 的中位总耗时 96.55 ms，其中纹理重建阶段中位 63.95 ms，解析和编译 25.7 ms，其他三组总耗时中位 12–13 ms。单独保留 AFTERLIGHT 纹理时重回中位 28.55 ms，按 RGBA8 尺寸估算需常驻约 63.5 MiB，未测实际显存。两种方式切回同一时刻的画布均与首次一致。
+
+**证据与边界**　临时目录 `.tmp/web-probe-1214/` 内有 `preview.cmd`、复测说明、`diff.txt`、`pixels.log`、`compare0.png`、`compare1.png`、`metrics.json`、`playback.json`、`profile.json`、`pin.json`，积分缓存对照在 `cached/`。均由 Git 忽略，清理临时目录后需重建。只画样片用到的功能，渐变针对样片，裁切最多两层。未验证完整 UVSB、Note 与 HUD 合成、视频、React 外壳、桌面容器、其他浏览器、移动设备、GitHub Pages 部署或用户验收。
+
 ## 2026-12-13 双语网站
 
 本地 `site/` 的中英文首页、游戏入门及制谱手册通过站点检查和 8 项网站回归。Edge 无头浏览器在 320、360、768、1366 像素宽度下检查六页加载及整页横向溢出，并在两种指南上检查目录搜索、空结果、清空和切换语言保留章节。三张工作台 WebP 均解码为 1600 × 1000，来源与哈希见[清单](<../tools/site/assets.json>)。本地浏览器证据在 `.tmp/uv-site-review-1213/`。未部署 Pages，未做手机真机、打印或用户验收。
+
+## Android 真机集中回归（待安排）
+
+2026-12-14 暂缓零散真机测试，后续集中做一轮设备自动化。以下是待测清单，尚未编写设备脚本或执行真机验证。执行时记录设备型号、Android 版本、安装包身份及验包结果，区分自动断言与需要人工复核的手感和画面。
+
+| 场景 | 自动化候选与预期 |
+| --- | --- |
+| 本地 ZIP 导入 | 在空库和搜索结果中打开系统选择器。取消后原选曲和搜索不变。分别导入根目录和单层文件夹谱包，检查新歌选中、试听、开局、重启后仍存在、原 ZIP 保留。重复 ID、损坏或超限时，检查曲库不变且可再次导入。 |
+| 首页与选曲 | 触屏进入、展开、连续换曲、收起、返回，检查焦点和当前曲目，确认旧试听不会在切换后重新响起。 |
+| 游玩与恢复 | 检查 HUD、Mixer 暂停恢复、多指取消及失焦切回后是否残留按压。 |
+
+## 2026-12-13 移动端 ZIP 导入
+
+选曲页通过 Godot 4.7.1 的 DisplayServer.FileDialogShow 打开系统文件选择器，Android 使用内置 SAF 支持，沿用原有非 Gradle 导出预设。客户端 Debug 构建 0 警告，服务端回归通过。ZIP 测试覆盖根目录、单层目录、目录外文件、多包、重复项及商店默认模式拒绝外层目录。尚未验证 Android 导出、验包和真机操作，设备用例已并入上方集中回归清单。
 
 ## 当前 Windows 编辑器测试包基线
 

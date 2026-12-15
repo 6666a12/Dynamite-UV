@@ -12,7 +12,7 @@ internal static class DemoInput
     // Original 32×16 RGBA atlas: cyan diamond in the left cell, amber outline in the right.
     private const string Atlas = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAe0lEQVR42mNgoAH4fyzzPzbMQA+Ay3KyHKG3+OYEEKaW5SQ5AmY5sY7AZxHJjoBZanzl/38QJuQIYiwg2hHolhNyBCm+I6gWl+X4HIHPwP8v9t8BYaLUE7IclyMIWU7IEYPHAQMeBYMiEQ6KbDgoCqJBURQPisqIHtUxADLjtN/Qo8OiAAAAAElFTkSuQmCC";
 
-    internal static void Write(string project, string pack, bool typography = false, bool materials = false)
+    internal static void Write(string project, string pack, bool typography = false, bool materials = false, bool stage = false)
     {
         Directory.CreateDirectory(Path.Combine(project, "art"));
         File.WriteAllBytes(Path.Combine(project, "art", "signals.png"), Convert.FromBase64String(Atlas));
@@ -36,14 +36,14 @@ internal static class DemoInput
         var meta = new V2Pack
         {
             Id = materials ? "fixture.sdk-materials" : typography ? "fixture.sdk-typography" : "fixture.sdk-switchyard", Revision = 1,
-            Title = materials ? "Chromatic Type Lab" : typography ? "Lumen Type Foundry" : "Switchyard", Artist = "SDK Demo",
+            Title = stage ? "Meridian" : materials ? "Chromatic Type Lab" : typography ? "Lumen Type Foundry" : "Switchyard", Artist = "SDK Demo",
             Audio = "switchyard.wav",
             Charts = [new V2ChartEntry { Id = ChartId, File = "charts/switchyard.json", Difficulty = V2Difficulty.Casual,
                 Unrated = true, Charters = ["SDK Demo"] }]
         };
         File.WriteAllBytes(Path.Combine(pack, "meta.json"), V2JsonEncoder.EncodePack(meta));
         File.WriteAllBytes(Path.Combine(pack, "charts", "switchyard.json"), V2JsonEncoder.EncodeChart(chart));
-        WriteWave(Path.Combine(pack, "switchyard.wav"), chart, typography ? studyMs + 1000 : 8000);
+        WriteWave(Path.Combine(pack, "switchyard.wav"), chart, typography ? studyMs + 1000 : stage ? 12000 : 8000, stage);
     }
 
     private static V2Chart GalleryChart(int bars) => new()
@@ -54,11 +54,11 @@ internal static class DemoInput
         NotesRight = Enumerable.Range(0, bars).SelectMany(n => new[] { Basic($"d-{n}", At(n, 5, 8)), Basic($"e-{n}", At(n, 3, 4)) }).ToArray(),
     };
 
-    private static void WriteWave(string path, V2Chart chart, int durationMs)
+    private static void WriteWave(string path, V2Chart chart, int durationMs, bool stage)
     {
         var bpm = new V2BpmTimeline(chart.Bpms, chart.AudioOffsetSec);
         var samples = new double[SampleRate * durationMs / 1000];
-        for (var beat = 0; beat < durationMs / 500; beat++)
+        for (var beat = 0; beat < (stage ? 28 : durationMs / 500); beat++)
         {
             var at = bpm.ToSeconds(At(beat / 4, beat % 4, 4));
             AddTone(at, beat % 4 == 0 ? 116 : 78, .065, .10);

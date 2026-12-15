@@ -70,6 +70,9 @@ def main() -> None:
                 result['diagnostics'][0]['severity'] == 'warning', 'successful pack report with orphan warning')
         bad = json.loads(run(1, 'check-pack', root, '--chart', 'CUE', '--json').stdout)
         require(not bad['isValid'] and bad['diagnostics'][0]['jsonPointer'] == '/charts', 'exact chart filter')
+        unbound = json.loads(run(1, 'validate-render', root, '--chart', 'unbound', '--json').stdout)
+        require(not unbound['isValid'] and unbound['command'] == 'validate-render' and
+                any(d['code'] == 'UVSB_RENDER' for d in unbound['diagnostics']), 'rendering needs a bound chart')
         require(before == snapshot(), 'the tool must not write to the pack')
         for relative, invalid_document, pointer in (
                 ('meta.json', dict(meta, title='\ud800'), '/title'),
@@ -87,7 +90,9 @@ def main() -> None:
                 path.write_bytes(original)
         source.write_text('storyboard 1\n', encoding='utf-8')
         invalid = json.loads(run(1, 'check-pack', root, '--chart', 'cue', '--json').stdout)
-        require(invalid['charts'][0]['status'] == 'invalid' and any(
+        require(invalid['charts'][0]['status'] == 'invalid' and
+                invalid['charts'][0]['recordingDurationSeconds'] is None and
+                invalid['charts'][0]['playbackEndSeconds'] is None and any(
             item['code'] == 'UVSB010' and item['chartId'] == 'cue' and item['line'] == 1
             for item in invalid['diagnostics']), 'bound source error must retain location and chart')
     print('STORYBOARD CLI PASS: help, read-only source/pack checks, exact filter, warnings, JSON, exit codes')

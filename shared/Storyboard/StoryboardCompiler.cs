@@ -18,6 +18,10 @@ internal sealed class StoryboardCompiler
     private int _textureUseCount;
     private int _drawCount;
     private int _clipCapacity;
+    private StoryboardStage? _filterParent;
+    private int _filterPasses;
+    private int _worldCount, _stageParts, _modelCount;
+    private long _worldPixels, _meshElements;
     private readonly List<ParticleBudgetEdge> _particleEdges = [];
 
     internal StoryboardCompiler(V2BpmTimeline? timeline) : this(timeline, new(StringComparer.Ordinal)) { }
@@ -77,7 +81,7 @@ internal sealed class StoryboardCompiler
             roots[i] = new(compiled, BuildTimeTable(table, root.Clock, ExactBarTime.Zero));
         }
         return new(roots, document.Assets, _gradients.AsReadOnly(), _drawCount + CheckParticleBudget(_particleEdges), _clipCapacity,
-            BuildHud(document.HudOverrides));
+            BuildHud(document.HudOverrides), _stageParts != 0);
     }
 
     internal static void CheckMediaParticleBudget(StoryboardDocument document)
@@ -281,7 +285,11 @@ internal sealed class StoryboardCompiler
             if (source.Clock == Clock.Bar && (source.Active is not null || tracks[(int)Property.Visible] is not null ||
                 source.ClipRect?.Tracks is not null))
                 ancestors = new(source, ancestors);
+            BindStage();
+            var outer = _filterParent;
+            if (node.Stage != null) _filterParent = node.Stage.Stage;
             node.Children = BuildChildren(source.Children, moments, clipDepth, world, ancestors);
+            _filterParent = outer;
             var uses = node.Children.Sum(child => (long)child.TextureUseCost);
             if (uses > 0)
             {
@@ -308,6 +316,7 @@ internal sealed class StoryboardCompiler
             node.Frames = table;
             node.TextureUseCost = table.DistinctImages.Length;
         }
+        BindStage();
         world.Check(source, node.Size.X, node.Size.Y);
         // Images (including atlas/sequence frames) bind the final local size above.
         node.Origin = -(node.Size * source.Pivot);
@@ -315,6 +324,51 @@ internal sealed class StoryboardCompiler
         node.BasePivotTransform = StoryboardSampler.CreatePivotTransform(node.Origin,
             source.Base[(int)Property.FlipX].X, source.Base[(int)Property.FlipY].X);
         return node;
+
+        void BindStage()
+        {
+            if (source.Stage is { } stage)
+            {
+                // Each placement owns its render targets and materials. Repeat windows share that placement.
+                var surface = stage.Stage;
+                if (surface.IsFilter)
+                {
+                    if ((_filterPasses += surface.Parts.Count) > 8)
+                        throw Error(source.Point, source.Id, "At most eight filter passes per storyboard.", "UVSB002");
+                    node.Size = new(surface.Width, surface.Height);
+                    _drawCount++;
+                }
+                if (surface.IsWorld && (++_worldCount > 32 ||
+                    (_worldPixels += (long)surface.Width * (long)surface.Height) > StoryboardRenderPlan.MaxPixels))
+                    throw Error(source.Point, source.Id, "3D render target budget exceeded.", "UVSB002");
+                var meshes = new HashSet<IReadOnlyList<StoryboardVertex>>(ReferenceEqualityComparer.Instance);
+                foreach (var part in surface.Parts)
+                    if (++_stageParts > 4096 || (part.Model != null && ++_modelCount > 128) ||
+                        (part.Kind == StoryboardPartKind.Mesh && meshes.Add(part.Vertices) &&
+                         (_meshElements += part.Vertices.Count + part.Indices.Count) > 1_000_000))
+                        throw Error(source.Point, source.Id, "Stage instance or geometry budget exceeded.", "UVSB002");
+                // A surface track and all its inherited uses share one immutable curve in this time table.
+                var boundKeys = new Dictionary<Key[], SamplerKey[]>();
+                var curves = new StageCurve[stage.Channels.Length][];
+                for (int i = 0; i < curves.Length; i++)
+                {
+                    var names = stage.Stage.Parts[i].Channels;
+                    curves[i] = new StageCurve[names.Count];
+                    for (int j = 0; j < names.Count; j++)
+                    {
+                        var ch = stage.Channels[i][j];
+                        SamplerKey[]? keys = null;
+                        if (ch.Keys != null && !boundKeys.TryGetValue(ch.Keys, out keys))
+                        {
+                            keys = BuildTrack(source.Id, source.Clock, ch.Keys, moments)!;
+                            boundKeys.Add(ch.Keys, keys);
+                        }
+                        curves[i][j] = new(ch.Base, keys, names[j] == "progress");
+                    }
+                }
+                node.Stage = new(surface with { Width = node.Size.X, Height = node.Size.Y, MaxScale = world.Scale, FilterParent = _filterParent }, curves);
+            }
+        }
     }
 
     private SamplerFrames BindSequence(Sequence sequence, string id)
@@ -587,6 +641,7 @@ internal sealed class SamplerNode(SceneNode authored)
         _ => StoryboardDrawKind.Sprite
     };
     internal StoryboardSampling Sampling { get; } = authored.Sampling;
+    internal StageBinding? Stage { get; set; }
     internal SamplerClipRect? ClipRect { get; set; }
     internal StoryboardGradient? Gradient { get; } = authored.Gradient;
     internal SamplerEmitter? Emitter { get; set; }

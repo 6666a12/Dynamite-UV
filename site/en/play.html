@@ -70,8 +70,8 @@
 
     <section id="library" class="guide-section" data-keywords="library charts packages account store download upload local import mobile">
       <p class="section-kicker">05 / LIBRARY</p><h2>Chart access and local imports</h2>
-      <p>The current game has no player-facing local chart import entry or recommended file path. Library and download options depend on the game version and selected server. Check what is available in the game.</p>
-      <p>Mobile local chart import is planned so players can bring in chart packages they have obtained. This feature is not available yet. Windows development folders are not instructions for importing charts on a mobile device.</p>
+      <p>In Android development builds with local import, tap 导入 ZIP (Import ZIP) at the top right of song select and choose a package in the system file picker. The library clears your search and selects the new song. The game keeps your original ZIP intact and needs no access to the rest of your storage.</p>
+      <p>Choose a ZIP of up to 128 MiB containing one legacy or v2 package. Look for <code>meta.json</code> at the root of the archive or inside its only top-level folder. The game rejects duplicate package IDs to protect existing songs.</p>
       <p>Online libraries require you to sign in to the server you choose. That server manages its own accounts and library. Eligible score uploads also use the corresponding server. Availability depends on the server and current game version.</p>
       <div class="callout warning"><p class="callout-title">Respect music and chart permissions</p><p>Chart packages may include audio and cover art. Check the author’s and service’s permissions before downloading or sharing. Public access to code or a chart does not automatically grant permission to redistribute music or artwork.</p></div>
       <p>To make your own charts, read the <a href="guide.html">DynaMaker UV chart manual</a>. The editor is currently a separate Windows application. A browser edition is not available yet.</p>
@@ -82,7 +82,7 @@
       <div class="faq-list">
         <details><summary>The music and judgments feel consistently offset.</summary><p>Check your audio device and timing offset, then adjust calibration. If it happens only on one song, the chart BPM or audio offset may need the author’s attention.</p></details>
         <details><summary>Notes move too quickly or are hard to read.</summary><p>Lower your personal fall speed and try a simpler chart. Chart arrangement, device frame rate, and display size can also affect readability.</p></details>
-        <details><summary>Can I import my own chart package on mobile?</summary><p>There is no player-facing local import entry yet. Mobile local chart import is planned. Until it is available, use the in-game library and currently supported servers.</p></details>
+        <details><summary>Do I need an account to import charts?</summary><p>No. Local imports are stored in the app’s private library. Keep the original ZIP if you plan to uninstall the game or clear its data.</p></details>
         <details><summary>Why can’t I sign in or download charts?</summary><p>Online libraries depend on the selected server and account status. Check the server’s status and the current in-game options.</p></details>
         <details><summary>How do I report a game issue?</summary><p>Use <a href="https://github.com/6666a12/Dynamite-UV/issues">GitHub Issues</a> and include your platform, game version, reproduction steps, and expected and actual results. Hide personal paths and account details in screenshots and logs.</p></details>
       </div>

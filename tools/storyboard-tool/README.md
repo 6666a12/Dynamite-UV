@@ -1,39 +1,40 @@
 # Storyboard CLI
 
-Read-only checks for local UVSB scripts and v2 directory packs. The CLI calls the shared .NET validation library; it does not start Godot, run author code, or modify scripts, assets, or packs. GUI callers can use the shared library directly.
-
-## Examples
-
-Run from the repository root with the .NET SDK (the project targets `net9.0`):
+Run from the checkout with .NET 9. All three commands leave the input pack unchanged. Only `validate-render` launches Godot and compiles pack shaders. Use trusted local projects for this step.
 
 ```powershell
-dotnet run --project tools/storyboard-tool -- --help
 dotnet run --project tools/storyboard-tool -- check tools/storyboard-demo/fixtures/fragments/fragment-refs.uvsb
-dotnet run --project tools/storyboard-tool -- check-pack .tmp/storyboard-demo/prism-relay
-dotnet run --project tools/storyboard-tool -- check-pack .tmp/storyboard-demo/prism-relay --chart demo-replace --json
+dotnet run --project tools/storyboard-tool -- check-pack .tmp/ensemble --chart switchyard --json
+dotnet run --project tools/storyboard-tool -- validate-render .tmp/ensemble --chart switchyard --json
 ```
 
-The last two examples use the local pack produced by the [Prism Relay generator](<../storyboard-demo/README.md>). Quote paths containing spaces.
+Generate [Ensemble](<../storyboard-sdk-demo/README.md>) for the pack examples. Quote paths containing spaces. Use `--help` for syntax.
 
-## What gets checked
+| Command | Coverage |
+| --- | --- |
+| `check <file.uvsb>` | Syntax, source rules, declared MP4 containers and trims. Skips pack bindings, PNG data, chart timing and audio. |
+| `check-pack <pack-dir>` | Local v2 bindings, chart BPM, offset and audio duration, PNG headers, MP4 metadata, [stage resources](<../../docs/storyboard-stage.md>), embedded GLB structure and named animations. |
+| `validate-render <pack-dir>` | Pack preflight followed by Godot preparation, model import, material slots, shader compilation, uniform reflection and representative draws. |
 
-- `check <file.uvsb> [--json]` checks source syntax and source-level rules. It inspects declared local MP4 containers and source trims, but does not look for pack bindings or open PNG files. It does not validate PNG dimensions, asset-dependent geometry, chart timing, or audio.
-- `check-pack <pack-dir> [--chart <id>] [--json]` checks the Storyboard bindings in a saved local v2 directory pack. Give it the pack root, not the `storyboard` subdirectory. It preflights bound scripts and assets and checks each selected binding using that chart's BPM map, audio offset, and audio duration. Without `--chart`, it selects all charts. With `--chart`, use the exact, case-sensitive ID; an unknown ID is invalid. A chart with no attachment is reported as `notBound` and does not fail the check. A pack with no Storyboard index can therefore pass without checking any attachments.
+Pack commands take the pack root and select all charts by default. `--chart <id>` requires an exact, case-sensitive ID. An unknown ID fails. A declared chart without an attachment is `notBound` and its file remains unchecked. Orphan bindings produce warnings. Static preflight can succeed with no attachments. Render validation requires at least one valid binding.
 
-Pack preflight checks PNG headers and dimensions and the declared MP4 metadata and cue bounds, not the full PNG or video sample data. It does not test availability of the Windows video decoder. Peak working-set estimates include still images and gradients only. It is not a general-purpose pack audit: unbound chart files and cover art are not checked. Stray bindings whose chart IDs do not exist are warnings; their scripts aren't opened. Bound charts use the shared v2 decoder and WAV/MP3/FLAC/Vorbis duration probe. The CLI caps buffered pack metadata at 4 MiB, charts at 32 MiB each, and accepts local regular files, not links.
+Preflight accepts regular local files and caps buffered metadata at 4 MiB and individual charts at 32 MiB. The working set estimates RGBA8 rows, crops and gradients. Byte and slot peaks can occur at different times. Estimates exclude stage resources, prefetch overlap and actual GPU allocations.
 
-The estimated active texture set includes aligned RGBA8 rows, separately resident crops, and the shared gradient page if present. Slot and byte peaks may occur at different media times. Budget warnings are advisory; the estimate doesn't model prefetch overlap, live upload/retirement, or measured VRAM. Neither command verifies image decode in Godot, how the scene looks or reads in play, device performance, or release eligibility.
+## Render validation
+
+Use Godot 4.7.1 .NET with a graphics device. `GODOT_BIN` overrides the sibling Windows installation or `godot` on PATH. The CLI builds the [capture project](<../storyboard-demo/particles/capture>) once and opens a small window per valid binding. Each process has a 120-second timeout.
+
+The gameplay canvas prepares the stages and samples zero plus up to seven other distinct stage start times in traversal order. Each sample shares sprite textures by PNG path and crop. The validator clears draw commands and releases these textures after each draw. It reads back a frame and skips video playback. This checks selected frames on the current renderer. Full playback, visual approval and mobile performance need separate tests.
+
+`UVSB_RENDER` reports the first render failure per chart. Compiler errors use the shader file and line when available and include the UVSB reference. Binding and import errors point to the declaring part. To run GPU checks, build the CLI and SDK demo in Debug and run `python -B tools/storyboard-tool/smoke_render.py`.
 
 ## GUI integration
 
-Reference the shared .NET library and call `StoryboardValidation.CheckSourceText(text, sourceName)` for an unsaved text buffer or `StoryboardValidation.CheckPack(packDirectory, chartId)` for a saved pack. Use the structured diagnostics (source name, one-based line/column or JSON pointer when available, chart, fragment and object) instead of parsing CLI output. File paths in pack diagnostics are relative to the pack root. For an actual saved binding use `StoryboardValidation.OpenBoundPreview(packDirectory, exactChartId)`. It shares the pack check and returns that chart's compiled sampler, BPM timeline, resolved audio, script directory, video cues with exact frame selection, and both the recording and authored playback end in seconds. An unbound chart returns a successful `Check` with `notBound` and no preview; errors return diagnostics and no preview. Use `DisplayEndSeconds` for the mounted backdrop: an attachment with no timed draws can still replace the stock background for the recording. Keep the sampler on one thread. This is a snapshot of metadata and timing, not a decoder, live file watcher, editable project model or a guarantee that later reads of changed media will succeed. The layout of the future GUI is not part of this tool.
+Use [StoryboardValidation](<../../shared/Storyboard/StoryboardValidation.cs>) directly for static checks. `CheckSourceText` accepts an unsaved buffer. `CheckPack` reads saved bindings. `OpenBoundPreview` returns a single-threaded sampler, recording and playback times, resolved audio, BPM timeline, stage bytes and video cues. Use `DisplayEndSeconds` for backdrop duration. Unbound charts have no preview. Reopen after changing input files.
 
 ## Exit codes and JSON
 
-| Code | Meaning |
-| --- | --- |
-| `0` | Check passed (with or without warnings), or help was shown. |
-| `1` | The requested check found invalid data. |
-| `2` | Bad invocation, such as a missing operand, unknown command, or unsupported option. |
-
-For either check, `--json` writes one JSON object to stdout for a pass or a validation failure. It contains `command`, `input`, `chartId` (the requested filter or `null`), `isValid`, `scope`, `charts`, and `diagnostics`. Source-only checks have no chart entries. A chart entry has `chartId`, `scriptPath`, `status` (`notBound`, `valid`, or `invalid`), and a nullable `workingSet` with peaks in slots and bytes and their times in media seconds. Valid bindings also report `recordingDurationSeconds` and `playbackEndSeconds`; both are null for unchecked or invalid bindings. Diagnostics carry a severity (`error` or `warning`), a code, a message, and source or chart location information when available. Bad invocations write a usage error to stderr instead of a JSON report.
+- `0` means success, including warnings or help. `1` means invalid input or render failure. `2` means bad invocation and writes usage to stderr.
+- `--json` emits one object for a completed check with `command`, `input`, `chartId`, `isValid`, `scope`, `charts` and `diagnostics`. Source checks have no chart entries.
+- Each chart has `chartId`, `scriptPath`, `status` (`notBound`, `valid` or `invalid`) and nullable `workingSet`. Only `valid` charts have `recordingDurationSeconds` and `playbackEndSeconds`. Both are null for `notBound` and `invalid`, including failed draws. Check the overall result before using a preview.
+- Diagnostics include severity, code, message and available source, chart, fragment or object locations. File positions are one-based. Pack paths are relative to the pack root.

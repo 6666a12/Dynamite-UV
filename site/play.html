@@ -70,8 +70,8 @@
 
     <section id="library" class="guide-section" data-keywords="曲库 谱包 账号 商店 下载 上传 本地导入 移动端 offline account store score">
       <p class="section-kicker">05 / 曲库与谱面</p><h2>获取曲目与导入谱面</h2>
-      <p>当前版本没有面向玩家的本地谱面导入入口，也没有推荐给玩家使用的文件路径。曲库和下载功能依赖游戏版本及所选服务器；可用内容以游戏内实际显示为准。</p>
-      <p>后续计划支持在移动设备上导入本地谱包，让玩家可以游玩自己取得的谱面。该功能尚未提供，目前请勿把 Windows 开发环境中的文件目录说明当作移动端导入步骤。</p>
+      <p>在带有本地导入功能的 Android 开发版中，点选曲页右上方的「导入 ZIP」，用系统文件选择器打开谱包。导入成功后，曲库会清空搜索并选中新歌。原始 ZIP 会保留，游戏无需访问整个共享存储空间。</p>
+      <p>每个 ZIP 只放一个 legacy 或 v2 谱包，大小不超过 128 MiB。打开 ZIP 时，应能直接看到 <code>meta.json</code>，或打开唯一的顶层文件夹后看到它。同 ID 谱包不会覆盖已有内容。</p>
       <p>在线曲库需要在游戏中登录你选择的服务器；账号和曲库由对应服务管理。符合条件的成绩上传也需要使用对应服务器。各项在线功能是否开放，以该服务器和当前游戏版本为准。</p>
       <div class="callout warning"><p class="callout-title">尊重音乐与谱面授权</p><p>谱包可能包含音频和封面。下载或分享前请查看作者与服务的授权说明。公开访问代码或下载谱面，不会自动授予重新分发音乐和封面的权利。</p></div>
       <p>想制作自己的谱面，请查看 <a href="guide.html">DynaMaker UV 制谱 Manual</a>。制谱器目前是独立 Windows 应用，浏览器版尚未提供。</p>
@@ -82,7 +82,7 @@
       <div class="faq-list">
         <details><summary>音乐和判定总是错开。</summary><p>检查当前音频设备和判定偏移，再用校准功能微调。若只在某首歌上出现，谱面 BPM 或音频偏移也可能需要作者检查。</p></details>
         <details><summary>音符太快或看不清。</summary><p>先调低个人落速，再换成较简单的谱面。谱面编排、设备帧率和显示尺寸也会影响阅读体验。</p></details>
-        <details><summary>现在能从手机导入自己的谱包吗？</summary><p>目前没有面向玩家的本地导入入口。移动端本地谱包导入是后续计划，提供前请通过游戏内曲库和当前支持的服务器获取曲目。</p></details>
+        <details><summary>导入谱包需要登录吗？</summary><p>本地导入无需登录。曲目保存在应用私有曲库，卸载游戏或清除应用数据前请保留原始 ZIP。</p></details>
         <details><summary>为什么不能登录或下载曲目？</summary><p>在线曲库依赖你选择的服务器及其账号状态；服务是否可用、当前版本是否包含相关功能，以该服务器和游戏内提示为准。</p></details>
         <details><summary>如何报告游戏问题？</summary><p>在 <a href="https://github.com/6666a12/Dynamite-UV/issues">GitHub Issues</a> 描述平台、游戏版本、复现步骤、预期结果和实际表现。截图或日志里请遮住私人路径与账号信息。</p></details>
       </div>

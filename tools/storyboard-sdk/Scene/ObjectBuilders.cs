@@ -8,6 +8,7 @@ public sealed class GroupBuilder<T, D>
     private readonly SceneObject _node;
     internal SceneObject Node => _node;
     private readonly SceneParent _parent;
+    public StagePartBuilder<T> Filter(string id, string shader) => new(_node, "filter", id, shader);
     internal SceneParent Parent => _parent;
     internal GroupBuilder(SceneObject node, SceneParent parent) { _node = node; _parent = parent; }
 
@@ -54,6 +55,7 @@ public sealed class SpriteBuilder<T>
 {
     private readonly SceneObject _node;
     internal SceneObject Node => _node;
+    public StagePartBuilder<T> Material(string shader) => new(_node, "material", "surface", shader);
     internal SpriteBuilder(SceneObject node) => _node = node;
 
     public SpriteBuilder<T> Active(T from, T until) { _node.SetActive(from, until); return this; }
@@ -96,6 +98,8 @@ public sealed class ShapeBuilder<T>
 {
     private readonly SceneObject _node;
     internal SceneObject Node => _node;
+    public StagePartBuilder<T> Material(string shader) => new(_node, "material", "surface", shader);
+    public WorldBuilder<T> Scene3D() => new(_node);
     internal ShapeBuilder(SceneObject node) => _node = node;
 
     public ShapeBuilder<T> Active(T from, T until) { _node.SetActive(from, until); return this; }
@@ -138,6 +142,7 @@ public sealed class ShapeBuilder<T>
 internal sealed class SceneObject(SceneBuilder scene, Clock clock, string id, int order, SourceCall? call,
     NodeKind kind, ExactBarTime? bodyLength) : SceneNodeDraft(scene, clock, id, order, call)
 {
+    internal StageDraft? Stage { get; set; }
     internal NodeKind Kind { get; } = kind;
     internal ExactBarTime? BodyLength => bodyLength;
     internal ImageRef? Image { get; init; }

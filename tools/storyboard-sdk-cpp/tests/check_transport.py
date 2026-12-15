@@ -131,6 +131,7 @@ def main() -> None:
                                  ('unused-region-tag', 'Storyboard ID'),
                                  ('nonfinite', 'finite'),
                                  ('caught-callback', 'intentional callback exception'),
+                                 ('caught-instances', 'second instance failed'),
                                  ('duplicate-anchor', 'Duplicate placement anchor key'),
                                  ('anchor-budget', 'Total clip repetition limit exceeded'),
                                  ('anchor-end', 'Clip series end exceeds the timeline limit'),

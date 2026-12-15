@@ -1,4 +1,49 @@
-# Switchyard — Storyboard SDK 作者样例
+# Storyboard SDK 作者样例
+
+## Ensemble · 离屏合成与实例
+
+[Ensemble.cs](<Ensemble.cs>) 复用 Meridian 生成的 GLB 和图片。两枚菱形用不同材质槽绑定，按相反的进度播放同一骨骼动作。外圈的 24 枚刻度共用网格，跟随两层父节点旋转。中心是朝向镜头的图片平面。贯穿表盘的轴线经过嵌套滤镜和裁切，左侧独立的青色短线用作组外参照。
+
+生成和校验使用以下命令。先按[运行约定](<../../docs/verification.md#运行截图和录屏>)结束残留 Godot。使用新目录，将 `$godot` 设为 Godot 4.7.1 .NET 控制台程序路径。最后一行可省略 FFmpeg 参数，只运行取帧和像素检查。
+
+```powershell
+dotnet run --project tools/storyboard-sdk-demo -- .tmp/ensemble --ensemble
+$env:GODOT_BIN = $godot
+dotnet run --project tools/storyboard-tool -- validate-render .tmp/ensemble --chart switchyard --json
+$project = 'tools/storyboard-demo/particles/capture'
+$pack = (Resolve-Path .tmp/ensemble).Path
+$out = Join-Path (Get-Location) 'tmp_shots/ensemble'
+& $godot --path $project --resolution 640x360 -- --ensemble $pack $out (Get-Command ffmpeg).Source
+```
+
+成功时打印 `ENSEMBLE_OK`。检查覆盖五次取帧、单帧内多次跳转、失活后返回时的像素一致性、图片比例、父级旋转、实例动作和着色。带 FFmpeg 时另生成 12 秒的 `Ensemble.mp4`。
+
+## Meridian · 3D 动作与 Godot 材质
+
+```powershell
+dotnet run --project tools/storyboard-sdk-demo -- .tmp/meridian --stage
+dotnet run --project tools/storyboard-tool -- check-pack .tmp/meridian --chart switchyard
+```
+
+使用新的输出目录。样片沿用示例差分 ID `switchyard`，音频长 12 秒。[Meridian.cs](<Meridian.cs>) 生成自包含单关节蒙皮 GLB、程序化表盘和立体刻度。留意菱形在 5.625 秒到 7.125 秒之间停住，指针继续转动。随后菱形倒放。写法见[舞台说明](<../../docs/storyboard-stage.md>)。
+
+要自动核对画面，先按[运行约定](<../../docs/verification.md#运行截图和录屏>)结束残留 Godot，再用同版本 .NET 版 Godot 执行独立取帧器。下例的 `$godot` 指向控制台可执行文件。末尾可选 FFmpeg 路径会额外输出 1080p60 MP4。
+
+```powershell
+$project = 'tools/storyboard-demo/particles/capture'
+dotnet build $project
+$pack = (Resolve-Path .tmp/meridian).Path
+$out = Join-Path (Get-Location) 'tmp_shots/meridian'
+& $godot --path $project --resolution 640x360 -- --stage $pack $out (Get-Command ffmpeg).Source
+```
+
+默认 `--stage` 以离线档对 3D 场景做 3840×2160、4× MSAA 采样，再合成到 1080p。切换为 `--stage-standard` 或 `--stage-economy` 可以按游戏对应档位复跑。每次使用新的输出目录。`stage-7.png` 是 1.65 秒的第 99 帧，`stage-1.png` 与 `stage-8.png` 应逐字节相同。另用以下命令单独检查四档的实际视口和透明合成。
+
+```powershell
+& $godot --path $project --resolution 640x360 -- --check-stage-quality
+```
+
+## Switchyard
 
 在仓库根目录运行（需要支持 `net9.0` 的 .NET SDK）：
 

@@ -19,6 +19,7 @@ public sealed record StoryboardBoundPreview(string ChartId, string ScriptDirecto
     double RecordingDurationSeconds, double PlaybackEndSeconds, V2BpmTimeline BpmTimeline, StoryboardDocument Document,
     StoryboardSampler Sampler, IReadOnlyList<StoryboardPreparedVideoClip> VideoClips)
 {
+    public IReadOnlyDictionary<string, byte[]> StageData { get; init; } = new Dictionary<string, byte[]>();
     /// <summary>End of the mounted backdrop/window in gameplay, including a backdrop without timed drawables.</summary>
     public double DisplayEndSeconds => StoryboardPlaybackTiming.DisplayEnd(PlaybackEndSeconds, RecordingDurationSeconds);
 }
@@ -183,7 +184,7 @@ public static class StoryboardValidation
                         { RecordingDurationSeconds = recordingSeconds, PlaybackEndSeconds = loaded.PlaybackEndSeconds });
                     if (retainPreview)
                         preview = new(entry.Id, loaded.ScriptDirectory, timing.ResolvedAudio, recordingSeconds,
-                            loaded.PlaybackEndSeconds, timing.BpmTimeline, loaded.Document, loaded.Sampler, loaded.VideoClips);
+                            loaded.PlaybackEndSeconds, timing.BpmTimeline, loaded.Document, loaded.Sampler, loaded.VideoClips) { StageData = loaded.StageData };
                 }
                 catch (StoryboardAttachmentException error) { AddInvalid(entry, script, error.Diagnostic); }
                 catch (V2DiagnosticException error) { AddInvalid(entry, script, PackError(error.SourceName, error.Reason, pointer: error.JsonPointer)); }

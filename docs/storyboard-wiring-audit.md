@@ -1,8 +1,28 @@
-# 独立 Storyboard 编辑器开工前：现有功能接线审计
+# Storyboard 接线与代码审查
+
+<a id="review-20261215"></a>
+
+## 2026-12-15 · 本地演出与作者工具
+
+七项均已修复。复现样例、回归结果和未覆盖范围见[验证记录](<verification.md#storyboard-review-20261215>)。
+
+| 原问题 | 当前行为 |
+| --- | --- |
+| 损坏的 GLB 动作名中断预检 | [GLB 读取](<../shared/Storyboard/StoryboardStage.cs>)将无效字符串转成带文件、部件和行列的 `UVSB100`，游戏端可按原有挂载失败路径跳过演出 |
+| 捕获批量生成异常后仍能交付半成品 | [C++](<../tools/storyboard-sdk-cpp/include/storyboard/scene.hpp>)固定跨回调的字符串并记录回调失败。[C#](<../tools/storyboard-sdk/Scene/StageBuilder.cs>)也记录负数数量错误。作者捕获异常仍会阻止交付 |
+| 别名和跨帧取样重复占用纹理 | [试绘](<../tools/storyboard-demo/particles/capture/RenderValidation.cs>)按 PNG 路径与裁片复用纹理，每次绘制后先清命令再释放 |
+| 父子变换逐级溢出 | [范围检查](<../shared/Storyboard/StoryboardGeometryBounds.cs>)计入缓动超调和各级缩放，超限报 `UVSB054` |
+| 长期持有舞台原始字节 | [画布](<../presentation/game/storyboard/StoryboardStageDrawing.cs>)仅构造时读取，[游玩会话](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>)与视频预检不保留输入快照 |
+| SDK 拒绝大写扩展名 | [素材登记](<../tools/storyboard-sdk/Assets.cs>)仅规范化扩展名分派，保留路径拼写 |
+| 试绘失败仍返回时长 | [CLI](<../tools/storyboard-tool/README.md#exit-codes-and-json>)对无效和未绑定差分统一返回两个空时长 |
+
+---
+
+## 2026-12-03 · 开工前接线基线（历史）
 
 审计基线：2026-12-03，`5827e04` 加当前工作树（包含同日的文字作者工具修复）。范围是本地开发合同，不是单个提交的差异。判断标准是**写得出、查得出、按约定播得出，失败时也有定义的结果**。单独能解析、静态看到一个方法、或 `check-pack` 返回成功都不等于画面验收。具体执行、设备和未测项见[本轮验证](<verification.md#storyboard-wiring-verification>)。
 
-## 接线矩阵
+### 接线矩阵
 
 | 能力 | 写出／输入 → 消费 | 核验依据与边界 |
 | --- | --- | --- |
@@ -20,7 +40,7 @@
 | 播放生命周期、开关、内存压力和尾奏 | [会话](<../client/scripts/game/gameplay/GameplayStoryboardSession.cs>)协调首帧、跳转、暂停、纹理／视频准备、回退及离场；游戏仍拥有判定、成绩和结算 | 画面、HUD、视频三条生命周期不等同。Full 且获准的本地谱才尝试挂载；Reduced／Off 不读附件。背景 Dim 是独立玩家设置。录音结束不等于演出结束；纯背景附件没有对象尾奏也可显示到录音结束。 |
 | 谱包维护、录制和发布 | [DynaMaker 绑定维护](<../tools/chart-editor-core/Documents/EditorStoryboardBindings.cs>) → [写包事务](<../shared/Chart/V2/V2WriterPlan.cs>)；[录制快照](<../tools/chart-editor-core/Documents/EditorExportSnapshot.cs>)和[商店清单](<../server/Catalog/PackageInspector.cs>)各守自己的范围 | 改名／删除维护已知绑定、复制不继承。已测同改／异改、保存中断与恢复；制谱器不是演出作者。正式录制快照排除附件；Public／商店安装包不获得本地开发播放资格。 |
 
-## 此次实证修复
+### 当时的实证修复
 
 | 原症状 | 修复与防回归 |
 | --- | --- |
@@ -32,7 +52,7 @@
 | Windows 能打开非小写拼写的索引却不能保存改名；两窗口已完成完全相同的绑定变更仍可能误报冲突。 | 保存沿用实际索引路径；已落盘的相同修改不重复应用，异写不覆盖。事务强杀回归检查 chart、index 和脚本在同一代；没有扩大对未知附件的写权限。 |
 | 暂停时回收闲置纹理会清掉仍然有效的整帧绘图命令；首次直绘内置粒子可能在绘制回调中创建纹理。 | 游戏端保留已显示的采样时刻，按需恢复冻结绘图；内置外观在绘制之前准备。验证要求暂停不推进时钟、恢复后的图形与原帧一致，而非只检查节点仍存在。 |
 
-## 开工条件及明确未接入的部分
+### 当时的开工条件及未接入部分
 
 1. **可开工：只读 Windows 工作台。** 从磁盘选择精确差分，使用 `OpenBoundPreview`，在一条线程上用未校准媒体秒调用 `Sample`，同时读取当次裁切快照、HUD 和视频。用同一画布／帧选择器，不另写轨道插值或毫秒换算。`CheckSourceText` 适合正在编辑的文本，不是草稿已完成绑定／媒体预检的证明。
 2. **首版 IDE 先打通代码和预览，再开放专用附件提交。** 按[实施计划](<storyboard-ide-implementation.md>)接 C# 优先的代码／AI、采样与诊断；原谱只允许显式更新经预检的演出附件，通用谱面写入 API 不作捷径。手摆标题、关键帧、生成器公开参数和单次覆写不作为首版门槛。后续可视化应由作者文档持有稳定 ID／树／轨道及编辑历史，编译为只读预览或发布产物：[播放文档](<../shared/Storyboard/StoryboardDocument.cs#L146-L164>)虽公开素材、裁片、背景和视频，根对象、片段、HUD 声明的解析树仍在内部，逐帧 draw list 也不包含完整对象树、关键帧或源码注释。不要反向扫描播放帧来拼场景树；若需导入手写 UVSB，应单独约定源位置及往返保真。播放生成物不保证能从 PNG 还原可编辑文字、从扁平生成稿反推作者代码，`BuildResult` 也不保证保存失败任务的源码。要开放实际覆盖写，仍需有迟到任务和两个进程异写的回归；本地 C++ 作者入口仍只用于可信输入。
