@@ -1,0 +1,43 @@
+{
+  "name": "storyboard-ide",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Dynamite Universe · Storyboard",
+  "main": "dist/main.cjs",
+  "type": "module",
+  "scripts": {
+    "build": "dotnet build bridge -c Release -o dist/bridge --nologo && dotnet build author -c Release -o dist/author --nologo && tsc --noEmit && node build.mjs",
+    "start": "npm run build && node prepare-stage.mjs && electron .",
+    "showcase": "npm run build && node prepare-stage.mjs --required && electron . --stage-demo",
+    "record:stage": "npm run build && node prepare-stage.mjs --required && electron . --record-demo && node demo/encode.mjs",
+    "test:stage": "npm run build && node prepare-stage.mjs --required && node tests/stage.mjs && electron . --native-smoke-test",
+    "test": "npm run build && node --test tests/*.test.mjs && electron . --smoke-test"
+  },
+  "engines": {
+    "node": ">=22.14"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/legacy-modes": "6.5.5",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/merge": "6.13.0",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@lezer/highlight": "1.2.5",
+    "lucide-react": "1.91.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.7.0",
+    "esbuild": "0.28.2",
+    "pngjs": "7.0.0",
+    "typescript": "5.9.3"
+  }
+}

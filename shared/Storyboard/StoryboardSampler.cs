@@ -8,6 +8,8 @@ namespace DynamiteUniverse.Shared.Storyboard;
 public sealed class StoryboardSampler
 {
     private readonly SamplerRoot[] _roots;
+    internal ReadOnlySpan<SamplerRoot> InspectionRoots => _roots;
+    internal ReadOnlySpan<SamplerHudWindow[]?> InspectionHud => _hud;
     private readonly SamplerHudWindow[]?[] _hud;
     private readonly IReadOnlyDictionary<string, string> _assetPaths;
     private readonly List<StoryboardClipRect> _clips;

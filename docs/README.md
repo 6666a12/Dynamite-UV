@@ -7,6 +7,7 @@
 | 要查什么 | 入口 |
 | --- | --- |
 | 游戏会话、加载与帧顺序 | [运行时架构](<runtime-architecture.md>) |
+| 本体触屏操作、美术基线、材质反馈与首页方向 | [本体界面设计](<game-ui.md>) |
 | 判定、计分、Legacy 与 Mixer | [玩法规格](<gameplay-spec.md>) · [Mixer 接触与宽限](<mixer-receiver.md>) · [原版研究证据](<original-judgement-analysis.md>) |
 | 严格谱包、曲线与 Note 运动 | [冻结 v2 规格](<chart-format-v2.md>) · [v2.1](<chart-format-v2.1.md>) · [v3 积分流速与 Note 运动](<chart-format-v3.md>) · [v2 Schema 与 golden pack](<../schemas/chart-format-v2/>) |
 | 固定舞台的坐标与由来 | [像素标定](<pixel-calibration.md>) · [视频测量依据](<video-geometry-analysis.md>) |
@@ -24,12 +25,15 @@
 
 ### Storyboard IDE 设计资料
 
-独立 IDE 尚未实现。先读[决策摘要](<storyboard-ide-decisions.md>)，按需查下表。
+独立 IDE 已有 [Windows 开发版](<../storyboard-ide/README.md>)。接手先读[决策摘要](<storyboard-ide-decisions.md>)，按需查下表。
+
+阶段状态与未完成事项集中见[Storyboard IDE 路线总览](<storyboard-ide-roadmap.md>)。
 
 | 主题 | 设计与调研 |
 | --- | --- |
 | 工作区和交付 | [打开、生成、写包与导出](<storyboard-ide-implementation.md>) · [会话、候选与 Git](<storyboard-ide-sessions.md>) · [个人库与 Web 预览](<storyboard-ide-library.md>) |
 | 作者交互 | [专业工作区与短方法](<storyboard-editor-plan.md>) · [循环、溯源、版本对照](<storyboard-ide-creative-review.md>) · [早期原型](<ui-mock/storyboard-ide.html>) |
+| IDE 插件调研 | [已接入的创作工具、署名笔记、后续功能与自定义扩展清单](<storyboard-ide-plugin-research.md>) |
 | Agent | [运行时组合](<storyboard-ide-harness.md>) · [19 个工具与长结果](<storyboard-ide-tools.md>) · [系统提示词与 Skills](<storyboard-ide-prompt.md>) · [开源对照与评估](<storyboard-ide-prompt-research.md>) |
 | 制作与渲染 | [文字效果](<storyboard-typography-plan.md>) · [Shader 设备端编译](<storyboard-ide-shader.md>) · [3D 烘焙与实时分工](<storyboard-ide-3d.md#bake>) |
 

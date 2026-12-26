@@ -221,6 +221,13 @@ public sealed class GameplayHud
 
         public void CompleteProgress() => _progress.Complete();
         public void PulsePause() => _header.PulsePause();
+        /// <summary>A preview seek changes displayed counts without replaying a judgement.</summary>
+        public void ClearPreviewFlashes()
+        {
+            _flashTimer = 0;
+            _judgeFlash.Modulate = new Color(1, 1, 1, 0);
+            _header.ClearPreviewFlashes();
+        }
 
         public void FlashJudge(string text, bool enabled)
 	{

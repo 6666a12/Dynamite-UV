@@ -1,6 +1,6 @@
 # Storyboard IDE · 从一段副歌开始
 
-专业工作区交互提案。循环试听和画面溯源的优先级待定，参见[首版范围](<storyboard-ide-implementation.md>)。
+专业工作区交互提案。[当前开发版](<../storyboard-ide/README.md#选段与对照>)已接入选段循环、标记、录音区间笔记和会话内 A/B 对照。可在同一时间点切换合成、演出与谱面，检查音符可读性。原生检查能从对象回到当前匹配的源码行，自动分析仍为提案，参见[首版范围](<storyboard-ide-implementation.md>)。
 
 ## 八小节接力
 

@@ -8,6 +8,7 @@
 | --- | --- |
 | `client/` | Godot 游戏场景、UI、输入、音频和运行适配 |
 | `editor/` | Windows Avalonia Shell 与独立 Godot 原生舞台；不引用 client |
+| `storyboard-ide/` | 独立 Electron 工作区、React 界面、作者工程管理、本地 .NET 预览服务、Roslyn 分析与单次生成进程。运行见[开发说明](<../storyboard-ide/README.md>) |
 | `shared/` | 不依赖 Godot 的谱面格式、精确时间、判定、计分、成绩身份和安全包读写 |
 | `presentation/` | 游戏和编辑器舞台共用的 Godot 展示组件及音频适配；不读取两端应用会话或设置 |
 | `tools/chart-editor-core/` | 编辑器文档、命令、时间/画布模型和作者工作流核心 |
@@ -21,6 +22,10 @@
 client                → presentation + shared
 editor（Godot 舞台）  → presentation + chart-editor-core + shared
 editor/shell           → chart-editor-core + shared
+storyboard-ide/bridge  → shared
+storyboard-ide/stage   → presentation + chart-editor-core + shared，链接 editor 的 EditorAutoPreview 和 EditorPathBodyHit
+storyboard-ide/author  → shared + storyboard-sdk + .NET SDK Roslyn
+storyboard-ide/bridge 与 author 共同链接 storyboard-ide/src/locales/Messages.cs，嵌入界面语言资源
 presentation、chart-editor-core、server → shared
 core-tests、chart-tool → shared
 chart-editor-tests     → chart-editor-core + shared
@@ -28,6 +33,8 @@ server-tests           → server
 ```
 
 游戏通过 HTTP 调用服务端，不引用服务端程序集。Shell 通过 HWND 嵌入 Godot 舞台；JSON-lines IPC 将谱面快照与播放命令发给舞台，把舞台编辑意图和预览状态回传给 Shell。两端没有程序集引用。测试另有受控源码链接，具体项目边界由[结构策略](<../tools/architecture/README.md>)维护。
+
+Storyboard IDE 通过标准输入和输出驱动独立 [Godot 子窗口](<../storyboard-ide/stage/>)。Electron 负责录音时钟、遮挡和窗口生命周期。舞台使用当前差分快照，无需引用 client 或打开原谱包。
 
 旧 Godot 编辑器外壳、旧画布模型和旧 Penpot Editor 页面已退役，不作为当前模块或新功能落点。外层 `server/` C++ 起步骨架、引擎、录像、截图、`design/`、`.tmp/` 与 `builds/` 是研究或本地产物，不属于产品发布内容。
 

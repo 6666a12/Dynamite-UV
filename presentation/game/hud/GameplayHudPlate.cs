@@ -61,6 +61,10 @@ public partial class GameplayHudPlate : Control
         if (Activated is not null) _light.Trigger(Motion()); // pause uses full confirmation peak
         QueueRedraw();
     }
+    internal void ClearPreviewFlash()
+    {
+        if (_light.Advance(0, UiMotionMode.Off, 0.24)) QueueRedraw();
+    }
     public override void _Process(double delta)
     {
         if (_light.Advance(delta, Motion(), Activated is null ? 0.24 : 0.32)) QueueRedraw();

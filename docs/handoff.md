@@ -4,6 +4,7 @@
 
 ## 1. 必须遵守的约束
 
+- 游戏本体固定以移动端触屏为首要目标。接手本体工作先看[触屏约束](<../AGENTS.md#game-touch-contract>)和[本体界面设计](<game-ui.md>)。
 - 项目是 clean-room 社区音游。Public 不得含原版素材或谱面；整个 `client/testdata/` 仅限受控开发/Internal。Public 必须按[发布流程](<releasing.md>)从干净工作树导出并通过最终验包；Internal 也须验包，不得公开分发。
 - 游戏和 Windows 制谱器是独立项目。游戏与舞台使用 Godot 4.7.1 Mono、C#、.NET 9；Avalonia Shell 和服务端使用 .NET 10。制谱器主线为 `editor/shell` + Godot 原生舞台，不引用 client。
 - 游玩画布固定 1920×1080，使用 `canvas_items` 等比缩放黑边。改几何数值前查[玩法规格](<gameplay-spec.md>)、[像素标定](<pixel-calibration.md>)和[视频测量依据](<video-geometry-analysis.md>)。
@@ -33,7 +34,7 @@ Avalonia Shell 已接本地目录包的新建、打开、保存、差分管理�
 
 单面舞台按游戏几何映射，推荐位置 `[0,5]` 之外仍可编辑。对照截图时需匹配差分、视图、小节高度和播放头。不要关闭用户正在编辑的窗口或向其发送输入。
 
-尚未实现内置音频分析台和 Agent；没有公开第三方插件 API。Windows 固定测试包身份与覆盖范围见[验证记录](<verification.md#当前-windows-编辑器测试包基线>)。能力边界、快捷键、文件规则及视频导出说明集中在[制谱器专题](<dyna-maker-uv.md>)。
+Agent 与内置音频分析台尚未实现，当前 Agent 阶段、已定方向、方案状态和未完成事项见[路线总览](<storyboard-ide-roadmap.md>)。没有公开第三方插件 API。Windows 固定测试包身份与覆盖范围见[验证记录](<verification.md#当前-windows-编辑器测试包基线>)。能力边界、快捷键、文件规则及视频导出说明集中在[制谱器专题](<dyna-maker-uv.md>)。
 
 ### 2.4 网络服务
 
@@ -60,7 +61,7 @@ Avalonia Shell 已接本地目录包的新建、打开、保存、差分管理�
 
 - 网络发布审查 [H2/H4](<network-services-phase1.md#暂缓的发布审查>)暂缓、未排期；当前协议保持不变。
 - Mixer 是否增加尾判是玩法决策。低端设备性能和 UI 每帧分配优化由用户暂缓，不自动启动专项。
-- Storyboard 已接 Editor／Internal 本地演出、Windows 单轨视频、[材质与 3D](<storyboard-stage.md>)、双语言 SDK 和 Godot 校验。[收尾审查的七项问题](<storyboard-wiring-audit.md#review-20261215>)已修复。独立 IDE 尚未开工，接手先读[决策摘要](<storyboard-ide-decisions.md>)。P1 暂缓，商店、Public 和 DynaMaker 正式录制未接入。
+- Storyboard 已接 Editor／Internal 本地演出、Windows 单轨视频、[材质与 3D](<storyboard-stage.md>)、双语言 SDK 和 Godot 校验。[收尾审查的七项问题](<storyboard-wiring-audit.md#review-20261215>)已修复。[独立 IDE 开发版](<../storyboard-ide/README.md>)有双工作区、只读谱包、Godot 合成／演出／谱面预览、原生拾取与截图、Shader、3D、静音 MP4、UVSB 草稿、单差分作者工程和 C# 生成与诊断。仅运行可信生成器，单独运行 npm 测试。接手先读[决策摘要](<storyboard-ide-decisions.md>)。P1 暂缓，商店、Public 和 DynaMaker 正式录制未接入。
 - 原生对象磁吸因坐标偏差停用；不要恢复旧开启偏好。封面制作和 BPM 导入是内置工具，不代表开放插件 API。
 - Android 本轮未测新版首页触屏、试听切换、后续 HUD 调整和联网流程。Mixer 暂停恢复、多指取消/失焦、多屏/DPI、长谱性能及更广环境播放仍需专项。
 

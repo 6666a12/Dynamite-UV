@@ -65,6 +65,10 @@ public sealed class GameplayHudHeader
         if (minimal) _bleed.Visible = false;
     }
     public void PulsePause() => _pause.Pulse();
+    internal void ClearPreviewFlashes()
+    {
+        foreach (var plate in _plates) plate.ClearPreviewFlash();
+    }
     public void Update(GameplayHudSnapshot s)
     {
         UpdateCount(0, s.CountPerfect, "PERFECT", 0);

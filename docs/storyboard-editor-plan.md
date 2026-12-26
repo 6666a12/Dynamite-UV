@@ -4,6 +4,8 @@
 
 ## 专业工作区参考
 
+[独立 IDE 开发版](<../storyboard-ide/README.md#检查对象>)已接场景与代码结构、Ctrl+Shift+C 舞台拾取、属性读数、临时隐藏与独显。对象来源沿 SDK 的生成行映射回 C#，关联只在相应版本匹配时可用。可视化改写、Agent 差异审阅仍属后续方向。
+
 [HTML 原型](<ui-mock/storyboard-ide.html>)只模拟代码编辑、会话、差异审阅和预览切换，不读写真实工程。可从左下角加载错误样例。布局参考 [VS Code](https://code.visualstudio.com/docs/editing/getting-started/userinterface) 和 [Codex 扩展](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt)。逐文件审阅供需要检查实现的作者使用。
 
 - 文件树、代码标签、问题和输出面板构成专业主界面。演出预览可单独打开或分栏，注明包内绑定或生成版本。对话可引用源码、选区、差分和诊断。

@@ -19,7 +19,11 @@ internal sealed class EditorAutoPreview
     private readonly HashSet<int> _finished = new();
     public IReadOnlyList<NoteView> ActiveViews => _renderer.ActiveViews;
 
-    public EditorAutoPreview(Node2D root) => _root = root;
+    public EditorAutoPreview(Node2D root, bool mirror = false)
+    {
+        _root = root;
+        _appearance.MirrorEnabled = mirror;
+    }
 
     public void Reset(V2RuntimeAdapterResult chart, double second, double speed)
     {
@@ -163,7 +167,7 @@ internal sealed class EditorAutoPreview
     {
         public int TimingOffsetMs => 0;
         public double FallSpeedMultiplier { get; set; } = 1;
-        public bool MirrorEnabled => false;
+        public bool MirrorEnabled { get; set; }
         public float NoteBrightnessScale => 1.3f;
         public float FlashIntensityScale => 1;
         public int HitResidualMs => 300;

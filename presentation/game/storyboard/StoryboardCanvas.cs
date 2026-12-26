@@ -24,6 +24,10 @@ public partial class StoryboardCanvas : Node2D
     private readonly StoryboardParticleGlowDrawing _particleGlow = new();
     private readonly StoryboardSampler _sampler;
     private readonly StoryboardStageDrawing? _stage;
+    /// <summary>Read the current transparent world viewport for editor hit testing, after FramePostDraw.</summary>
+    public Texture2D? WorldTexture(int index) =>
+        _items[index].StageSample is { Stage.IsWorld: true } sample ? StageTexture(sample) : null;
+
     internal Texture2D? StageTexture(StoryboardStageSample sample) => _stage?.Resolve(sample);
     private readonly bool _batchSprites;
     private Mesh? _spriteQuad;
@@ -85,11 +89,39 @@ public partial class StoryboardCanvas : Node2D
 
     public bool PrimeStages() => _released || _stage == null || _stage.Prime(this, _sampler);
 
-    public void Sample(double time)
+    private int[]? _excluded;
+
+    public void Sample(double time) => Sample(time, null);
+
+    // Indices refer to the complete ordered sample. Compact each filter's subtree
+    // before submitting runs so its input range never absorbs a following sibling.
+    public void Sample(double time, int[]? excluded)
     {
-        if (_released || time == _sampleTime) return;
+        if (_released || time == _sampleTime && _excluded.AsSpan().SequenceEqual(excluded)) return;
+        _excluded = excluded;
         _sampleTime = time;
         _sampler.Sample(time, _items);
+        if (excluded is { Length: > 0 })
+        {
+            int write = 0, skip = 0;
+            void Copy(int first, int end)
+            {
+                for (int i = first; i < end; i++)
+                {
+                    var item = _items[i];
+                    var keep = skip == excluded.Length || excluded[skip] != i;
+                    if (!keep) skip++;
+                    var slot = write;
+                    if (keep) _items[write++] = item;
+                    if (item.FilterChildCount == 0) continue;
+                    Copy(i + 1, i + 1 + item.FilterChildCount);
+                    if (keep) _items[slot] = item with { FilterChildCount = write - slot - 1 };
+                    i += item.FilterChildCount;
+                }
+            }
+            Copy(0, _items.Count);
+            _items.RemoveRange(write, _items.Count - write);
+        }
         SpriteBatches = 0;
         DrawRuns = SubmitRange(this, _runs, DrawRuns, 0, _items.Count);
         _stage?.EndSample();

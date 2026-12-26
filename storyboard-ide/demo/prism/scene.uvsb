@@ -1,0 +1,43 @@
+storyboard 0
+backdrop mode="replace" color="#071321"
+video-asset "sky" file="aurora.mp4"
+video "dawn" use="sky" at=0 until=10000
+video "noon" use="sky" at=10000 until=20000
+video "dusk" use="sky" at=20000 until=30000
+
+shape "Halo" kind="rect" width=840 height=840 clock="bar" {
+    active from="0" until="16"
+    base "position.x" 960
+    base "position.y" 425
+    material "ripple" shader="halo.gdshader" {
+        track "u.phase" {
+            key at="0" value=0
+            key at="2" value=1
+            key at="4" value=3
+            key at="8" value=4
+            key at="16" value=10
+        }
+    }
+}
+
+shape "Prism" kind="rect" width=400 height=400 clock="bar" order=1 {
+    active from="0" until="16"
+    base "position.x" 960
+    base "position.y" 425
+    scene3d {
+        camera "lens" { base "z" 3.3 }
+        box "ice" shader="ice.gdshader" {
+            base "sx" 1.94
+            base "sy" 1.94
+            base "sz" 1.94
+            base "rx" 35
+            base "rz" 45
+            track "ry" {
+                key at="0" value=0
+                key at="1" value=90
+                key at="3" value=180
+                key at="16" value=1440
+            }
+        }
+    }
+}

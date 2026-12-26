@@ -1,0 +1,26 @@
+config_version=5
+
+[application]
+config/name="Storyboard IDE Stage"
+run/main_scene="res://Stage.tscn"
+config/features=PackedStringArray("4.7", "C#", "Mobile")
+boot_splash/show_image=false
+
+[display]
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/window_width_override=960
+window/size/window_height_override=540
+window/size/borderless=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[dotnet]
+project/assembly_name="StoryboardStage"
+
+[gui]
+theme/default_font_multichannel_signed_distance_field=true
+
+[rendering]
+renderer/rendering_method="mobile"
+environment/defaults/default_clear_color=Color(0.035, 0.043, 0.07, 1)

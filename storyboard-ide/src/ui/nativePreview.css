@@ -1,0 +1,191 @@
+.stage.native #stage:not([data-resizing]):not([data-surface]) {
+  visibility: hidden;
+}
+.stage.native #stage[data-resizing] {
+  will-change: transform;
+}
+main:has(#stage[data-preparing]) .splitter:active::after {
+  animation: waitingForStage 0.6s 0.2s alternate infinite;
+}
+@keyframes waitingForStage {
+  to {
+    opacity: 0.35;
+  }
+}
+.stageViewport {
+  width: min(100cqw, 177.77778cqh);
+  aspect-ratio: 16/9;
+  overflow: hidden;
+  position: relative;
+  touch-action: none;
+}
+.stageTransform,
+.stageGuides,
+.stageTransform .pickLayer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.stageGuides {
+  pointer-events: none;
+  stroke-width: 2px;
+}
+.stageTransform #stage {
+  width: 100%;
+  height: 100%;
+}
+.stageGroup,
+.stageActions,
+#stageMetrics {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.stageGroup {
+  background: #0d1217;
+  border-radius: 4px;
+}
+.stageActions {
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.stageSettings {
+  max-height: 145px;
+  flex-shrink: 0;
+  overflow: auto;
+}
+.stageSettings .stageActions button {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.stageGroup #stageFit {
+  min-width: 42px;
+}
+#stageMetrics {
+  font:
+    12px Consolas,
+    "Microsoft YaHei UI",
+    monospace;
+  justify-content: center;
+  color: #a1cbda;
+  min-height: 24px;
+  background: #11181d;
+  flex-wrap: wrap;
+}
+.stageControls,
+.stageSettings,
+.stageSettings label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.stageControls select {
+  background: #151c22;
+  color: var(--accent);
+  font:
+    12px "Segoe UI",
+    "Microsoft YaHei UI";
+  border: 1px solid #304451;
+  border-radius: 4px;
+  padding: 3px 4px;
+}
+.stageControls[data-stage="sketch"] select {
+  color: #adc1cc;
+}
+.stageControls[data-stage="loading"] select {
+  cursor: progress;
+  border-color: var(--accent);
+}
+.stageControls button,
+.stageSettings button {
+  padding: 0 4px;
+  height: 24px;
+}
+.stageSettings {
+  flex-wrap: wrap;
+  padding: 4px 12px;
+  gap: 4px 10px;
+  color: var(--muted);
+  background: #12181e;
+  font-size: 11px;
+  border-block: 1px solid var(--line);
+}
+.stageSettings label {
+  font-variant-numeric: tabular-nums;
+}
+.stageSettings label input {
+  width: 65px;
+  accent-color: var(--accent);
+}
+.stageSettings span {
+  flex: 1 1 auto;
+}
+.stageSettings small {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.stageSettings button[aria-pressed="true"],
+.stageControls button[aria-pressed="true"] {
+  background: #253743;
+}
+.stageSettings svg,
+.stageControls svg {
+  width: 14px;
+  height: 14px;
+}
+footer .warning {
+  position: static;
+  max-width: 32%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 2px 6px;
+  font:
+    12px "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+}
+@container viewer (max-width:510px) {
+  .toolbar .stageControls {
+    gap: 0;
+  }
+  .toolbar #previewMode {
+    padding: 3px 1px;
+    max-width: 78px;
+  }
+  .toolbar > svg,
+  .toolbar > .tag {
+    display: none;
+  }
+}
+@container viewer (max-width:405px) {
+  .toolbar strong {
+    display: none;
+  }
+  .toolbar #chart {
+    max-width: 65px;
+    min-width: 40px;
+  }
+  .toolbar #pick {
+    font-size: 0;
+    gap: 0;
+  }
+  .toolbar #pick svg {
+    width: 15px;
+  }
+  .toolbar #pin {
+    max-width: 48px;
+    overflow: hidden;
+  }
+  .toolbar .versions button {
+    padding-inline: 4px;
+  }
+  .stageSettings {
+    max-height: 96px;
+    overflow: auto;
+  }
+}

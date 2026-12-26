@@ -1,0 +1,17 @@
+<Project Sdk="Godot.NET.Sdk/4.7.1">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../presentation/DynamiteUniverse.Presentation.csproj" />
+    <ProjectReference Include="../../tools/chart-editor-core/ChartEditor.Core.csproj" />
+    <Compile Include="../../client/scripts/game/storyboard_video/StoryboardFfmpeg.cs" Link="Preview/StoryboardFfmpeg.cs" />
+    <Compile Include="../../client/scripts/game/storyboard_video/StoryboardVideoDecoder.cs" Link="Preview/StoryboardVideoDecoder.cs" />
+    <Compile Include="../../editor/scripts/stage/EditorAutoPreview.cs" Link="Preview/EditorAutoPreview.cs" />
+    <Compile Include="../../editor/scripts/stage/EditorPathBodyHit.cs" Link="Preview/EditorPathBodyHit.cs" />
+  </ItemGroup>
+</Project>

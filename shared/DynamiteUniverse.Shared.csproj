@@ -9,6 +9,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="DynamiteUniverse" />
     <InternalsVisibleTo Include="DynamiteUniverse.Storyboard.Sdk" />
+    <InternalsVisibleTo Include="StoryboardIde.Bridge" />
     <InternalsVisibleTo Include="ChartEditorTests" />
     <InternalsVisibleTo Include="CoreTests" />
   </ItemGroup>

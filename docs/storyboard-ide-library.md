@@ -53,6 +53,8 @@ RelayLight/
 
 ## 资源库预览与舞台选择
 
+Windows IDE 已选择 [Electron 内嵌 Godot](<../storyboard-ide/README.md#预览范围>)，独立舞台与内嵌流程均有[自动化回归](<verification.md#storyboard-ide-desktop>)。原生舞台使用当前差分，资源库演示谱和网页方案仍属提案。
+
 收藏时用合成谱面生成独立可播放数据。浏览时直接播放，标示预览对应的版本。未提供演示的资源先展示说明和封面。
 
 | 场景 | 建议行为 |
@@ -68,7 +70,7 @@ RelayLight/
 
 | 路线 | 收益 | 需要承担的工作 |
 | --- | --- | --- |
-| 桌面 React 外壳 + 原生 Godot 舞台 | 沿用游戏 C# 绘制和采样，适合真实合成与 Agent 取帧 | 独立窗口最容易试验。正式内嵌需验证焦点、DPI、遮挡、弹窗与跨工作区切换。浏览器无法直接启动此舞台。 |
+| 桌面 React 外壳 + 原生 Godot 舞台 | 沿用游戏 C# 绘制和采样，适合真实合成与 Agent 取帧 | 已测内嵌分栏缩放、弹窗遮挡和工作区切换，跨屏 DPI 与可见窗口焦点仍待验证。浏览器无法直接启动此舞台。 |
 | React + TypeScript 完整实现 | 浏览器直接运行，部署简单 | 维护第二套 UVSB 解析、拍时钟、粒子和绘制逻辑，持续做一致性测试。 |
 | React + .NET WebAssembly 采样 + TypeScript/WebGL 2 绘制 | 保留现有 C# 动画求值，舞台能放入网页画布 | 参考 [.NET 的浏览器互操作](https://learn.microsoft.com/aspnet/core/client-side/dotnet-interop/wasm-browser-app)。需实测下载及启动成本、兼容性、每帧数据传输和视觉一致性。优先试批量数值缓冲，避免逐对象交互和每帧 JSON。 |
 

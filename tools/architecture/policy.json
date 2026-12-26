@@ -1,5 +1,9 @@
 {
   "source_roots": [
+    "storyboard-ide/stage",
+    "storyboard-ide/src/locales",
+    "storyboard-ide/author",
+    "storyboard-ide/bridge",
     "client/scripts",
     "editor/scripts",
     "editor/shell",
@@ -19,6 +23,9 @@
     "tools/storyboard-sdk-cpp/examples"
   ],
   "pure_roots": [
+    "storyboard-ide/src/locales",
+    "storyboard-ide/author",
+    "storyboard-ide/bridge",
     "shared",
     "tools/chart-editor-core",
     "tools/storyboard-tool",
@@ -250,6 +257,21 @@
     "tools/storyboard-sdk-cpp/examples/omega-protocol/verification/OmegaProbe.csproj": {
       "references": ["../../../../../shared/DynamiteUniverse.Shared.csproj"],
       "source_links": [],
+      "packages": []
+    },
+    "storyboard-ide/stage/StoryboardStage.csproj": {
+      "references": ["../../presentation/DynamiteUniverse.Presentation.csproj", "../../tools/chart-editor-core/ChartEditor.Core.csproj"],
+      "source_links": ["../../client/scripts/game/storyboard_video/StoryboardFfmpeg.cs", "../../client/scripts/game/storyboard_video/StoryboardVideoDecoder.cs", "../../editor/scripts/stage/EditorAutoPreview.cs", "../../editor/scripts/stage/EditorPathBodyHit.cs"],
+      "packages": []
+    },
+    "storyboard-ide/author/StoryboardIde.Author.csproj": {
+      "references": ["../../shared/DynamiteUniverse.Shared.csproj", "../../tools/storyboard-sdk/StoryboardSdk.csproj"],
+      "source_links": ["../src/locales/Messages.cs"],
+      "packages": []
+    },
+    "storyboard-ide/bridge/StoryboardIde.Bridge.csproj": {
+      "references": ["../../shared/DynamiteUniverse.Shared.csproj"],
+      "source_links": ["../src/locales/Messages.cs"],
       "packages": []
     },
     "tools/storyboard-tool/StoryboardTool.csproj": {

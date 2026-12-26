@@ -1,0 +1,39 @@
+storyboard 0
+backdrop mode="replace" color="#06101E"
+asset "lake" file="lake.png"
+asset "orbit" file="orbit.png"
+asset "stars" file="stars.png"
+
+sprite "landscape" asset="lake" clock="bar" order=-10 {
+    active from="0" until="16"
+    base "position.x" 960
+    base "position.y" 540
+}
+
+sprite "celestial" asset="orbit" clock="bar" {
+    active from="0" until="16"
+    base "position.x" 960
+    base "position.y" 425
+    base "blend" "add"
+    track "rotation" {
+        key at="0" value=-26
+        key at="16" value=56
+    }
+    track "opacity" {
+        key at="0" value=0.85
+        key at="4" value=0.5
+        key at="8" value=1
+        key at="12" value=0.6
+        key at="16" value=0.85
+    }
+}
+
+sprite "dust" asset="stars" clock="media-ms" {
+    active from=0 until=32000
+    base "position.x" 960
+    base "blend" "add"
+    track "position.y" {
+        key at=0 value=540
+        key at=32000 value=360
+    }
+}

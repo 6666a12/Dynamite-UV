@@ -17,12 +17,16 @@ public static class StoryboardBuild
     private const string ScriptName = "scene.uvsb";
 
     public static BuildResult Run(BuildRequest request, StoryboardGenerator generator, CancellationToken cancellationToken = default) =>
+        RunWithSources(request, generator, null, cancellationToken);
+
+    internal static BuildResult RunWithSources(BuildRequest request, StoryboardGenerator generator,
+        Action<IReadOnlyDictionary<int, SourceCall>>? sources, CancellationToken cancellationToken = default) =>
         RunCore(request, generator, context =>
         {
             var scene = new SceneBuilder(context.Assets);
             generator(context, scene);
             return scene.Serialize;
-        }, cancellationToken);
+        }, cancellationToken, sources);
 
     // The C++ entrance hands us finished UVSB, not a scene builder callback.
     internal static BuildResult RunSource(BuildRequest request, Func<BuildContext, string> author, CancellationToken cancellationToken) =>
@@ -33,7 +37,7 @@ public static class StoryboardBuild
         }, cancellationToken);
 
     private static BuildResult RunCore(BuildRequest request, Delegate generator, Func<BuildContext, Func<BuildSource>> generate,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action<IReadOnlyDictionary<int, SourceCall>>? sources = null)
     {
         string? staging = null;
         string? snapshots = null;
@@ -89,6 +93,7 @@ public static class StoryboardBuild
 
             phase = BuildPhase.Serialize;
             var (text, calls) = finish();
+            if (calls != null) sources?.Invoke(calls);
             phase = BuildPhase.SourceCheck;
             var scriptRelativePath = chart is null ? ScriptName : "storyboard/" + ScriptName;
             cancellationToken.ThrowIfCancellationRequested();

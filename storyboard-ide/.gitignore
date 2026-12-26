@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.test/
+stage/assets/
+stage/shaders/
+stage/*.sln
