@@ -1,6 +1,6 @@
 # Storyboard Agent 的系统提示词与 Skills
 
-供评审的产品设计稿，尚未接入运行时。产品决定见[讨论记录](<storyboard-ide-decisions.md>)。第一段代码块是常驻指令，后面的条件说明和样例供宿主设计者阅读。选取依据见[开源实现对照与评估办法](<storyboard-ide-prompt-research.md>)。
+供评审的产品设计稿，尚未接入运行时。产品决定见[讨论记录](<storyboard-ide-decisions.md>)。第一段代码块是常驻指令，后面的条件说明和样例供宿主设计者阅读。选取依据见[开源实现对照与评估办法](<archive/reports/2026-12-14-storyboard-prompt-research.md>)。
 
 ## 二稿系统提示词
 

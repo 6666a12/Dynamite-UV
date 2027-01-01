@@ -1,6 +1,6 @@
 # Storyboard IDE · Agent 运行时组合建议
 
-2026-12-14 讨论稿。沿用[已经确认的产品方向](<storyboard-ide-decisions.md>)。下文是技术选择建议，尚未引入正式依赖。实验条件、结果和限制见[验证记录](<verification.md#harness-probe>)。
+2026-12-14 讨论稿。沿用[已经确认的产品方向](<storyboard-ide-decisions.md>)。下文是技术选择建议，尚未引入正式依赖。实验条件、结果和限制见[验证记录](<archive/reports/2026-12-14-storyboard-probes.md#harness-probe>)。
 
 ## 建议先组合哪些部分
 

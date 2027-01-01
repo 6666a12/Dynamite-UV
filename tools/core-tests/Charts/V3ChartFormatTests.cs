@@ -82,7 +82,9 @@ internal static class V3ChartFormatTests
             "/notesCenter/0/speedKeys/0/value");
         Reject(j => j["notesCenter"]![0]!["speedKeys"]![0]!["value"] = -0.1234,
             "/notesCenter/0/speedKeys/0/value");
-        Check(V2JsonDecoder.DecodeChart(source.Replace("\"value\": -1,\n      \"curveToNext\": \"hold\"", "\"value\": -0.001,\n      \"curveToNext\": \"hold\"", StringComparison.Ordinal)).ScrollSpeeds[0].Value == -0.001,
+        var minimumSpeed = JsonNode.Parse(source)!;
+        minimumSpeed["scrollSpeeds"]![0]!["value"] = -0.001;
+        Check(V2JsonDecoder.DecodeChart(minimumSpeed.ToJsonString()).ScrollSpeeds[0].Value == -0.001,
             "v3 accepts the minimum nonzero thousandth speed");
         Check(V2JsonDecoder.DecodeChart(source).ScrollSpeeds[1].Value == 0,
             "v3 retains the exact zero-speed stop value");

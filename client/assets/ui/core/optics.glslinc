@@ -1,0 +1,156 @@
+// DU optical materials, adapted from v4.6. Coordinates are local Z towards the lens.
+vec3 shadowPosition(vec3 p){
+ vec3 l=normalize(vec3(-4.,5.,8.));
+ vec3 h=normalize(cross(vec3(0.,1.,0.),l));
+ return vec3(dot(h,p),dot(cross(l,h),p),-dot(l,p))/14.;
+}
+float keyLight(vec3 P,vec3 normal){
+ vec3 c=.5+.5*shadowPosition(P+normal*.028);
+ c.z-=.00047;
+ vec2 a=vec2(.0017,.0038);
+ if(passes<4)return texture(shade,c);
+ return dot(vec4(texture(shade,c+vec3(a.x,a.y,0.)),
+                 texture(shade,c+vec3(-a.y,a.x,0.)),
+                 texture(shade,c-vec3(a.x,a.y,0.)),
+                 texture(shade,c-vec3(-a.y,a.x,0.))),vec4(.25));
+}
+
+float sq(float v){return v*v;}
+float rect(vec3 R,vec3 D,float rx,float ry,float soft){
+ vec3 dir=normalize(D);
+ vec3 tangent=normalize(cross(dir,vec3(0.,1.,0.)));
+ vec3 up=normalize(cross(tangent,dir));
+ float z=dot(R,dir);
+ vec2 uv=vec2(dot(R,tangent),dot(R,up))/max(.04,z);
+ vec2 a=abs(uv)-vec2(rx,ry);
+ return smoothstep(0.,.3,z)*(1.-smoothstep(-soft,soft,max(a.x,a.y)));
+}
+vec3 studio(vec3 r,float rgh){
+ float b=rgh*.79+.009;
+ vec3 c=mix(vec3(.035,.059,.106),vec3(.36,.44,.54),r.y*.5+.5);
+ c*=.24+.76*smoothstep(-.48,.19,r.z);
+ c+=vec3(1.,1.,1.2)*rect(r,vec3(-4.,5.,7.)-P,.48,.21,b)*2.9;
+ c+=vec3(.65,.81,1.)*rect(r,vec3(5.,1.,4.)-P,.075,.70,b)*3.85;
+ c+=vec3(.72,.9,1.)*rect(r,vec3(-5.,-2.,1.)-P,.049,.46,b)*3.7;
+ c+=palette[8]*rect(r,vec3(-2.,-5.,-4.)-P,.54,.113,b)*2.63;
+ c+=vec3(.99,1.,1.)*rect(r,vec3(4.,-5.,4.)-P,.54,.017,b)*2.73;
+ c+=vec3(1.)*rect(r,vec3(0.,6.,-3.)-P,.54,.042,b)*4.5;
+ return c;
+}
+vec3 tone(vec3 c){
+ return pow(clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.),vec3(.4545));
+}
+// Intersect the actual 24 quartz planes, then reject points outside each triangle.
+// This preserves the inward fold of the belt at oblique angles.
+float exitCut(vec3 origin,vec3 dir,out vec3 normal){
+ float best=50.;normal=vec3(0.);
+ for(int i=0;i<72;i+=3){
+  vec4 eq=cut[i];float speed=dot(dir,eq.xyz);
+  if(speed<.0001)continue;
+  float t=(eq.w-dot(origin,eq.xyz))/speed;
+  if(t<.0002||t>=best)continue;
+  vec4 q=vec4(origin+t*dir,-1.);
+  float u=dot(q,cut[i+1]),v=dot(q,cut[i+2]);
+  if(u<-.0001||v<-.0001||u+v>1.0001)continue;
+  best=t;normal=eq.xyz;
+ }
+ return best;
+}
+vec3 quartz(vec3 V,vec3 n,vec3 b,float nv){
+ mat3 frame=mat3(bones[2]);
+ float s=length(frame[0]);frame/=s;
+ mat3 local=transpose(frame);
+ vec3 pos=local*(P-bones[2][3].xyz)/s;
+ vec3 ray=local*refract(-V,n,1./ior);
+ float f0=sq((ior-1.)/(ior+1.));
+ float front=f0+(1.-f0)*pow(1.-nv,5.);
+ vec3 tint=mix(palette[5],b,.24);
+ vec3 glass=front*studio(reflect(-V,n),.045)*1.57;
+ vec3 path=vec3(1.-front);
+ for(int i=0;i<passes;i++){
+  vec3 normal;
+  float d=exitCut(pos,ray,normal);
+  if(d>10.)break;
+  // Thin light source running down the spindle. Per-facet ray distance gives
+  // a narrow core with broken copies on internally reflecting faces.
+  float k=clamp(-dot(pos.xy,ray.xy)/max(.0001,dot(ray.xy,ray.xy)),0.,d);
+  vec3 closest=pos+k*ray;
+  float taper=clamp(1.62-abs(closest.z)*1.94/stoneSize.y,0.,1.);
+  float dist=length(closest.xy)*1.122/stoneSize.x;
+  float shaft=(1.-smoothstep(.11,.215,dist/max(.014,taper)))*taper;
+  float halo=exp(-5.*dist)*taper;
+  float angle=atan(closest.y,closest.x+.00001)-.7*closest.z;
+  float lamella=exp(-sq((dist-.60*taper)*14.))*pow(.5+.5*cos(3.*angle),6.);
+  glass+=path*((.9+pulse*.5)*mix(palette[9],palette[5],.31)*shaft*2.7+mix(palette[8],palette[7],.46)*(halo*.62+lamella*.68));
+  path*=1.-shaft*.95;
+  pos+=ray*d;
+  path*=exp(-d*(.12+(1.-tint)*(.59+(1.-clarity)*1.3)));
+  vec3 outside=refract(ray,-normal,ior);
+  bool canExit=dot(outside,outside)>.1;
+  vec3 outDir=frame*(canExit?outside:reflect(ray,normal));
+  if(canExit){
+   float fr=f0+(1.-f0)*pow(1.-max(0.,dot(normal,outside)),5.);
+   vec3 env=studio(outDir,.055);
+   vec2 uv=gl_FragCoord.xy/size+vec2(1.,-1.)*(outDir.xy+V.xy)*.115;
+   vec4 back=texture(film,clamp(uv,0.,1.));
+   vec3 reflected=mix(env,pow(back.rgb,vec3(2.2)),back.a*.76);
+   glass+=path*reflected*(1.-fr)*1.48;
+   path*=fr;
+  }else{
+   glass+=path*(studio(outDir,.114)*.24+palette[7]*.043);
+  }
+  if(max(max(path.x,path.y),path.z)<.046)break;
+  ray=reflect(ray,normal);
+ }
+ return glass+path*palette[7]*.19+.024*tint;
+}
+void main(){
+ int slot=material%12;
+ bool optic=slot>=5&&slot<=7;
+ vec3 V=normalize(eye-P);
+ vec3 n=normalize(N);
+ if(!gl_FrontFacing)n=-n;
+ vec3 R=reflect(-V,n);
+ vec3 L=normalize(vec3(-4.,6.,8.)-P);
+ vec3 b=palette[slot];
+ float nv=clamp(dot(n,V),0.,1.),f=pow(1.-nv,4.);
+ float radial=clamp(length(P)/5.,0.,1.);
+ float depth=clamp(.7+.083*P.z,.31,1.12);
+ float key=keyLight(P,n);
+ float diffuse=.069+(.155+.49*key)*max(0.,dot(n,L))+.22*max(0.,dot(n,normalize(vec3(.65,-.51,.11))))+.11*n.y;
+ float cavity=.62+.38*abs(dot(normalize(P),n));
+ vec3 color;
+ if(material>=12&&gl_FrontFacing){
+  frag=vec4(tone(quartz(V,n,b,nv)),.962);return;
+ }
+ if(optic){
+  vec3 refr=refract(-V,n,1./ior);
+  vec2 uv=gl_FragCoord.xy/size+vec2(1.,-1.)*refr.xy*(.012+.048*(1.-nv));
+  vec4 through=texture(film,clamp(uv,0.,1.));
+  vec3 back=pow(through.rgb,vec3(2.2));
+  vec3 env=studio(R,.068);
+  float stripe=smoothstep(.4,.67,abs(dot(refr,normalize(vec3(2.,1.,-1.)))));
+  float band=.10+.25*stripe+.08*pow(1.-abs(refr.y),4.);
+  vec3 tint=b*(band+.21*(1.-clarity));
+  if(slot==6)tint*=.62;
+  color=mix(tint,back*(.65+b*.44),.72*through.a*clarity);
+  color+=b*(.38+.12*R.y)*pow(max(0.,1.-abs(dot(refr,R))),3.);
+  color+=env*(.26+f*.84)+.11*f;
+  color+=palette[4]*(.23+.42*stripe)*(.38+.62*key);
+  color+=mix(palette[6],palette[5],.66)*(.13+.39*f)*(.27+.73*max(dot(n,L),0.));
+  color+=palette[8]*pow(max(0.,1.-length(P.xy)*.72),2.3)*(.24+pulse*.095);
+  color*=depth;
+  frag=vec4(tone(color),gl_FrontFacing?.74:.45);return;
+ }
+ float m=material==2?metal:(material==0||material==10?.48:.80);
+ float r=material==2?rough:material==3?.13:.26;
+ vec3 reflection=studio(R,r);
+ vec3 spec=mix(vec3(.063),b,m);
+ color=(b*diffuse*(1.-m*.73)+reflection*(spec+(.94-spec)*f))*depth*(.79+.21*key);
+ color+=.064*palette[5]*pow(max(0.,dot(n,normalize(vec3(-.64,-.48,-.58)))),3.);
+ color+=palette[8]*.15*(1.-radial)*(1.-max(0.,dot(n,normalize(P))));
+ if(material==8||material==9||material==11){
+  color=b*(material==8?1.17+1.3*pulse:material==9?4.:.81+pulse*.56)+reflection*.13;
+ }
+ frag=vec4(tone(color),1.);
+}

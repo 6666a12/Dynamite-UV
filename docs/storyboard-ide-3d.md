@@ -1,6 +1,6 @@
 # Storyboard 3D · 制作端烘焙与实时播放
 
-[舞台说明](<storyboard-stage.md>)给出当前语法、SDK 与渲染限制。[Ensemble](<verification.md#storyboard-ensemble>)已覆盖父子变换、几何体复用、同一 GLB 的独立动作、图片平面和槽材质。下表也列出未来可能采用的制作方法，不能据此推定播放器已支持所有资源。
+[舞台说明](<storyboard-stage.md>)给出当前语法、SDK 与渲染限制。[Ensemble](<archive/reports/2026-11-27-12-15-storyboard-verification.md#storyboard-ensemble>)已覆盖父子变换、几何体复用、同一 GLB 的独立动作、图片平面和槽材质。下表也列出未来可能采用的制作方法，不能据此推定播放器已支持所有资源。
 
 ## 场景与时间
 

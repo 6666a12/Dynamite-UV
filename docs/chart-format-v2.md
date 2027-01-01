@@ -470,7 +470,7 @@ Hold/Mixer 的头、全部路径节点和连接体共用父 Note 倍率；路径
 | --- | --- |
 | `tap` | Began/Press 型四档判定 |
 | `drag` | 接触型四档判定；已有触点经过即可 |
-| `exTap` | Began/Press 型二值判定：窗口与 `tap` 相同；`|Δ| ≤ Good` 为 Perfect，出窗输入为 Miss，无 Great/Good |
+| `exTap` | Began/Press 型二值判定：窗口与 `tap` 相同；`\|Δ\| ≤ Good` 为 Perfect，出窗输入为 Miss，无 Great/Good |
 | `mine` | 危险窗内触碰为 Miss，未触碰安全通过为 Perfect |
 | `barLine` | 纯视觉，不产生主判定、不改变 Combo |
 

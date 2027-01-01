@@ -1,152 +1,65 @@
-# Dynamite Universe 运行时架构
+# 游戏运行时
 
-> 本文描述当前社区客户端的职责边界与重构不变量。它不是玩法规格；判定与布局的权威规则仍见
-> `gameplay-spec.md`、`chart-format-v2.md` 和 `GameplayMain.cs` 顶部的测量注释。
+本页说明场景如何交接数据、判定帧的执行顺序和修改时需要保留的行为。依赖与源码入口见[模块地图](<module-map.md>)，判定与计分见[玩法规格](<gameplay-spec.md>)，页面操作见[本体界面](<game-ui.md>)。
 
-## 1. 分层与依赖方向
+## 场景与会话
 
-```text
-client Godot scenes / UI / gameplay ──► presentation ──► shared
-client services / input / audio ─────────────────────► shared
-editor Godot ──► presentation + chart-editor-core ────► shared
-editor shell ──► chart-editor-core + shared
-editor shell ◄── JSON-lines IPC / Win32 HWND ──► editor Godot
-chart-tool / core tests ─────────────────────────────► shared
-```
+[首页](<../client/scripts/Main.cs>)展开后进入普通选曲或商店。设置可从首页或选曲打开，校准和配色返回设置。演奏、暂停和结算共用游玩场景。返回曲库时恢复浏览状态，同曲重开新建一局。
 
-- `shared/` 不依赖 Godot，拥有谱面模型、legacy/v2 语义、精确时间线、判定计划、判定规则、
-  分数 identity、Gameplay Digest 和确定性 v2 JSON。
-- `client/` 是 Godot 适配层：读取本地包、创建节点和音频播放器、归一化输入、驱动 shared
-  判定、保存用户设置与成绩、展示各场景。
-- `presentation/` 是共用 Godot 视觉程序集：字体、基础 UI、音符外观和舞台。它不引用 client/editor，
-  不读取其全局设置/会话；由调用方传入视觉参数。资源路径保持，两端各自提供资源。
-- `tools/chart-editor-core/` 是纯 C# 的可编辑文档、命令、文档会话、画布投影及草稿模型。
-- `tools/` 与 `tools/chart-editor*` 使用 shared 作为格式和规则来源；客户端不得引用 editor 项目。
+| 状态 | 持有者与生命周期 |
+| --- | --- |
+| 菜单 | [MenuRuntime](<../client/scripts/ui/common/MenuRuntime.cs>)保存本次启动的页面来源、曲库浏览位置、主题资源和在途任务。跨启动偏好由 [MenuPreferences](<../client/scripts/ui/settings/MenuPreferences.cs>) 保存。 |
+| 本机游戏 | [GameSession](<../client/scripts/game/session/GameSession.cs>)持有设置、成绩、曲库、预加载与已提交选择。浏览另一首歌不改写本局选择。 |
+| 联网 | [OnlineSession](<../client/scripts/game/session/OnlineSession.cs>)持有服务器、进程内会话和安装服务。[GameplayOnlineRun](<../client/scripts/game/gameplay/GameplayOnlineRun.cs>)固定本局来源与账号。 |
+| 本局 | [GameplayMain](<../client/scripts/game/GameplayMain.cs>)持有播放、判定引擎、持续状态、结算资格和导航。展示层读取快照，不回写成绩。 |
 
-## 2. 场景与会话流
+[TouchPage](<../client/scripts/ui/common/TouchPage.cs>)负责菜单命中、轻点和拖动互斥、失焦和取消。演奏另用多指输入缓冲。[MenuRuntime](<../client/scripts/ui/common/MenuRuntime.cs>)根据可见页面与转场选择[菜单采样](<game-ui.md#sampling>)，恢复倒数与演奏沿用舞台采样。
 
-```text
-main.tscn ── PLAY ──> song_select.tscn ── START ──> gameplay.tscn
-     ↑                     ↑                         │
-     └──── settings.tscn ──┴──── result / pause ──────┘
-```
+## 从浏览到开局
 
-- 场景文件是轻量入口；`Main`、`SongSelect`、`SettingsScreen` 和 `GameplayMain` 在运行时创建
-  控件。
-- `GameSession` 管本地设置、成绩、曲库、已提交的谱面选择与预加载；`OnlineSession` 单独管理服务器条目、进程内账号会话和安装服务。首页账号入口无需先登录；商店入口要求已登录，首次安装后可定位到选曲页。
-- `SongSelect` 的浏览状态不等于已提交选择；START 才把当前选择交给游玩。预加载使用 `(LibraryId, chartId)`，不把浏览中的另一首歌隐式设为已选。本地显式 v2 谱面重新进入选曲、重选或切差分时重新读取录音；已经就绪的选择到 START、实际游玩和本局重开使用同一份录音与成绩身份，不随外部同名替换改变。
+1. [LibraryVisit 与 LibraryList](<../client/scripts/ui/song_select/LibraryList.cs>)按曲库身份和差分恢复浏览，结合搜索、等级及当前模式的 BEST 过滤。尚未核对身份的差分不能算未玩。[TempoList](<../client/scripts/ui/song_select/TempoList.cs>)按可见区域补充速度信息。
+2. [Audition](<../client/scripts/ui/song_select/Audition.cs>)发起带代次、`LibraryId` 和 `chartId` 的请求。重选或切差分时丢弃过期结果。本地严格谱包重新选择时要重新核对音频，即使文件名相同。录制专用流程使用预检固定的数据。
+3. [SongSelect](<../client/scripts/ui/song_select/SongSelect.cs>)只接受当前包和差分的已准备结果。在 [TransitionDirector](<../client/scripts/ui/transitions/TransitionDirector.cs>) 切场景前提交选择、交接封面并释放菜单模型缓存。进歌或重开可缩短展示，仍需等待场景就绪。
+4. 游玩入口核对选择与判定预设。已准备的本地严格谱面在试听、开局和本局重开使用同一次录音快照及成绩身份。新局重新确定成绩资格。载入失败时回退到可操作页面。
 
 ## 3. 谱面加载与格式边界
 
-`ChartCatalog` 分两步合成曲库。先枚举手工目录：游戏在 Godot 编辑器/Internal 下先读 `res://testdata/packs` 再读 `user://charts`，同 id 的用户包覆盖开发包；Public 与未分类导出只枚举后者。再从安装器读取已完成安装的凭据，核对谱包 id 后追加到列表。商店包使用独立 `LibraryId`，可与同 id 的手工包或其他来源的商店包并存，不改变 Public 的 testdata 禁令。
+[ChartCatalog](<../client/scripts/game/charts/ChartCatalog.cs>)先扫描目录，再追加安装凭据完整且包 ID 一致的商店谱包，最后按标题和 `LibraryId` 排序。
 
-`ChartLoadService` 是加载模式边界：
+- Godot Editor 或带 `internal_testdata` 的构建先扫 `res://testdata/packs`，再扫 `user://charts`。同 ID 的手工包覆盖开发包。Public 与未分类导出只扫用户目录。Public 禁止打入或加载测试数据。
+- 商店包有独立 `LibraryId`，可以与同 ID 手工包或其他来源的安装并存。手工 [ZIP 导入](<gameplay-spec.md#local-zip>)走独立暂存和校验，不生成商店凭据。
+- [ChartPack](<../client/scripts/game/charts/ChartPack.cs>)和 `ChartDiff` 是目录元数据。[ChartLoadService](<../client/scripts/game/charts/ChartLoadService.cs>)通过 [V2Integration](<../client/scripts/game/charts/V2Integration.cs>)加载，返回供游玩使用的 `LoadedChart`。
 
-- 显式 v2：必须走 shared 严格解码、跨文件校验与 Digest 路径，失败即拒绝。文件系统录音只捕获一次字节；音频时长、缓存匹配和成绩身份均由这次快照产生，试听和实际游玩使用同一个已解码音频流。`res://` 继续使用 Godot VFS 与导入资源，沿用空音频 Digest 约定；
-- normal legacy：先尝试 legacy → v2 语义转换；成功转为 v2 的本地录音也使用同一字节快照。转换不适用时保留 legacy-direct 兼容路径；
-- explicit legacy-direct：仅供兼容/一致性验证，不能替代显式 v2 的 fail-closed 行为。
+| 来源 | 处理规则 |
+| --- | --- |
+| 显式 [v2](<chart-format-v2.md>) / [v2.1](<chart-format-v2.1.md>) | 严格解码并跨文件校验，生成 Gameplay Digest。校验失败即拒绝。 |
+| [v3](<chart-format-v3.md>) | 只接受 Editor / Internal 合规本地扫描目录，重验来源和路径。拒绝商店安装、普通 ZIP 导入及 v2 专用加载模式。当前不接 Storyboard 或制谱视频导出。 |
+| 普通 legacy | 优先在内存中转换到 v2 语义。默认模式下转换遇到 `InvalidDataException` 时回到 legacy-direct，如空 BPM 时间线。 |
+| 强制 legacy-direct | 用于兼容性与一致性验证。拒绝显式 v2 / v3 包。 |
 
-`ChartPack` / `ChartDiff` 是 UI 的稳定目录元数据模型；`LoadedChart` 是供 gameplay 使用的
-运行时图、时间线、scroll、同步描边、成绩身份与派生统计的只读载体。
+本地严格加载或成功转换时，录音时长、解码流与内容身份来自同一次字节快照。`res://` 通过 Godot VFS 与导入资源访问，沿用虚拟资源的音频摘要约定。禁止把导出后的虚拟路径当作普通系统文件。
 
-## 4. GameplayMain 的协调顺序（不可重排）
+## 演奏帧顺序
 
-每帧的执行顺序是行为合同：
+[GameplayMain._Process](<../client/scripts/game/GameplayMain.cs>)在等待开局、暂停或结算时不推进普通帧。固定时钟验证等待授权帧时丢弃待处理输入。活跃帧保持下列顺序。
 
-1. 读取/推进 `SongClock`，在录音 EOF 后由 `GameplayEndCondition` 继续时钟，按未校准媒体秒采样 Storyboard；
-2. 计算当前 BarTime；
-3. 生成音符视图；
-4. 更新音符、连接体与延后视觉；
-5. 将 Godot 输入归一化为帧触点快照；
-6. 更新 Hold/Mixer sustain 状态；
-7. sweep 尚未结算的判定单元；
-8. 收尾已结束的 Mixer；
-9. 刷新 HUD 并写 Internal verification trace；
-10. 判断结束并展示结算。
+1. [SongPlayback](<../client/scripts/game/gameplay/SongPlayback.cs>) 推进播放，采样媒体秒和判定秒。[结束条件](<../client/scripts/game/gameplay/GameplayEndCondition.cs>)处理音频 EOF 后的补时。
+2. 按媒体秒更新 Storyboard，按有效判定秒取得当前 BarTime。
+3. [GameplayNoteRenderer](<../presentation/game/GameplayNoteRenderer.cs>)生成音符，更新视图、连接体和延后视觉。
+4. `FlushPendingInputs` 形成帧触点快照，再执行 `UpdateSustainStates`。
+5. `SweepJudges` 按统一判定顺序结算单元，随后 `FinalizeEndedMixers` 收尾。不能按 Mixer 分组提前改动分数和 Combo。
+6. 如 BLEED 耗尽，先发布零血 HUD 快照，再暂停音频、进入失败结算并返回，跳过普通帧 trace。
+7. 否则刷新 HUD，写入已启用的验证 trace。验证达到目标帧可直接退出。
+8. 正常局须同时满足[谱末、音频与演出终点](<result-v2-design.md#正常完成>)并扫完全部判定单元，才能结算。
 
-第 10 步在谱末 +2 秒、音频自然结束、已挂载的 Storyboard 自然结束均满足，且所有判定已处理后才 `ShowResults`。音频 EOF 后用真实帧 `delta`（单帧上限 0.5 秒）给判定和演出续时；回退／固定帧时钟不要求不可观察的音频 EOF。
-BLEED 耗尽在本帧第 8 步之后单独短路：先发布0血 HUD 快照，再 `Pause()` 并以 `stageFailure` 进结算，不写普通帧 trace，也不延迟失败。
+### 时钟与输入
 
-`JudgePlan`、`JudgeEngine`、`InputJudgeRules`、`V2InputProtection`、
-`SustainJudgementRules`、`VisualScrollMath` 和 `DropSpeedMap` 是 shared 权威规则，客户端
-只编排它们，不复制规则。
+[SongClock](<../client/scripts/audio/SongClock.cs>)先保持原始音频位置单调，再加玩家校准。输入时间戳和帧时钟共享下限，暂停恢复保留下限，显式播放或跳转才重置。读数回退时等音频追上。演出用未校准媒体秒，谱面、输入和尾段判定按[偏移公式](<gameplay-spec.md#10-设置音频与持久化>)换算。
 
-Mixer 的 `MixerRuntime` / `MixerContactGeometry` / `MixerTimeline` 位于 shared：输入按时间戳推进，
-接收头独立于手指存活，路径边界用 evaluator 多项式求根。`GameplayMain.Mixer.cs` 负责输入投影、
-早头授权和视图更新，缓存 tick 结果给第 7 步统一应用，不能提前按 Mixer 分组修改 Score/Combo。
+[shared](<../shared/>)拥有判定计划、输入保护、持续规则、路径求值与滚动数学。[Mixer 适配](<../client/scripts/game/gameplay/GameplayMain.Mixer.cs>)处理投影、早头授权和视图，接收头按时间戳推进，独立于手指存活。详见 [Mixer 规则](<mixer-receiver.md>)。
 
-需要区分两种时间：
+### 暂停、结算与验证
 
-- **song-clock time**：音频播放、判定和普通 legacy 显示使用；
-- **chart/audio time**：v2 timeline/scroll 查询使用，按现有用户 timing offset 换算。
+[暂停面板](<../client/scripts/game/gameplay/GameplayPauseOverlay.cs>)管理覆盖层和恢复倒数，宿主清理输入并控制播放。结算前只生成一次成绩快照和本机更新结果。[ResultFlow](<../client/scripts/ui/results/ResultFlow.cs>)协调可选前奏和成绩页，页面自行推进动画。[本机 BEST](<gameplay-spec.md#本机数据与成绩>)与[联网结果](<network-services-phase1.md#本机最佳成绩与结算上传>)互相独立。
 
-不要借由重构调整这两者的算式。
-
-实时音频补偿读数在 SongClock 通过 `MonotonicSongPosition` 保证单次播放周期不回退；
-输入时间戳与帧时钟共享下限，恢复保留暂停下限，显式 Play/Seek 才重置。回退期间等待音频追上，
-不累加假时间，用户校准仍在原始音频位置过滤后叠加。Mixer 另对迟到输入作顺序容错。
-
-## 5. 展示、成绩与发布不变量
-
-- `GameplayStageRenderer`、`GameplayHud`、Pause 和 Result 是展示层；HUD 接收显示值快照，成绩计算/写入仍由 gameplay 在显示
-  Result 前执行。结算的展示顺序是 `ResultFlow`（前奏 → 结算页）：`ResultOutcomePrelude`
-  以压暗/斜纹区/结果字标做 1.55s（Reduced 0.26s、Off 0）前奏，自带 `_Process`，因为
-  `ShowResults` 之后游玩场景不再推进帧逻辑；随后现有 Result v2 用两扇不透明屏风合拢才隐藏舞台，
-  屏风背后先铺不透明结算背景，再拉开、播放评级帧、浮现各组信息。封面只在顶部小图中显示，
-  缺图使用 clean-room placeholder。Reduced/Off 同样先接管不透明背景，不能让游玩层透出。
-  `ResultScreen` 展示数据（含与字标同源的 AP/FC 徽章）和本局上传状态/重试入口，不计算成绩；`ResultRevealTimeline` 管理屏风时序/加载等待/跳过，
-  `ResultPreludeTimeline` 管理前奏时序，`ResultOutcome` 是唯一分类器，
-  `GameplayMain.ShowResults` 继续拥有成绩快照与保存职责，并且只执行一次。
-- 本机 BEST 先按 Standard/Hardcore 分区；区内 strict v2/成功转换以 `(packId, chartId, rulesetId, gameplayDigest)` 为键，legacy-direct 保留 `packId:diff`。旧成绩备份后保留为未分类历史；AUTO 不写本地成绩也不上传。联网时由 `GameplayOnlineRun` 捕获开局来源，结算上传不改变本地保存、判定或帧顺序。
-- 玩法坐标固定为 1920×1080。不能引入自适应游玩布局，且改布局数值前必须先更新相应测量依据。
-- Public APK 绝不扫描、加载或打包 `client/testdata/`，也不得包含任何非 clean-room 素材或谱面。
-
-## 6. 当前编辑器适配边界
-
-- `editor/shell` 的 Avalonia 进程拥有文件对话框、i18n、Dock 和快捷键；现有 Godot `editor` 进程通过 JSON-lines IPC 接收 Chart 快照并回传选择/时钟/按键，Win32 HWND 嵌入 Dock 文档。
-- `EditorDocumentSession` 管理打开/草稿/保存；`EditorPackageRepository.Open` 做本地 strict v2 目录包打开。Shell 负责文件交互，`ShellChartEditor` 把舞台、Inspector 与 Timing 意图转换为核心文档命令；窗口不拥有格式或判定规则。
-- Godot 预览通过 `V2RuntimeAdapter`、`V2BpmTimeline`、`V2ScrollMap` 和 `VisualScrollMath` 使用游戏几何；音频预览支持 WAV/MP3/Ogg/FLAC。玩家流速、音乐倍率、预览音量与特效档位只影响当前预览，不写谱面或游戏设置。仅预览调用显式豁免空草稿的计分 Note 要求，默认 strict 与写包不变。
-- `EditorStageAuthoring` 拥有 SELECT/PLACE/PATH/PAN 手势，`EditorStagePlacement` 拥有轨道投影、吸附与时间反查；根控制器补收全局左键松开。手势提交经 Shell 转成可撤销命令，不直接修改权威文档。双击插点使用 shared 路径采样，精确时间编辑保留原始 BarTime。
-- `EditorMarqueeSelection` 拥有当前轨道的谱面位置/时间框选状态；按下固定起点，播放与 seek 更新终点，完整父 Note 数据参与范围判断，不依赖 Auto 视图是否可见/已回收。舞台只投影选框和数量，控制器经既有 selection IPC 提交身份；框选本身不写文档、不进入撤销栈。
-- 同差分编辑通过带 revision 的 `update` 保留播放状态、播放头和选择；切包/差分/音频来源走完整 `load`。`EditorPreviewController` 拥有音频与 IPC，`EditorAutoTimeline`/`EditorAutoPreview` 驱动共用渲染器；seek/编辑静默重建、普通暂停冻结，不补播历史命中；滚轮向前导航单独派发跨过的 Auto 判定，向后静默重建并重新允许命中，暂停滚轮仅推进视觉而不启动音频。
-- `EditorContextMenu` 只拥有舞台内右键控件和输入消费；工具请求回到 Shell，音量与特效交给预览控制器。不会成为第二个文档写入口。
-- `EditorGameplayDigest` 保持纯核心；工作台保存链路通过文档会话调用 shared 的 `V2PackageWriter.Write/Create`。保存成功才 MarkSaved，失败保留 dirty 与内存文档；磁盘发布后的清理异常不等于完全回滚。完整能力与限制见 [DynaMaker UV](<dyna-maker-uv.md>)，启动入口见 [editor README](<../editor/README.md>)。
-
-## 7. 回归层级
-
-- **构建层**：`cd client && dotnet build` 必须 0 error。
-- **shared 行为层**：`tools/core-tests` 覆盖 timing、input、sustain、score、legacy/v2 语义，
-  以及结算相关纯逻辑（屏风揭示、字标前奏三档、结果分类、音频／演出／谱末收尾）。
-- **格式层**：chart-tool self-test、editor tests 和 schema validator 验证 v2 转换、编码、Digest
-  与包安全性。
-- **等价层**：涉及 legacy/v2 runtime 行为时，以 Internal deterministic trace / frame hash
-  比较作为附加护栏；不用手工启动游戏替代自动回归。
-
-## 8. 当前拆分与结构检查
-
-文件导航与后续对象级拆分见 [模块地图](<module-map.md>)。
-`GameplayMain.Input` 注入投影函数给 shared `PointerInputBuffer`，帧快照和指针生命周期由后者维护。
-`SongDetailRequest` 与 `SongPreviewPlayer` 各自使用 shared `LatestRequestLoader` 管理详情/试听任务；
-主线程消费结果，仍由页面核对当前选择并更新控件。`SongCardMotion` 拥有卡片动画状态，
-`SongDetailCard` 拥有卡片控件与展示；页面保留列表、加载身份、缓存和导航。`CalibrationSampling`
-拥有采样相位、热身、入样和完成，`CalibrationBeatSource` 拥有合成节拍与零偏移时钟；页面保留展示和设置保存。
-`GameplayPauseOverlay` 拥有暂停状态、覆盖层和动效，宿主保留输入清理、播放暂停/恢复与导航。
-HUD v8 的 `GameplayHudHeader` 装配统计/暂停/血条；`GameplayHudPlate` 与 `HudLightState` 只表达值变化，`GameplayBleedBar` / `BleedHudState` 只显示真实 BLEED 快照，不拥有判定规则。分档与暂停边界见 [HUD v8](gameplay-hud-v8.md)。
-`ResultFlow` 拥有“字标前奏 → 结算页”的交付顺序与“只一次”闸门，`ResultOutcomePrelude` 拥有前奏节点与
-自己的 `_Process`，`ResultOutcome` / `ResultPreludeTimeline` / `ResultInputGuard` / `GameplayEndCondition`
-是纯 C#（core-tests 直接链接）；`GameplayMain` 只保留成绩快照、归档节奏与导航回调。
-editor 使用 ChartEditor.Core 和 Presentation 程序集，已移除所有 client 源码链接。
-
-Godot 页面分部文件仍共享宿主状态，不能以单个入口变短认定整个类已解耦。
-[结构检查](<../tools/architecture/check.py>)检查依赖方向和显式源码链接；行数只在可选报告中展示，不是门禁。
-[统一非图形回归](verification.md#非图形复验命令)在此基础上构建游戏与两套编辑器宿主，运行核心、编辑器、网络、Shell 无窗口及发布工具回归，最后检查 diff；真实数据库和窗口专项另行执行。
-
-第二轮中 GameplayMain 把渲染与特效生命周期交给 `GameplayNoteRenderer` / `GameplayEffects`，
-`SustainRuntime` 仅保存判定状态；渲染只读取 `SustainVisualSnapshot` 值和判定结果。
-节点仍挂在原 `_noteRoot`，创建/回收顺序及每帧协调顺序保持。editor 的文档和草稿资源归
-`EditorDocumentSession`；现行舞台手势由 `EditorStageAuthoring` 协调，Shell 将提交转换为文档命令。选曲浏览归 `SongBrowseState`。
-早期画布已退役；当时的草稿保存修正见 [第二轮行为核对](<archive/reports/2026-10-25-modularization-phase2.md>)。
-
-第三轮的公共视觉、HUD、音源、独立控件、editor 页面与画布模型见 [第三轮行为核对](<archive/reports/2026-10-25-modularization-phase3.md>)。
-控件通过 provider 获取当前动效/落速，不保存全局会话；公共视觉无应用级依赖。
-无窗口前后轨迹与桌面程序集发布验证不替代 APK 导出和设备视觉、触控、声音验收。
+改动时保留固定 1920×1080 演奏几何，先查[标定](<pixel-calibration.md>)。结构与核心用例见[非图形验证](<verification.md#非图形复验命令>)，涉及加载和帧顺序时可补做 Internal 确定性 trace 与帧哈希比较。此前[职责拆分](<archive/reports/2026-10-25-modularization-phase2.md>)和[共享展示验证](<archive/reports/2026-10-25-modularization-phase3.md>)保留当时的条件。

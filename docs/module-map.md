@@ -1,91 +1,61 @@
-# 模块地图与拆分边界
+# 模块地图与职责边界
 
-本文回答两件事：源码在哪个模块，新增职责应由谁拥有。当前实现以项目引用、运行入口和源码为准；功能规则查[玩法规格](<gameplay-spec.md>)、[谱面合同](<chart-format-v2.md>)及对应专题，执行和验收证据查[验证记录](<verification.md>)。
+查执行顺序看[运行时架构](<runtime-architecture.md>)，查操作和格式看[专题索引](<README.md>)，查验证命令看[工具索引](<../tools/README.md>)。
 
 ## 工作区与工程关系
 
-| 路径 | 职责 |
+| 模块 | 职责与入口 |
 | --- | --- |
-| `client/` | Godot 游戏场景、UI、输入、音频和运行适配 |
-| `editor/` | Windows Avalonia Shell 与独立 Godot 原生舞台；不引用 client |
-| `storyboard-ide/` | 独立 Electron 工作区、React 界面、作者工程管理、本地 .NET 预览服务、Roslyn 分析与单次生成进程。运行见[开发说明](<../storyboard-ide/README.md>) |
-| `shared/` | 不依赖 Godot 的谱面格式、精确时间、判定、计分、成绩身份和安全包读写 |
-| `presentation/` | 游戏和编辑器舞台共用的 Godot 展示组件及音频适配；不读取两端应用会话或设置 |
-| `tools/chart-editor-core/` | 编辑器文档、命令、时间/画布模型和作者工作流核心 |
-| `server/` | 独立 ASP.NET Core / PostgreSQL 后端 |
-| `site/` | 可独立部署的静态网站 |
-| `tools/*-tests/` | 核心、编辑器和服务端回归；细分入口见[工具索引](<../tools/README.md>) |
+| [shared](<../shared/>) | 无 Godot 依赖。拥有谱面格式、精确时间、输入与判定规则、计分、成绩身份和安全包读写。 |
+| [presentation](<../presentation/>) | 游戏与制谱舞台共用的 [Godot 展示](<../presentation/game/>)、[HUD](<../presentation/game/hud/>) 和[音频适配](<../presentation/audio/>)。接收快照和样式，不读取应用全局状态。 |
+| [client](<../client/>) | [本体页面](<game-ui.md>)、游戏会话、场景导航、音频与输入适配、判定帧协调。 |
+| [editor](<../editor/README.md>) | DynaMaker UV 的 Windows Avalonia Shell 与独立 Godot 舞台。 |
+| [chart-editor-core](<../tools/chart-editor-core/>) | 作者文档、撤销历史、命令、时间和画布模型。 |
+| [Storyboard IDE](<../storyboard-ide/README.md>) | Electron / React 工作区、本地预览服务、Roslyn 分析、单次生成进程与独立 Godot 预览。 |
+| [server](<../server/README.md>) | ASP.NET Core / PostgreSQL 服务。客户端通过 HTTP 调用。 |
+| [site](<../site/>) | 独立静态网站，维护和部署见[网站说明](<website.md>)。 |
 
-直接项目依赖：
+### 直接项目引用
 
 ```text
-client                → presentation + shared
-editor（Godot 舞台）  → presentation + chart-editor-core + shared
-editor/shell           → chart-editor-core + shared
-storyboard-ide/bridge  → shared
-storyboard-ide/stage   → presentation + chart-editor-core + shared，链接 editor 的 EditorAutoPreview 和 EditorPathBodyHit
-storyboard-ide/author  → shared + storyboard-sdk + .NET SDK Roslyn
-storyboard-ide/bridge 与 author 共同链接 storyboard-ide/src/locales/Messages.cs，嵌入界面语言资源
+client                         → presentation + shared
+editor（Godot 舞台）            → presentation + chart-editor-core + shared
+editor/shell                   → chart-editor-core + shared
 presentation、chart-editor-core、server → shared
-core-tests、chart-tool → shared
-chart-editor-tests     → chart-editor-core + shared
-server-tests           → server
+storyboard-ide/bridge          → shared
+storyboard-ide/author          → shared + storyboard-sdk
+storyboard-ide/stage           → presentation + chart-editor-core
+storyboard-sdk                 → shared
+storyboard-text                → storyboard-sdk
+core-tests                     → shared + storyboard-sdk + storyboard-text
+chart-editor-tests             → chart-editor-core + shared
+server-tests                   → server
+chart-tool、storyboard-tool、store-browse-tests → shared
 ```
 
-游戏通过 HTTP 调用服务端，不引用服务端程序集。Shell 通过 HWND 嵌入 Godot 舞台；JSON-lines IPC 将谱面快照与播放命令发给舞台，把舞台编辑意图和预览状态回传给 Shell。两端没有程序集引用。测试另有受控源码链接，具体项目边界由[结构策略](<../tools/architecture/README.md>)维护。
-
-Storyboard IDE 通过标准输入和输出驱动独立 [Godot 子窗口](<../storyboard-ide/stage/>)。Electron 负责录音时钟、遮挡和窗口生命周期。舞台使用当前差分快照，无需引用 client 或打开原谱包。
-
-旧 Godot 编辑器外壳、旧画布模型和旧 Penpot Editor 页面已退役，不作为当前模块或新功能落点。外层 `server/` C++ 起步骨架、引擎、录像、截图、`design/`、`.tmp/` 与 `builds/` 是研究或本地产物，不属于产品发布内容。
-
-## 模块职责
-
-| 能力 | 权威所有者 | 调用方保留 |
-| --- | --- | --- |
-| 谱面格式、精确时间、判定与成绩身份 | `shared/` | Godot 负责输入和运行适配，UI 不复制合同 |
-| 游戏场景和每帧协调 | `client/` | 保留游戏会话、设置、导航及固定帧顺序 |
-| 共用音符、HUD、特效和舞台展示 | `presentation/` | 只接收数据与样式，不读取应用全局状态 |
-| 编辑器文档、dirty、撤销历史与写命令 | `tools/chart-editor-core/` + `shared/` writer | Shell 装配界面、路径和异步操作；舞台发出意图，不写文档 |
-| 编辑器文件、Dock、快捷键和本地化 | `editor/shell/` | 不持有谱面规则或舞台投影算法 |
-| 编辑器投影、拾取、手势与预览 | `editor/scripts/stage/` + `tools/chart-editor-core/Canvas/` | 预览、命中和提交使用同一解析意图；Shell 负责验证与一次性提交 |
-| 联网账号、曲库与成绩上传 | `client/scripts/network/`、游戏会话及独立 `server/` | 客户端固定来源和单局身份；服务端管理协议与持久化 |
-| Storyboard 合同、预检与播放 | `shared/Storyboard/`、客户端会话、`presentation/` | 作者 SDK/工具产出数据，不作为游戏插件或任意代码加载入口 |
-
-模块边界以状态拥有者、输入输出、生命周期、依赖方向和行为回归定义。新增对象或 partial 文件本身不代表完成拆分；调用方仍拥有什么、哪些行为需要保持，应在实现说明和回归中写清。
+[结构策略](<../tools/architecture/policy.json>)另行检查包依赖和显式源码链接。IDE 的 bridge 与 author 共用语言资源和 `Messages.cs`，author 从 .NET SDK 引用 Roslyn。[IDE 舞台项目](<../storyboard-ide/stage/StoryboardStage.csproj>)链接编辑器的 `EditorAutoPreview`、`EditorPathBodyHit` 和游戏的 `StoryboardFfmpeg`、`StoryboardVideoDecoder`，不引用这两个应用程序集。
 
 ## 常用源码入口
 
-- `client/scripts/game/GameplayMain.cs` 协调游戏启动和帧处理；玩法状态分布在 `client/scripts/game/gameplay/`、`charts/`、`session/` 与 `settings/`。UI 按首页、选曲、结算、设置、校准、调色、账号、商店和转场分组于 `client/scripts/ui/`。
-- `presentation/game/` 与 `presentation/game/hud/` 存放共用的展示对象；`presentation/audio/` 存放 Godot 原始音频适配。规则和成绩状态仍由 shared/client 持有。
-- [Shell](<../editor/shell/>) 拥有工作区视图、文档绑定、时间轴选区和 Enter 草稿。`StageViewSession` 处理视图请求与回执；`TimelineView` 管拍尺和指针意图，`TimelineEditing` 将其验证为同一套文档命令；`ShellChartEditor` 承接舞台和面板请求。
-- [原生舞台](<../editor/scripts/stage/>) 中，`EditorAuthoredProjection`／`EditorAuthoredCanvas` 负责四种线性编辑投影与手势；全特效由 `EditorStagePreview` 接入实际游戏投影、Auto 与 HUD。`EditorPreviewController` 保有唯一的预览时钟，渲染视图不拥有历史或谱面。
-- `tools/chart-editor-core/Documents/` 拥有作者文档和命令历史；`Commands/` 按 Pack、Chart、Note、Path、Timing 分类；`Canvas/` 拥有坐标投影、精确时间反查和放置草稿。
-- `server/Hosting/` 组装 API；`Accounts/`、`Catalog/`、`Records/` 按业务分区；`Persistence/` 管理 PostgreSQL。详细接口和操作见[服务端说明](<../server/README.md>)与[API](<../server/API.md>)。
-- `shared/Storyboard/` 拥有脚本合同、绑定、预检和时间表；客户端处理每局加载和资源生命周期；展示层绘制。Storyboard SDK 与示例入口见[文档索引](<README.md#制谱器与-storyboard>)。
+### 游戏
+
+- [Main](<../client/scripts/Main.cs>)与 [ui](<../client/scripts/ui/>)管理菜单、曲库、设置、账号和商店。正式主题位于 [assets/ui](<../client/assets/ui/>) 与 [shaders/ui](<../client/shaders/ui/>)。
+- [game](<../client/scripts/game/>)按 `charts`、`session`、`settings`、`gameplay` 等职责组织。[GameplayMain](<../client/scripts/game/GameplayMain.cs>)协调启动和[演奏帧](<runtime-architecture.md#演奏帧顺序>)。游玩布局修改先查[标定](<pixel-calibration.md>)。
+- [Storyboard 合同](<../shared/Storyboard/>)拥有脚本、绑定、预检和时间表。本局管理资源，展示层绘制。[作者工具](<README.md#制谱器与-storyboard>)产出数据，游戏不执行生成器。
+
+### 制谱器与独立 IDE
+
+- [Shell](<../editor/shell/>)拥有文件交互、Dock、本地化、快捷键、时间轴选区和草稿。通过 HWND 嵌入 Godot，JSON-lines IPC 传递快照、请求和回执。`ShellChartEditor` 把编辑意图转成[可撤销命令](<../tools/chart-editor-core/Commands/>)。
+- [文档核心](<../tools/chart-editor-core/Documents/>)管理会话、修改状态和历史。写包调用 shared，确认保存成功才清除修改状态。[Canvas](<../tools/chart-editor-core/Canvas/>)负责投影、时间反查和放置草稿。
+- [原生舞台](<../editor/scripts/stage/>)通过 `EditorAuthoredProjection` 和 `EditorAuthoredCanvas` 处理四种线性投影，`EditorStagePreview` 接入全特效、Auto 与 HUD。`EditorPreviewController` 持有预览时钟。预览、命中和提交遵守[同一编辑意图](<../AGENTS.md#editor-interaction-contract>)。
+- [独立 IDE 舞台](<../storyboard-ide/stage/>)通过标准输入输出接收当前差分快照。Electron 管理录音时钟、窗口生命周期与遮挡。实现边界见[IDE 路线](<storyboard-ide-roadmap.md>)。
 
 ## 网络服务边界
 
-- **服务端：** HTTP、配置和路由由 `server/Hosting/` 装配；账号、曲库、成绩分别由 `Accounts/`、`Catalog/`、`Records/` 拥有；`Persistence/` 负责 PostgreSQL 事务与迁移。谱包严格检查复用 shared，不依赖 Godot。
-- **游戏端：** `client/scripts/network/` 负责传输、首次安装及上传；`OnlineSession` 持有进程会话。进局固定账号、模式、内容和来源身份；符合条件的结算只尝试一次上传。本机 BEST 不依赖服务器。
-- **验证：** `tools/server-tests/` 默认覆盖客户端协议与回环 HTTP；真实 PostgreSQL 是单独专项。无论本机测试还是回环服务都不代表生产部署验收，详见[验证记录](<verification.md>)。
+- [客户端网络层](<../client/scripts/network/>)负责传输、安装与上传，`OnlineSession` 管理进程内账号。符合条件的单局自动尝试上传一次，允许重试时只能在当前结果页复用原身份和请求。[本机 BEST 与上传](<network-services-phase1.md#本机最佳成绩与结算上传>)互相独立。
+- [服务端](<../server/>)由 `Hosting` 装配 HTTP、配置和路由，`Accounts`、`Catalog`、`Records` 分别处理账号、曲库与成绩，`Persistence` 管 PostgreSQL 事务与迁移。协议见 [API](<../server/API.md>)。
+- [服务端测试](<../tools/server-tests/>)默认覆盖客户端协议和回环 HTTP。真实 PostgreSQL、生产部署与设备联网分别验收。
 
-## 新功能放置原则
+## 结构维护
 
-- 判定、输入状态、成绩身份、谱面合同和精确数学进入 shared，并用已有行为用例固化边界；页面和绘制对象不拥有这些规则。
-- 游戏专属会话、导航和 Godot 生命周期留在 client；两端共用的 Godot 展示放进 presentation，并通过参数传递样式与状态。
-- 编辑器修改经 ChartEditor.Core 命令进入文档；新手势由舞台生成解析后的编辑意图，Shell 验证后提交。时间字段用精确 `BarTime`，不经显示秒值来回转换。
-- 网络协议、身份和数据存取分别落在客户端网络适配与独立服务端；不因接入联网而让玩法核心依赖服务进程。
-- 新测试按主题组织并接入现有测试入口；保持调用顺序，不以移动文件掩盖漏跑。
-- 改项目引用、源码链接或物理目录时同步结构策略、场景/测试引用及活跃文档；不可变归档快照不改写。
-
-## 验证与维护
-
-```powershell
-# 完整非图形验证；首次运行可省略 --no-restore
-python -B tools/verify.py --no-restore
-
-# 仅查看项目依赖和规模
-python -B tools/architecture/check.py --report
-```
-
-结构门禁检查项目引用、源码链接、包依赖和显式边界；报告中的行数仅供定位，不设硬上限，也不代表模块化评分。最近执行和设备覆盖见[验证状态](<verification.md>)；历史拆分报告收在[归档索引](<archive/README.md>)，不用于判断当前验收。
+改目录或引用时，同步 `.uid`、场景、测试、[结构策略](<../tools/architecture/README.md>)与现行文档。拆分按状态归属、输入输出、生命周期、依赖方向和行为回归判断。`partial` 文件共享宿主状态。运行 `python -B tools/architecture/check.py --report` 查静态边界与规模，行数只供定位。完整检查见[非图形验证](<verification.md#非图形复验命令>)。

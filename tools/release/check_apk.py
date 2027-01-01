@@ -113,6 +113,8 @@ def load_policy(path: Path) -> dict[str, Any]:
         _require_string_list(required_suffixes, f"modes.{mode}.required_entry_suffixes")
         allowed_payloads = mode_policy.get("allowed_imported_payloads", {})
         _require_mapping(allowed_payloads, f"modes.{mode}.allowed_imported_payloads")
+        if not isinstance(mode_policy.get("require_all_imported_payloads", False), bool):
+            raise GateConfigurationError(f"modes.{mode}.require_all_imported_payloads must be a boolean")
         for payload, digest in allowed_payloads.items():
             _require_string(payload, f"modes.{mode}.allowed_imported_payloads key")
             digest = _require_string(
@@ -472,6 +474,11 @@ def inspect_apk(apk_path: Path, mode: str, policy: dict[str, Any], result: GateR
         item.casefold(): digest.casefold()
         for item, digest in mode_policy.get("allowed_imported_payloads", {}).items()
     }
+    if mode_policy.get("require_all_imported_payloads", False):
+        for payload in allowed_imported_payloads:
+            path = f"assets/.godot/imported/{payload}"
+            if path not in normalized_entries or not normalized_entries[path].file_size:
+                result.errors.append(f"{mode} APK missing or empty required imported payload: {path!r}")
     for folded in entry_names:
         info = normalized_entries[folded]
         if info.is_dir():

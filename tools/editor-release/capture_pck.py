@@ -91,13 +91,14 @@ def verify_capture_pck(pack: Path, project: Path, sources: set[str], roots: set[
                     any(not path.startswith('.godot/imported/') for path in targets)):
                 raise ValueError(f'Capture PCK has an unexpected import target: {name}')
             generated.update(targets)
-        elif name.endswith('.tscn.remap') and name[:-6] in sources:
+        elif name.endswith(('.tscn.remap', '.tres.remap')) and name[:-6] in sources:
             source = name[:-6]
             digest = hashlib.md5(f'res://{source}'.encode(), usedforsecurity=False).hexdigest()
-            suffix = re.escape(Path(source).with_suffix('.scn').name)
+            compiled_suffix = '.scn' if source.endswith('.tscn') else '.res'
+            suffix = re.escape(Path(source).with_suffix(compiled_suffix).name)
             targets = _remap_targets(bytes(payload))
             if len(targets) != 1 or not all(re.fullmatch(rf'\.godot/exported/\d+/export-{digest}-{suffix}', p) for p in targets):
-                raise ValueError(f'Capture PCK has an unexpected scene remap: {name}')
+                raise ValueError(f'Capture PCK has an unexpected resource remap: {name}')
             generated.update(targets)
         elif name not in PACK_META | {REGISTRY} and not name.startswith(('.godot/imported/', '.godot/exported/')):
             raise ValueError(f'Unexpected capture PCK member: {name}')

@@ -1,13 +1,12 @@
 # 评级资产 Blender 管线
 
-> 2026-10-26 静态校对：当前为 v5 + 表面电流 **Ω/Ψ/X/S/A/B/C/D 八级**，分别来自 v5_current、v5_current_xy、v5_current_d；本次未重新渲染、构建或验收。
-> 2026-10-07 既有结算流程通过用户实机验收；2026-10-14 用户认可已接入客户端的 X/Ψ/D。不扩大到所有设备或后续材质变化；最新边界见 [验证记录](<verification.md>)。
-> 方向比较、v4/v5 样片过程和历史构建结果见 [整理前原文](<archive/2026-10-07-cleanup/blender-pipeline.before.md>)。本文不宣称本次重新渲染或运行测试。
-> 入库策略：整个 `design/` 是 Git 忽略的本地美术工作区；源工程、交付序列和下列本地设计链接不随克隆取得。客户端最终 PNG/SVG、生成脚本和发布来源清单仍入库，普通构建/导出使用这些已有运行资源；完整重建前须另行备份并恢复本地设计输入。
+本页维护 Ω / Ψ / X / S / A / B / C / D 八级的重建和打包流程。普通构建使用仓库中的运行时资产。完整重建另需备份并恢复本机 `design/` 中的 Blender 工程和交付序列，这些文件不随 Git 克隆取得。
+
+2026-10-14 用户认可当时已接入的 X、Ψ 和 D。其他版本和设备见[验证记录](<verification.md>)。方案比较见[原文快照](<archive/2026-10-07-cleanup/blender-pipeline.before.md>)。
 
 ## 1. 当前采用版本与边界
 
-- 用户选定原创 **双刃折返**、认可 v5 炫光，并要求附着表面电流；已撤回的“像碎屑”反馈不能作为削减光效依据。
+- 采用原创「双刃折返」造型、v5 炫光和附着表面电流。
 - 八级 Ω/Ψ/X/S/A/B/C/D 各有 512×512 RGBA 静态图、30 帧 24fps 透明入场。S 复用获选 v5 基底，只叠加电流；其余级别扩展同一材质/光效语言。新增 Ψ 的文件键为 Y。
 - 全部直接建原创网格，不依赖字体或原版游戏资产。设计源文件、分层渲染、视频、ZIP 不整体进入客户端；只打包批准的 PNG/SVG。
 - 当前 [结算 v2](<result-v2-design.md>) 使用静态 PNG 和图集，不实时加载 Blender 3D 字形。Full 播放入场后约 7fps 往返末尾帧电流；Reduced/Off 只用静态评级。
@@ -16,11 +15,11 @@
 
 | 位置 | 内容/用途 |
 | --- | --- |
-| [v5_current/motion_S](<../design/grades/v5_current/motion_S/>) | S 的电流源工程/分层合成；基底来自获选 v5 |
-| [v5_current/set](<../design/grades/v5_current/set/>) | Ω/A/B/C 原创网格、主体、发光/电流 mask 和分层帧 |
-| [v5_current/delivery](<../design/grades/v5_current/delivery/>) | 五张静图、五组序列、联排/动画预览、ZIP 和校验清单 |
+| `design/grades/v5_current/motion_S` | S 的电流源工程/分层合成；基底来自获选 v5 |
+| `design/grades/v5_current/set` | Ω/A/B/C 原创网格、主体、发光/电流 mask 和分层帧 |
+| `design/grades/v5_current/delivery` | 五张静图、五组序列、联排/动画预览、ZIP 和校验清单 |
 | [client/assets/results](<../client/assets/results/>) | 游戏实际 PNG/SVG；grades 下为静图与 6×5 图集 |
-| [runtime-assets.json](<../design/result-v2/runtime-assets.json>) | 运行时图集/静图生成清单 |
+| `design/result-v2/runtime-assets.json` | 运行时图集/静图生成清单 |
 | [asset-provenance.json](<../release/asset-provenance.json>) | 公开资产来源与 SHA-256 |
 
 交付目录的 `static/{omega,S,A,B,C}.png` 与各 `animation/<grade>/0030.png` 逐像素一致。
@@ -31,7 +30,7 @@ S 的独立 `idle_current/` 是可选源序列，**当前 runtime 并未使用�
 
 ## 3. 重建当前交付
 
-以下从 community 根目录运行；调整 Blender 路径为本机安装，不搜索/重建历史版本来替代当前版本：
+从 `community/` 根目录运行，将 Blender 路径替换为本机安装位置。
 
 ```powershell
 & 'Z:\blender\blender.exe' --background --python tools/grade-assets/render_surface_current.py
@@ -53,13 +52,13 @@ python -B tools/grade-assets/review_missing_grades.py --grade D
 默认 `--grade all` 只覆盖旧五级，不能省略 `missing` 和 `D` 后声称已重建八级。渲染器支持 `--output`，合成器支持 `--source` / `--output`；仅渲染样片时不能直接执行要求完整 30 帧的交付合成。预览依赖 Pillow、NumPy、ffmpeg 与字体。
 
 这些脚本会覆盖相应生成目录；有手工改动时先保存副本或使用脚本支持的其他输出目录。生成的 delivery README 可能仍含制作当时的“待验收/未接入”文案，不能据它覆盖本页/验证记录中的当前状态。
-打包使用三个目录的已批准八级交付（Ψ 文件键为 Y），并抽取结算 Penpot vectors：
+打包使用三个目录的八级交付，抽取结算的 Penpot 矢量图。
 
 ```powershell
 python -B tools/grade-assets/build_runtime_results.py
 ```
 
-**注意：运行时打包不只是复制图片。** [打包脚本](<../tools/grade-assets/build_runtime_results.py>) 会写 runtime PNG/SVG、运行时清单，同时更新 [Public 导出白名单](<../client/export_presets.cfg>) 和 [资产来源清单](<../release/asset-provenance.json>)。执行前检查这些文件的现有改动，完成后审阅 diff，不能覆盖无关改动。
+[打包脚本](<../tools/grade-assets/build_runtime_results.py>) 会写 runtime PNG/SVG、运行时清单，同时更新 [Public 导出白名单](<../client/export_presets.cfg>) 和 [资产来源清单](<../release/asset-provenance.json>)。执行前检查这些文件的现有改动，完成后审阅 diff，不能覆盖无关改动。
 脚本逐帧回切图集验证 RGBA 完全一致，并校验静图/末帧相同。
 
 可选联排视频（仅设计预览，不发布）：
@@ -79,15 +78,15 @@ ffmpeg -y -framerate 24 -i design/grades/v5_current/delivery/preview_frames/%04d
 
 ## 5. 保留的历史参考
 
-新补档 X / Ψ 的独立设计、重建命令与交付路径见 [X / Ψ 美术扩展](<archive/art/2026-10-13-grade-xy-art.md>)。
+X / Ψ 的独立设计、重建命令与交付路径见 [X / Ψ 美术扩展](<archive/art/2026-10-13-grade-xy-art.md>)。
 其本地目录为 `design/grades/v5_current_xy/`；`--grade missing` 只生成这两档。归档中的“待美术/实机验收”按制作当时解释，不覆盖 2026-10-14 的用户认可。
 低档 D 的独立交付见 [D 美术扩展](<archive/art/2026-10-13-grade-d-art.md>)，目录为 `design/grades/v5_current_d/`，使用 `--grade D`。
 
 | 目录/板组 | 状态 |
 | --- | --- |
-| [v4](<../design/grades/v4/>)：装甲/双刃/晶体方向、薄光样片 | 历史比较，不是当前 runtime 来源 |
-| [v5/motion_S](<../design/grades/v5/motion_S/>)：炫光 S | 获选基底保留，当前在其上叠电流 |
-| [v6](<../design/grades/v6/>)：三帧灯光试验 | 未采用，不继续沿用 |
+| `design/grades/v4`：装甲/双刃/晶体方向、薄光样片 | 历史比较，不是当前 runtime 来源 |
+| `design/grades/v5/motion_S`：炫光 S | 获选基底保留，当前在其上叠电流 |
+| `design/grades/v6`：三帧灯光试验 | 未采用，不继续沿用 |
 | Penpot Grade Directions/Lighting v4/v5 | 对照板，不自动替换当前结算 |
 | Penpot Grade Surface Current / Grade Set v5 Current | 当前资产方向参考 |
 

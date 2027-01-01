@@ -65,7 +65,8 @@ internal sealed record VideoCaptureInvocation(string UserDirectory, string Outpu
 
     internal void ConfirmNoSavedData()
     {
-        if (File.Exists(Path.Combine(UserDirectory, "settings.json")) ||
+        if (File.Exists(Path.Combine(UserDirectory, "menu.json")) ||
+            File.Exists(Path.Combine(UserDirectory, "settings.json")) ||
             File.Exists(Path.Combine(UserDirectory, "scores.json")))
             throw new InvalidDataException("recording unexpectedly wrote settings or scores");
     }

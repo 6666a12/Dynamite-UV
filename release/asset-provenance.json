@@ -558,6 +558,248 @@
       "source": "Clean-room original icon set: programme-generated from the project's own note material, HomePalette brand colours and stage grid; no original-game pixels (editor icon)",
       "generator": "release/provenance-sources/build_icons-95ed9f94.py.txt",
       "generatorSha256": "95ed9f94b8ff74ed25cecd5a30e2fd0bd36453d575e4430e9cc32c2577a88ca2"
+    },
+    {
+      "path": "client/assets/ui/core/celadon-glyph.webp",
+      "sha256": "4f0fcf1fb0858c141c1ca1879300d60b76d40c955ef57b302932e69580389b5a",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/celadon-glyph.webp"
+    },
+    {
+      "path": "client/assets/ui/core/celadon-home-fallback.webp",
+      "sha256": "411f3af3cd9db415245b5eebc7abaf1df778b4e564254ae6ac8ca891925d59a4",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/celadon-home-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/celadon-lock-fallback.webp",
+      "sha256": "7abbda0dfe98ad1ab4a70b7c367255e651024d33e0d4200e4f0ce494fc1734fc",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/celadon-lock-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/celadon-mode-fallback.webp",
+      "sha256": "93883ca2bd5626b0f0e9c5fb2066e54e471f741af9563542db94a034026bcdb6",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/celadon-mode-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/celadon-rail.png",
+      "sha256": "1e9b686adc34c24065ce3a0ba72d5c9fbd9feb9b8ef6331709a5a6d34f7dfeda",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/celadon-rail.png"
+    },
+    {
+      "path": "client/assets/ui/core/celadon-seed.png",
+      "sha256": "3ea8cec001fe108db31bdd626dbda62931b9bca56d2193060eb63c503789d6d4",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/celadon-seed.png"
+    },
+    {
+      "path": "client/assets/ui/core/celadon.meshgz",
+      "sha256": "2be46d637e5442e56d2dff52ad9c9ee1e0eb79d02087369ae157a594f4e63583",
+      "kind": "project-ui-mesh",
+      "source": "Original DU menu design v4.6 / scene/celadon.glb",
+      "sourceSha256": "4e9e7a60af8ecf25b796ef8b14af004a946a6f095f286666f7b21930c53df743",
+      "conversion": {
+        "tool": "local import_core.cjs",
+        "sha256": "8d48c3cae0a0a3cfe9da5fc4db98f897f16ad6182690f7d091cf338ac096343e",
+        "driveSha256": "0a3ec3ad69cdf46dc527d9d8644184734511b6c99d32de75d80eae9808a6f97e"
+      }
+    },
+    {
+      "path": "client/assets/ui/core/dawn-glyph.webp",
+      "sha256": "6db1a1c7597a01c7ef2d27a31ae09a4d5320f32e62cb85a5b1152b847aed2b8e",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/dawn-glyph.webp"
+    },
+    {
+      "path": "client/assets/ui/core/dawn-home-fallback.webp",
+      "sha256": "10b73b381073360a3e462badc18f3be4deed8b548152d607283572bd4879df70",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/dawn-home-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/dawn-lock-fallback.webp",
+      "sha256": "03750fd6320dc404c73126398607338713408d0102ba85125760c0011906d4e2",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/dawn-lock-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/dawn-mode-fallback.webp",
+      "sha256": "367cb7aa5b998e533f1a7dd4f33e666459e2599e137619bf240a10fa5d47ddf3",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/dawn-mode-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/dawn-rail.png",
+      "sha256": "9dc25afdd9be82f6f5721ebf5af840c8a76c13c960971a0a047c3b2d2e634795",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/dawn-rail.png"
+    },
+    {
+      "path": "client/assets/ui/core/dawn-seed.png",
+      "sha256": "4026f549d0bc465e9ad96156c0bf5f50745578aef6888b27f618bb5d837541ed",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/dawn-seed.png"
+    },
+    {
+      "path": "client/assets/ui/core/dawn.meshgz",
+      "sha256": "6e4a10c00c74ad0431316a1682a2c2994580d324995dbabb2439f2f7ef57bb26",
+      "kind": "project-ui-mesh",
+      "source": "Original DU menu design v4.6 / scene/dawn.glb",
+      "sourceSha256": "2f10cd2c9216357710f72805a83b3f6fb1a51f997a514492e1e299cc94c2e13a",
+      "conversion": {
+        "tool": "local import_core.cjs",
+        "sha256": "8d48c3cae0a0a3cfe9da5fc4db98f897f16ad6182690f7d091cf338ac096343e",
+        "driveSha256": "0a3ec3ad69cdf46dc527d9d8644184734511b6c99d32de75d80eae9808a6f97e"
+      }
+    },
+    {
+      "path": "client/assets/ui/core/glacier-glyph.webp",
+      "sha256": "43ecbb4fc81eec3e002048ed6101cb35e5f77045d27012de666c74ae10911d26",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/glacier-glyph.webp"
+    },
+    {
+      "path": "client/assets/ui/core/glacier-home-fallback.webp",
+      "sha256": "a7faca60c8f69fc39ebde6f01f33727e40a8949725a1f915a4ea3f8cf47057bb",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/glacier-home-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/glacier-lock-fallback.webp",
+      "sha256": "76d51b63c366181ed5acd3fdb1d2d28138894d6920e91c73995ab4c1152507dc",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/glacier-lock-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/glacier-mode-fallback.webp",
+      "sha256": "102473cc2d584b80e1c2cc69234c43fb8ade7f2c0ccbbaaa328ea82c194808cc",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/glacier-mode-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/glacier-rail.png",
+      "sha256": "2cd8295b6d4e9a5206f3defde33703c759d4f60c270fc707503ac6fd3a03d521",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/glacier-rail.png"
+    },
+    {
+      "path": "client/assets/ui/core/glacier-seed.png",
+      "sha256": "c597d66aac79786e3138502457a98262bde9c3247609ef45508db11e8e636efd",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/glacier-seed.png"
+    },
+    {
+      "path": "client/assets/ui/core/glacier.meshgz",
+      "sha256": "9d8414f3edba5d1432a8659ad9d24e4698cc1444884e9a99f38959937d1ecb92",
+      "kind": "project-ui-mesh",
+      "source": "Original DU menu design v4.6 / scene/glacier.glb",
+      "sourceSha256": "28f19507430cb53e819d1261c6ae9a2f0e1f2b49b64b7bea0610d80a8e275a0c",
+      "conversion": {
+        "tool": "local import_core.cjs",
+        "sha256": "8d48c3cae0a0a3cfe9da5fc4db98f897f16ad6182690f7d091cf338ac096343e",
+        "driveSha256": "0a3ec3ad69cdf46dc527d9d8644184734511b6c99d32de75d80eae9808a6f97e"
+      }
+    },
+    {
+      "path": "client/assets/ui/core/optics.glslinc",
+      "sha256": "f4fef5b7c5657400d91d66f0e39bf6e58cbf498190b73184965cabdee8ad98cc",
+      "kind": "project-ui-shader",
+      "source": "Clean-room Godot menu material and optics source from the v4.6 UI design."
+    },
+    {
+      "path": "client/assets/ui/core/themes.json",
+      "sha256": "f15c893b5d99b179cf73f9e362ba83b187c56c8d6e9a303732bfe33b4ab81237",
+      "kind": "project-ui-theme",
+      "source": "Original DU menu design v4.6 / source/themes.json",
+      "sourceSha256": "268970e88c5088505c99f815ad155c7d6260a3c4be957c31ef983b438ae280d8",
+      "conversion": {
+        "tool": "local import_core.cjs",
+        "sha256": "8d48c3cae0a0a3cfe9da5fc4db98f897f16ad6182690f7d091cf338ac096343e",
+        "driveSha256": "0a3ec3ad69cdf46dc527d9d8644184734511b6c99d32de75d80eae9808a6f97e"
+      }
+    },
+    {
+      "path": "client/assets/ui/core/vesper-glyph.webp",
+      "sha256": "66977ae55a91c31571babf214982e3fe8bfff087d5f86def4b7a7a497699bc3b",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/vesper-glyph.webp"
+    },
+    {
+      "path": "client/assets/ui/core/vesper-home-fallback.webp",
+      "sha256": "3aa08d2c27d8e8cc6eaba02884efcc514fcc0f6ba18fa112f1649cb6b555c82c",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/vesper-home-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/vesper-lock-fallback.webp",
+      "sha256": "494258ff9d839fd3f14a28b1d63a46c75f0a0bc2ec9e46112fdbec9a7e7d42d5",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/vesper-lock-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/vesper-mode-fallback.webp",
+      "sha256": "327ad09322417502cdf81242edc2767cb2eda4725ee7be66cb8d22a3e35c3d24",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/vesper-mode-fallback.webp"
+    },
+    {
+      "path": "client/assets/ui/core/vesper-rail.png",
+      "sha256": "d6b5b9f34b7ce12a17302a1acc78cd7c88b880ead64783a9e3286a5918587dca",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/vesper-rail.png"
+    },
+    {
+      "path": "client/assets/ui/core/vesper-seed.png",
+      "sha256": "db491553e09ed93f5b292111cd97b580597063b555a366a3813ab23c0788914f",
+      "kind": "project-ui-artwork",
+      "source": "Original DU menu design v4.6 / art/vesper-seed.png"
+    },
+    {
+      "path": "client/assets/ui/core/vesper.meshgz",
+      "sha256": "37e19ebefd0dcbbbb403a812c723428cddb6e07589ca924dcf07c7577bdcf10d",
+      "kind": "project-ui-mesh",
+      "source": "Original DU menu design v4.6 / scene/vesper.glb",
+      "sourceSha256": "8e2f0a65c21007d8f0fe448b43e1b4e4dfb9ae00b404ff06b8d671d0c48598f7",
+      "conversion": {
+        "tool": "local import_core.cjs",
+        "sha256": "8d48c3cae0a0a3cfe9da5fc4db98f897f16ad6182690f7d091cf338ac096343e",
+        "driveSha256": "0a3ec3ad69cdf46dc527d9d8644184734511b6c99d32de75d80eae9808a6f97e"
+      }
+    },
+    {
+      "path": "client/assets/ui/cover-sample.png",
+      "sha256": "a6b57569ca68c0b2db488a468b43648db1115d5f127e04544aebd96398c6b1a6",
+      "kind": "project-generated-ui-asset",
+      "source": "Original procedural Prism Relay artwork, rendered independently with artwork.cover() for the theme preview. No package data or audio.",
+      "generator": "tools/storyboard-demo/artwork.py",
+      "generatorSha256": "4335a65a3911cbec234b26613d52787d14e50c9edc85bd04e7b0b43f3d8a9800"
+    },
+    {
+      "path": "client/shaders/ui/chassis.gdshader",
+      "sha256": "72a663ecaf7251121a1a6cedfd6f652ad84495d27ac1bcfeb2a6da20feb33d9f",
+      "kind": "project-ui-shader",
+      "source": "Clean-room Godot menu material and optics source from the v4.6 UI design."
+    },
+    {
+      "path": "client/shaders/ui/core_filter.gdshader",
+      "sha256": "197ac2bc4d54b53a7b0c2a2f0741e923b1f75fbc8dc59ae59beae72333b86cc5",
+      "kind": "project-ui-shader",
+      "source": "Clean-room Godot menu material and optics source from the v4.6 UI design."
+    },
+    {
+      "path": "client/shaders/ui/frost.gdshader",
+      "sha256": "c01742c0d2e92dbe7c5e8681c34cc445cfc8badcac337dfde02e9a6f5d6a0abf",
+      "kind": "project-ui-shader",
+      "source": "Clean-room Godot menu material and optics source from the v4.6 UI design."
+    },
+    {
+      "path": "client/shaders/ui/straight.gdshader",
+      "sha256": "5fc9dbc8a94a8294f785016710bc04a169f0fb784261f48de66524a7a5789f9e",
+      "kind": "project-ui-shader",
+      "source": "Clean-room Godot menu material and optics source from the v4.6 UI design."
     }
   ],
   "excluded": [

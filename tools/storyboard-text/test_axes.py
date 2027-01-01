@@ -97,7 +97,7 @@ class AxisTests(unittest.TestCase):
     def setUpClass(cls):
         project = tempfile.TemporaryDirectory(prefix="uvsb-axis-project-")
         cls.addClassCleanup(project.cleanup)
-        cls.project = Path(project.name)
+        cls.project = bake.abs_path(project.name, "project")
         generate_fonts(cls.project)
 
     def setUp(self):

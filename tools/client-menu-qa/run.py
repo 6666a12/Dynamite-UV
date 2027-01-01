@@ -77,7 +77,7 @@ def go(args,suite):
     if not engine.is_file() or 'mono' not in engine.name.lower() or engine.suffix.lower() != '.exe':
         raise RuntimeError('Supply original Godot Mono console engine, not an exported player.')
     display=['--headless'] if suite in ('home', 'song-load') and not args.record else ['--windowed','--resolution','1280x720']
-    cmd=[str(engine),'--path',str(project),*display,'--max-fps',str(args.fps),'--log-file',str(run/'player.log'),'--quit-after',str(args.fps*100)]
+    cmd=[str(engine),'--path',str(project),*display,'--position','6000,6000','--audio-driver','Dummy','--max-fps',str(args.fps),'--log-file',str(run/'player.log'),'--quit-after',str(args.fps*100)]
     if args.record:cmd+=['--fixed-fps',str(args.fps),'--write-movie',str(run/'capture.avi')]
     env=os.environ.copy();env.update(APPDATA=str(run/'roaming'),LOCALAPPDATA=str(run/'local'),TMP=str(run/'temp'),TEMP=str(run/'temp'),HOME=str(run/'home'),USERPROFILE=str(run/'home'),DOTNET_CLI_HOME=str(run/'home'),DOTNET_CLI_TELEMETRY_OPTOUT='1',HTTP_PROXY='',HTTPS_PROXY='',ALL_PROXY='',NO_PROXY='127.0.0.1,localhost',DU_QA_EXPECT_USER=user.as_posix(),DU_QA_OUT=run.as_posix(),DU_QA_SUITE=suite)
     with fixture.server(run) if suite=='store' else contextlib.nullcontext(({},[])) as (net,events):
@@ -97,10 +97,6 @@ def go(args,suite):
     ok = isinstance(result, dict) and result.get('pass') is True
     marker = f'MIGRATION QA PASS {suite}' in [line.strip() for line in log]
     serious = [line for line in log if 'ERROR:' in line]
-    if display == ['--headless']:
-        # Only the dummy renderer's known Mk VI halo diagnostic is exempt.
-        halo_diagnostic = 'ERROR: Condition "!actions.custom_samplers.has(function->arguments[j].tex_builtin)" is true. Continuing.'
-        serious = [line for line in serious if line.strip() != halo_diagnostic]
     if ret or not ok or not marker or serious:
         raise RuntimeError(f'Client test failed (exit={ret}; result={ok}; marker={marker}); see {log_path}; {serious[:4]}')
     if suite == 'store':

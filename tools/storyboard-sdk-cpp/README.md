@@ -71,6 +71,8 @@ python -B tools/storyboard-sdk-cpp/tests/check_transport.py --compiler clang++
 python -B tools/storyboard-sdk-cpp/tests/check_text_parity.py --compiler clang++
 ```
 
+Windows CI 的文字专项使用同一套 Visual Studio 提供的 MSVC 和标准库。在 x64 Developer PowerShell 中运行 `python -B tools/storyboard-sdk-cpp/tests/check_text_parity.py --compiler cl` 可复验该步骤。使用面向 MSVC 的 Clang 时，版本须满足已安装标准库的要求。
+
 [双语言样例](<examples/>)在原创严格 v2 谱包上用共享播放器采样比较两份独立写出的 UVSB，核对绘制、稳定锚点、分数帧、HUD、视频及纹理窗口；绑定索引、素材和谱面文件逐字节比较。两份 UVSB 不要求字节相同。协议回归另验证宿主按原字节发布合法的非规范排版。文字专项另用固定的两层 PNG/清单夹具（不需要 Python 字体依赖），经实际宿主发布，在另一个绝对工程位置复用两个烘焙目录，比较层序、逆缩放、长 Unicode ID、组的时间边界和导出的 PNG，并运行文字示例。以上检查均不需要 Godot 或 FFmpeg。
 
 ## 全曲本地样例

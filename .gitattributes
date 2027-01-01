@@ -10,3 +10,10 @@
 # Byte-for-byte archival evidence, including the original Mk VI CRLF bytes.
 /release/provenance-sources/*.py.txt -text
 /release/provenance-sources/build_orrery_mk6-a42b8791.py.txt whitespace=cr-at-eol
+
+# The UI export manifest pins these source bytes on every checkout.
+/client/assets/ui/core/*.meshgz binary
+/client/assets/ui/core/*.glslinc text eol=lf
+/client/assets/ui/core/*.json text eol=lf
+/client/shaders/ui/*.gdshader text eol=lf
+/tools/storyboard-demo/artwork.py text eol=lf

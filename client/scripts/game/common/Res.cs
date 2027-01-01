@@ -127,6 +127,12 @@ public static class Res
             return ImageTexture.CreateFromImage(trustedImage);
         }
 
+        using var decoded = LoadRawImage(path);
+        return decoded == null ? null : ImageTexture.CreateFromImage(decoded);
+    }
+
+    internal static Image? LoadRawImage(string path)
+    {
         var extension = path.GetExtension().ToLowerInvariant();
         if (extension is not ("png" or "jpg" or "jpeg" or "webp"))
         {
@@ -157,10 +163,16 @@ public static class Res
             return null;
         }
 
-        return LoadTextureBytes(extension, bytes);
+        return DecodeRawImage(extension, bytes);
     }
 
     public static Texture2D? LoadTextureBytes(string extension, byte[] bytes)
+    {
+        using var decoded = DecodeRawImage(extension, bytes);
+        return decoded == null ? null : ImageTexture.CreateFromImage(decoded);
+    }
+
+    private static Image? DecodeRawImage(string extension, byte[] bytes)
     {
         const string path = "bounded image buffer";
         if (bytes.Length == 0 || (ulong)bytes.LongLength > MaxRawTextureBytes) return null;
@@ -195,7 +207,7 @@ public static class Res
             return null;
         }
 
-        return ImageTexture.CreateFromImage(image);
+        return image;
     }
 
     private static bool DimensionsWithinLimits(int width, int height) =>

@@ -155,6 +155,7 @@ public sealed class GameplayHud
 		// 判定反馈在线上方；Combo 放到判定线下方安全区（用户 2026-08-10 拍板）。
 		_comboLabel = new Label
 		{
+			Name = "ComboValue",
 			Position = new Vector2(693, 872),
 			Size = new Vector2(533, 72),
 			HorizontalAlignment = HorizontalAlignment.Center,
@@ -180,6 +181,7 @@ public sealed class GameplayHud
 
 		_judgeFlash = new Label
 		{
+			Name = "JudgmentFlash",
 			Position = new Vector2(CenterTrackX - 150, 696),
 			Size = new Vector2(300, 44),
 			HorizontalAlignment = HorizontalAlignment.Center,

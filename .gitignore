@@ -49,6 +49,17 @@
 /design/
 /third_party/dynamaker-modified-reference/
 
+# Local UI mockups, review utilities and prototype notes.
+/RunGame.cmd
+/offline-ui/
+/offline_ui/
+/tools/offline-ui/
+/tools/offline_ui/
+/tools/game-ui/
+/docs/game-ui-offline.md
+/docs/game-ui-motion-review.md
+/docs/game-ui-review.md
+
 # Generated tool assets and Python caches
 /tools/.venv/
 /tools/style_refs.json

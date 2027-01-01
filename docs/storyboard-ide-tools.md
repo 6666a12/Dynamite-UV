@@ -1,6 +1,6 @@
 # Storyboard IDE · 宿主工具如何提供给 Agent
 
-2026-12-14 设计记录。正常创作会话的 19 个常驻入口已经确认，具体参数、结果形式和预算仍在讨论。当前不预留第三方插件接口。已做[首轮请求测量](<verification.md#storyboard-tools-budget>)和[模拟日志验证](<verification.md#storyboard-large-results>)，尚未实现正式宿主工具。
+以下 19 个入口是 Agent 设计目标，尚未接入。具体参数、返回形式和预算待定。已做[首轮请求测量](<archive/reports/2026-12-14-storyboard-probes.md#storyboard-tools-budget>)和[模拟日志验证](<archive/reports/2026-12-14-storyboard-probes.md#storyboard-large-results>)。
 
 ## 首批工具清单
 
@@ -52,14 +52,7 @@ present_preview(preview=C, compare_to=B, range=R2)
 
 **先回答模型这一次调用的问题，再告诉它还有什么可以查。** 小结果原样返回。大结果由产生它的工具先挑选有用内容，保留来源与未展示范围。模型只在需要时继续查。普通作者能展开过程，展开操作不自动把正文重新发送给模型。
 
-### 借鉴的实现
-
-| 上游固定版本 | 源码中的做法 | 用在本产品的哪一步 |
-| --- | --- | --- |
-| OpenCode [命令完成](https://github.com/anomalyco/opencode/blob/b32ca1ef159d1ffa13402537c92ce4760b60a8c2/packages/core/src/tool/plugin/shell.ts#L286-L298)和[结果展示](https://github.com/anomalyco/opencode/blob/b32ca1ef159d1ffa13402537c92ce4760b60a8c2/packages/core/src/tool/plugin/shell.ts#L200-L206) | 捕获输出被截短时附上完整输出文件的位置 | 命令日志边写边存，模型拿到可搜索的依据，不用重跑生成器 |
-| Pi [读取文件](https://github.com/earendil-works/pi/blob/967fcb228511832e677b4fb98b092e517ac2b67a/packages/coding-agent/src/core/tools/read.ts#L322-L347) | 说明本次读到哪一行、下次从哪继续，单行过长另行处理 | 分页返回下一页入口，单个巨大对象可再选字段或范围，避免一直重读同一行 |
-| Codex [MCP 结果处理](https://github.com/openai/codex/blob/2cf1fa1e9ed5bbb516d47a21a4c22dd4b23111aa/codex-rs/utils/output-truncation/src/lib.rs#L99-L164)和[混合内容处理](https://github.com/openai/codex/blob/2cf1fa1e9ed5bbb516d47a21a4c22dd4b23111aa/codex-rs/utils/output-truncation/src/lib.rs#L388-L458) | 保留错误标志，复核 JSON 转义后的字节数。混合输出中，文本可节选，音频按估算成本整块取舍 | 最后检查实际请求，给多项并行调用预留各自的状态和引用，媒体按模型能力单独估算 |
-| DSH [压缩时修剪旧结果](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/packages/compaction/compaction-tool-result-pruner/README.zh.md)和[移出旧图片](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/packages/compaction/compaction-image-offload/src/projection.ts#L8-L30) | 上下文出现压力后可先确定性地缩短旧文本，选定图片可从后续请求中移出，原事件仍可回查 | 保留对话和调用关系，减少旧结果反复占用。仍然超限时才总结更早的讨论 |
+[长结果处理对照](<archive/reports/2026-12-storyboard-platform-research.md#长结果处理>)保留参考版本与取舍。
 
 例如，日志中间只有一个错误时可以直接返回位置和补读方式。
 

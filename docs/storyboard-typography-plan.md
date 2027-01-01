@@ -1,6 +1,6 @@
 # Storyboard 富文本作者工具与 SDK 组织
 
-状态：下文保留整体设计，不是已发布 API。富文本首批已接入 [可选作者工具与 Lumen Type Foundry 样片](<../tools/storyboard-text/README.md>)：本地静态／可变字体、同句混排、有序绘制层及独立的普通 Sprite 轨道。第二批扩展了方向多色标渐变、内描边、项目 PNG 与内置字芯质感。专用字幕动画和图形编辑器尚未接入。[Type Study](<../tools/storyboard-demo/README.md#type-study-title-typewriter-word-highlight-and-karaoke>)已经验证整行烘焙、PNG 和 UVSB 轨道；[实录见验证记录](<verification.md#2026-12-01--storyboard-作者工具与背景压暗windows>)。下一阶段的入口是 **C#／C++ SDK 和未来图形化编辑器／IDE**；不为手写 UVSB 另做文字命令、文本 DSL、代码片段生成或合并流程。UVSB 仍是可检查的游戏生成物。
+状态：下文保留整体设计，不是已发布 API。富文本首批已接入 [可选作者工具与 Lumen Type Foundry 样片](<../tools/storyboard-text/README.md>)：本地静态／可变字体、同句混排、有序绘制层及独立的普通 Sprite 轨道。第二批扩展了方向多色标渐变、内描边、项目 PNG 与内置字芯质感。专用字幕动画和图形编辑器尚未接入。[Type Study](<../tools/storyboard-demo/README.md#type-study-title-typewriter-word-highlight-and-karaoke>)已经验证整行烘焙、PNG 和 UVSB 轨道；[实录见验证记录](<archive/reports/2026-11-27-12-15-storyboard-verification.md#2026-12-01--storyboard-作者工具与背景压暗windows>)。下一阶段的入口是 **C#／C++ SDK 和未来图形化编辑器／IDE**；不为手写 UVSB 另做文字命令、文本 DSL、代码片段生成或合并流程。UVSB 仍是可检查的游戏生成物。
 
 ## 1. 先保留效果清单
 

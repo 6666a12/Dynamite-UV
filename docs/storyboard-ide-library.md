@@ -47,13 +47,13 @@ RelayLight/
 | 必要的续聊摘要和未完成事项 | 1,200 |
 | 合计 | 6,000 |
 
-用 0、100 和 10,000 条资源复测新会话和长对话压缩后的第一轮。统计实际发送的指令、工具、状态、记忆和历史，单列用户输入及主动附件。缓存命中仍占上下文。参考[提示词试算](<verification.md#storyboard-prompt-budget>)和[工具定义实测](<verification.md#storyboard-tools-budget>)。
+用 0、100 和 10,000 条资源复测新会话和长对话压缩后的第一轮。统计实际发送的指令、工具、状态、记忆和历史，单列用户输入及主动附件。缓存命中仍占上下文。参考[提示词试算](<archive/reports/2026-12-14-storyboard-probes.md#storyboard-prompt-budget>)和[工具定义实测](<archive/reports/2026-12-14-storyboard-probes.md#storyboard-tools-budget>)。
 
 <a id="web-preview"></a>
 
 ## 资源库预览与舞台选择
 
-Windows IDE 已选择 [Electron 内嵌 Godot](<../storyboard-ide/README.md#预览范围>)，独立舞台与内嵌流程均有[自动化回归](<verification.md#storyboard-ide-desktop>)。原生舞台使用当前差分，资源库演示谱和网页方案仍属提案。
+Windows IDE 已选择 [Electron 内嵌 Godot](<../storyboard-ide/README.md#预览范围>)，独立舞台与内嵌流程均有[自动化回归](<archive/reports/2026-12-15-16-storyboard-ide.md#storyboard-ide-desktop>)。原生舞台使用当前差分，资源库演示谱和网页方案仍属提案。
 
 收藏时用合成谱面生成独立可播放数据。浏览时直接播放，标示预览对应的版本。未提供演示的资源先展示说明和封面。
 
@@ -64,17 +64,7 @@ Windows IDE 已选择 [Electron 内嵌 Godot](<../storyboard-ide/README.md#预�
 | 在当前歌曲中试用 | 用户选定差分与范围后，使用该曲输入重新生成候选版。给出真实谱面合成预览，不自动写包。 |
 | 导入第三方效果 | 先校验预览数据和素材。浏览时不运行随包脚本。没有可播放示例时照常列出，说明缺失项。 |
 
-- [共享采样器](<../shared/Storyboard/StoryboardSampler.cs>)接收未校准媒体秒，输出绘制项、裁切数据和 HUD 样式。[共享工程](<../shared/DynamiteUniverse.Shared.csproj>)是普通 .NET 9 库。浏览器候选从不依赖文件系统的解析、编译、采样路径开始，不能据此假定整库已经适配浏览器。
-- [现有绘制](<../presentation/game/storyboard/StoryboardCanvas.cs>)及[裁切几何](<../presentation/game/storyboard/StoryboardGeometry.cs>)依赖 Godot。浏览器端另写绘制时需验证变换次序、加色、渐变、嵌套裁切和粒子辉光。游戏合成还涉及 Note、视频和原生 HUD，单独画出背景只验证了一部分。
-- [Godot 4.7 官方 Web 导出说明](https://github.com/godotengine/godot-docs/blob/4.7/tutorials/export/exporting_for_web.rst)说明 C# 项目不能直接导出 Web，Web 目标使用 WebGL 2.0 和 Compatibility 渲染器。[当前游戏资源管理](<../client/scripts/game/gameplay/StoryboardResidencyLedger.cs>)在非 headless 环境要求 RenderingDevice。即使另写 Godot Web 展示层，也需要重新处理这条加载路径。
-
-| 路线 | 收益 | 需要承担的工作 |
-| --- | --- | --- |
-| 桌面 React 外壳 + 原生 Godot 舞台 | 沿用游戏 C# 绘制和采样，适合真实合成与 Agent 取帧 | 已测内嵌分栏缩放、弹窗遮挡和工作区切换，跨屏 DPI 与可见窗口焦点仍待验证。浏览器无法直接启动此舞台。 |
-| React + TypeScript 完整实现 | 浏览器直接运行，部署简单 | 维护第二套 UVSB 解析、拍时钟、粒子和绘制逻辑，持续做一致性测试。 |
-| React + .NET WebAssembly 采样 + TypeScript/WebGL 2 绘制 | 保留现有 C# 动画求值，舞台能放入网页画布 | 参考 [.NET 的浏览器互操作](https://learn.microsoft.com/aspnet/core/client-side/dotnet-interop/wasm-browser-app)。需实测下载及启动成本、兼容性、每帧数据传输和视觉一致性。优先试批量数值缓冲，避免逐对象交互和每帧 JSON。 |
-
-[临时探针](<verification.md#web-stage-probe>)验证了四组样片的 .NET WASM 采样和 WebGL 2 绘制。尚需对照真实谱面、HUD、视频、Godot Shader 与 3D。React 负责界面和操作意图，舞台自行推进播放。浏览器制谱器另议。
+实际预览复用[采样器](<../shared/Storyboard/StoryboardSampler.cs>)和 [Godot 画布](<../presentation/game/storyboard/StoryboardCanvas.cs>)。[平台方案对照](<archive/reports/2026-12-storyboard-platform-research.md#桌面与-web-舞台>)和[Web 绘制实验](<archive/reports/2026-12-14-storyboard-probes.md#web-stage-probe>)只作后续选型依据。
 
 建议原型用一个共享舞台，滚动时先显示封面，停留再加载。核对异步完成时资源身份，并测连续浏览大图、切走返回、换版与释放内存。
 
@@ -86,10 +76,6 @@ Windows IDE 已选择 [Electron 内嵌 Godot](<../storyboard-ide/README.md#预�
 
 <a id="harness"></a>
 
-## Agent 框架许可初筛
+## 框架选型
 
-框架分工和技术依据见[运行时组合](<storyboard-ide-harness.md>)。复用时记录版本、许可、依赖与本地改动。
-
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/LICENSE)、[Pi](https://github.com/earendil-works/pi/blob/967fcb228511832e677b4fb98b092e517ac2b67a/LICENSE)、[OpenCode](https://github.com/anomalyco/opencode/blob/b32ca1ef159d1ffa13402537c92ce4760b60a8c2/LICENSE) 仓库根许可为 MIT，[Codex](https://github.com/openai/codex/blob/2cf1fa1e9ed5bbb516d47a21a4c22dd4b23111aa/LICENSE) 为 Apache-2.0。限制商业用途的源码许可也可单独评估，需逐项核实修改、嵌入、再分发和依赖条件。项目零收入本身不足以判定符合所有许可。
-
-[DeepSeek Harness 技能注册](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/docs/subsystems/skills.md)区分提供者注册和资源发现。[Pi 的默认做法](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md)把技能名称、描述和路径放进系统提示，按需读正文。[Pi SDK](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/sdk.md)允许宿主自定义资源加载。这些机制给出原型入口，具体能否控制首轮请求、保留 Ask 与 Approval、支持前台转后台和模型切换，仍需用同一任务对照。
+[许可初筛](<archive/reports/2026-12-storyboard-platform-research.md#agent-框架许可初筛>)保留原版本与出处。复用前仍要按实际引入的版本、依赖、本地修改和再分发范围核对许可。技术方案见[运行时组合](<storyboard-ide-harness.md>)。

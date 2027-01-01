@@ -101,8 +101,7 @@ public partial class StoreScreen : Node2D
         {
             GameSession.RescanPacks();
             var pack = GameSession.Packs.FirstOrDefault(p => p.Installation?.InstallationId == installed.InstallationId);
-            if (pack is not null && pack.Charts.Count > 0)
-            { GameSession.CommitSelection(pack, pack.Charts[0]); TransitionDirector.Navigate(UiRoutes.SongSelect, TransitionKind.Standard); }
+            if (pack is not null && pack.Charts.Count > 0) SongSelect.OpenFromStore(pack, pack.Charts[0]);
             return;
         }
         if (OnlineSession.Installer.State.Status is "downloading" or "installing" || release.Display?.ValidationProfile != StoreContract.Profile) return;
@@ -180,10 +179,19 @@ public partial class StoreScreen : Node2D
     public override void _UnhandledInput(InputEvent e)
     {
         if (TransitionDirector.IsBusy || e is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
+        Back();
+        GetViewport().SetInputAsHandled();
+    }
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMGoBackRequest && _sidebar != null && IsInsideTree() && !TransitionDirector.IsBusy)
+            Back();
+    }
+    private void Back()
+    {
         if (_sidebar.MenuOpen) _sidebar.CloseMenu();
         else if (_sidebar.Search.HasFocus()) _sidebar.Search.ReleaseFocus();
         else Navigate(UiRoutes.Main);
-        GetViewport().SetInputAsHandled();
     }
     public override void _ExitTree() { _listing.Dispose(); _cover.Dispose(); _thumbnails.Dispose(); }
     internal static string Message(string code) => code switch

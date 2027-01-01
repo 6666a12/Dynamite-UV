@@ -99,6 +99,6 @@ Storyboard demo 下的 `artwork.py`、`music.py`、`storyboard.py` 和粒子编�
 
 ## 客户端菜单 QA
 
-[菜单 QA README](<../client-menu-qa/README.md>)是复跑入口。`run.py --godot <Mono console>` 配 `--suite home|library|store|palette|calibration|song-load|all`（默认 `palette`）、`--prepare-only`、`--record`、`--fps`（默认 30）和 `--timeout`（默认 150 秒）。`all` 不含 `song-load`；`song-load` 单独 headless、拒绝 `--record`，可用 `--song-load-motion reduced|full`（默认 `reduced`）。`home` 不录制时也是 headless；其它单项默认开窗口。`--prepare-only` 仍会写隔离工程和夹具，但不会启动引擎或构建。
+[菜单 QA README](<../client-menu-qa/README.md>)列出每个套件覆盖的正式页面。`run.py --godot <Mono console>` 配 `--suite home|library|store|palette|calibration|settings-rail|song-layout|song-load|all`（默认 `palette`）、`--prepare-only`、`--record`、`--fps`（默认 30）和 `--timeout`（默认每项 150 秒）。`all` 依次跑前五项。`song-load` 单独无窗口运行，拒绝 `--record`，可用 `--song-load-motion reduced|full`（默认 `reduced`）。`home` 仅录制时开窗，其余图形套件使用屏外窗口。`--prepare-only` 只准备隔离工程和夹具。
 
 需要当前 Debug 程序集及已导入的正式资产。工具校验来源清单、生成原创夹具，在新 AppData / `user://` 下跑，商店只访问本次启动的回环服务；不读取 `client/testdata/`。输出 `.tmp/production-migration-qa/runs/` 下的 `manifest.json`、结果、日志和截图；录制校验 AVI，PATH 有 FFmpeg 才额外转换 MP4。只使用隔离测试凭据，不共享整个临时目录。`fixture.py` 和 `qa_driver.gd` 分别是夹具/模拟服务和注入的临时 Godot 驱动，不是单独命令。

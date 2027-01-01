@@ -1,455 +1,303 @@
 using Godot;
-using DynamiteUniverse.Game;
-using DynamiteUniverse.Shared.Judge;
-using DynamiteUniverse.Shared.Score;
+using static DynamiteUniverse.Ui.Ink;
 
 namespace DynamiteUniverse.Ui;
 
-internal sealed record ResultScreenData(GameplayRunContext Track, ScoreRecord Score,
-    int TotalUnits, int? PreviousBest, bool NewRecord, bool Auto,
-    bool Hardcore, bool Bleed, bool Mirror, Texture2D? Cover, ResultOutcomeKind Outcome,
-    DynamiteUniverse.Network.PlayUpload? Upload = null);
-
-/// <summary>Penpot Result v2. Owns presentation and input gating, never score persistence.</summary>
-public partial class ResultScreen : Control
+public partial class ResultScreen : TouchPage
 {
-    private readonly List<(Control Node, double Start, double End)> _groups = [];
-    private readonly List<CutButton> _buttons = [];
-    private Control _page = null!;
-    private TextureRect _grade = null!;
-    private ResultShutter _shutter = null!;
-    private ResultGradeArt _art = null!;
-    private ResultRevealTimeline _timeline = null!;
-    private Action? _covered;
-    private bool _coveredCalled;
-    private bool _actionInFlight;
-    private bool _active;
-    private bool _actionsEnabled;
-    private bool _canNext;
-    private ulong _unlockAt;
-    private int _lastFrame = -1;
-    private int _lastAmbientFrame = -1;
-    private double _ambientElapsed;
-    private UiMotionProfile _motion = null!;
-    private Label _scoreValue = null!;
-    private int _scoreFinal;
-    private readonly List<(Label Label, int Final, double Start)> _judgeCounts = [];
-    private readonly List<(ColorRect Bar, float X, float Width)> _judgeBars = [];
-    private Control? _recordStamp;
-    private ResultUploadControl? _uploadControl;
-
-    // 数据揭示的次级时窗：嵌在各组浮现时窗内开始，不改变整体节奏骨架。
-    private const double ScoreRevealStart = 1.94;
-    private const double ScoreCountDuration = 0.55;
-    private const double JudgmentRevealStart = 2.20;
-    private const double JudgeCountDuration = 0.25;
-    private const double JudgeCountStagger = 0.06;
-    private const double JudgeBarDuration = 0.35;
-    private const double StampPunchDuration = 0.18;
-    private const float StampPunchAmplitude = 0.25f;
-    private const float JudgmentDistributionX = 900f;
-
-    internal bool RevealComplete => _active && _timeline.IsComplete && _page.IsVisibleInTree() &&
-        _grade.Visible && _grade.Texture is not null;
-
-    internal void Present(ResultScreenData data, UiMotionProfile motion,
-        Action covered, Action back, Action next, Action retry, bool canNext)
+    internal static readonly string[] Grades = ["PERFECT", "GREAT", "GOOD", "MISS"];
+    internal static readonly Color[] Hues = [Cyan, Gold, new("75ebbb"), new("c6bdff")];
+    private ResultScreenData _data = null!;
+    private ResultRevealTimeline _reveal = null!;
+    private ResultGradeArt _grade = null!;
+    private readonly Drawer _drawer = new();
+    private readonly ResultShutter _shutter = new() { ZIndex = 5, MouseFilter = Control.MouseFilterEnum.Ignore, Size = V(1920, 1080) };
+    private Texture2D _cover = null!, _rail = null!;
+    private ResultUploadControl? _upload;
+    private Action? _coverAction, _retry, _back;
+    private float _steady;
+    private ulong _unlock;
+    private bool _leaving, _saving, _skipped, _presented;
+    private bool Rich => _reveal.Mode == UiMotionMode.Full;
+    protected override bool Standalone => true;
+    protected override bool FitSafeArea => true;
+    protected override Vector2 ToastPosition => V(960, 862);
+    protected override bool Enabled => base.Enabled && _presented && !_leaving;
+    protected override bool Intercept => _upload?.HasLoginDialog == true;
+    protected override bool Native(Vector2 point) => _upload is { Visible: true } && _upload.GetRect().HasPoint(point);
+    internal bool RevealComplete => _presented && _reveal.IsComplete && _grade.Ready;
+    private bool Actions => RevealComplete && !_leaving && !_saving && !ResultInputGuard.Blocks(Time.GetTicksMsec(), _unlock);
+    protected override void Setup()
     {
-        ResetForPresent();
-        _motion = motion;
-        _covered = covered;
-        _canNext = canNext;
-        _timeline = new ResultRevealTimeline(motion.Mode);
-        _art = new ResultGradeArt(data.Score.Grade, motion.Mode == UiMotionMode.Full,
-            synchronous: Video.VideoCaptureInvocation.Active);
-        Size = new Vector2(1920, 1080);
-        ClipContents = true;
-        MouseFilter = MouseFilterEnum.Stop;
-        Build(data, back, next, retry);
-        _active = true;
-        // 前奏交付的同一帧不能同时按到刚出现的按钮。
-        _unlockAt = ResultInputGuard.Until(Time.GetTicksMsec());
-        Visible = true;
-        ApplyFrame();
+        AddChild(_shutter); SetProcess(false);
     }
-
-    /// <summary>
-    /// 每次 Present 都从干净状态开始：旧子树、分组、覆盖回调和按钮闸门全部重置，
-    /// 避免重复展示时保留上一次的 covered/unlock 结果。
-    /// </summary>
-    private void ResetForPresent()
+    internal void Present(ResultScreenData data, UiMotionMode mode, Action covered, Action back, Action retry)
     {
-        foreach (var child in GetChildren())
+        _data = data; _coverAction = covered; _back = back; _retry = retry;
+        _reveal = new ResultRevealTimeline(mode);
+        _grade = new ResultGradeArt(data.Score.Grade, Rich, Video.VideoCaptureInvocation.Active);
+        _cover = data.Cover ?? GD.Load<Texture2D>("res://assets/results/cover_placeholder.svg");
+        _rail = GD.Load<Texture2D>(Style.File("-rail.png"));
+        if (data.Upload is { } upload)
         {
-            RemoveChild(child);
-            child.QueueFree();
+            _upload = new ResultUploadControl(data.Upload, () => Actions) { Position = V(1090, 912), Size = V(190, 144), Visible = false };
+            AddChild(_upload);
         }
-        _groups.Clear();
-        _buttons.Clear();
-        _judgeCounts.Clear();
-        _judgeBars.Clear();
-        _recordStamp = null;
-        _uploadControl = null;
-        _scoreValue = null!;
-        _scoreFinal = 0;
-        _page = null!;
-        _grade = null!;
-        _shutter = null!;
-        _art = null!;
-        _timeline = null!;
-        _motion = null!;
-        _covered = null;
-        _coveredCalled = false;
-        _actionInFlight = false;
-        _active = false;
-        _actionsEnabled = false;
-        _unlockAt = 0;
-        _lastFrame = -1;
-        _lastAmbientFrame = -1;
-        _ambientElapsed = 0;
-        SetProcess(true);
+        _presented = true;
+        _unlock = ResultInputGuard.Until(Time.GetTicksMsec());
+        Visible = true; SetProcess(true);
+        Frame(); QueueRedraw();
     }
-
-    public override void _Process(double delta)
+    private void Frame()
     {
-        if (!_active) return;
-        _art.Poll();
-        if (_motion.Mode == UiMotionMode.Full && _timeline.IsComplete && double.IsFinite(delta) && delta > 0)
-            _ambientElapsed += delta;
-        _timeline.Advance(delta, _art.Ready);
-        ApplyFrame();
-    }
-
-    public override void _Input(InputEvent e)
-    {
-        if (!_active || _actionInFlight) return;
-        var pressed = e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }
-            or InputEventScreenTouch { Pressed: true }
-            or InputEventKey { Pressed: true, Echo: false, Keycode: Key.Space or Key.Enter or Key.Escape };
-        if (!_timeline.IsComplete && pressed)
+        if (_reveal.BackgroundVisible && _coverAction != null)
         {
-            // Handle before GUI dispatch so this same press cannot activate a newly exposed button.
-            GetViewport().SetInputAsHandled();
-            _unlockAt = ResultInputGuard.Until(Time.GetTicksMsec());
-            _timeline.Skip(_art.Ready);
-            ApplyFrame();
+            _coverAction(); _coverAction = null;
         }
-        else if (ResultInputGuard.Blocks(Time.GetTicksMsec(), _unlockAt) &&
-            e is InputEventMouseButton or InputEventScreenTouch)
-            GetViewport().SetInputAsHandled();
-    }
-
-    private void ApplyFrame()
-    {
-        _page.Visible = _timeline.BackgroundVisible;
-        if (_page.Visible && !_coveredCalled)
-        {
-            _coveredCalled = true;
-            _covered?.Invoke();
-        }
-        _shutter.Coverage = (float)_timeline.Coverage;
+        _shutter.Coverage = (float)_reveal.Coverage;
         _shutter.Visible = _shutter.Coverage > 0;
-        _grade.Visible = _timeline.GradeVisible;
-        if (_motion.Mode == UiMotionMode.Full && !_timeline.IsComplete)
+        if (_upload != null) _upload.Visible = RevealComplete;
+    }
+    protected override void Step(float dt)
+    {
+        if (!_presented) return;
+        if (!RevealComplete)
         {
-            if (_grade.Visible && _lastFrame != _timeline.GradeFrame)
+            _grade.Poll(); _reveal.Advance(dt, _grade.Ready);
+            if (RevealComplete) _unlock = ResultInputGuard.Until(Time.GetTicksMsec());
+            Frame();
+        }
+        else _steady += dt;
+        _drawer.Step(dt, Motion, Pressed == "analysis");
+    }
+    private void Skip()
+    {
+        if (!_presented || RevealComplete || ResultInputGuard.Blocks(Time.GetTicksMsec(), _unlock)) return;
+        _skipped = true; _reveal.Skip(_grade.Ready);
+        _unlock = ResultInputGuard.Until(Time.GetTicksMsec()); Frame();
+        CancelInput(); QueueRedraw();
+    }
+    public override void _Input(InputEvent ev)
+    {
+        if (Enabled && IsVisibleInTree() && !Actions && !Intercept)
+        {
+            if (ev is InputEventScreenTouch { Pressed: true, Canceled: false } or InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } or
+                InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape or Key.Enter or Key.Space }) Skip();
+            GetViewport().SetInputAsHandled(); return;
+        }
+        base._Input(ev);
+    }
+    protected override void Back()
+    {
+        if (Intercept) return;
+        if (!RevealComplete) { Skip(); return; }
+        if (!Actions) return;
+        if (_drawer.Open) { _drawer.Set(false, Off); return; }
+        Command("back");
+    }
+    protected override void Command(string key)
+    {
+        if (!Actions) return;
+        if (key == "analysis") _drawer.Set(!_drawer.Open, Off);
+        if (key == "save") Session.Watch(SaveCard());
+        if (key is "back" or "again")
+        {
+            _leaving = true;
+            if (key == "back") _back?.Invoke(); else _retry?.Invoke();
+            if (!TransitionDirector.IsBusy) { _leaving = false; Say("页面未能打开，请重试", true); }
+        }
+    }
+    private async Task SaveCard()
+    {
+        _saving = true;
+        try
+        {
+            byte[] png = await ScoreCard.RenderPng(this, _data, _grade.Still, _cover, Style);
+            if (!IsInsideTree()) return;
+            var location = await ScoreImageStorage.Save(png);
+            if (!IsInsideTree()) return;
+            if (location == null) { Say("已取消保存"); return; }
+            GD.Print("RESULT CARD ", location);
+            Say("成绩图已保存至" + location);
+        }
+        catch (OperationCanceledException) { }
+        catch (UnauthorizedAccessException) { if (IsInsideTree()) Say("没有写入权限，请允许保存图片", true); }
+        catch (Exception e)
+        {
+            GD.PushWarning(e.Message);
+            if (IsInsideTree()) Say("保存失败，请检查图片权限和可用空间", true);
+        }
+        finally { _saving = false; }
+    }
+    private float Fade(double begin, double end) => (float)_reveal.Opacity(begin, end);
+    internal static string ProgressText(ResultScreenData d) => "歌曲进度    " + ResultScreenData.Clock(d.Reached) +
+        " / " + (d.Duration > 0 ? ResultScreenData.Clock(d.Duration) : "—");
+    protected override void PaintPage()
+    {
+        if (!_presented || !_reveal.BackgroundVisible) return;
+        var p = Pen;
+        Background(p); DrawGrade(p); Statistics(p);
+        if (_drawer.Value > 0) DrawAnalysis(p);
+        float opacity = Fade(2.42, 2.65);
+        if (opacity > 0) ActionsBar(p, opacity);
+    }
+    private void Background(Paint p)
+    {
+        p.Cut(new(0, 0, 1920, 1080), 0, Style.Ink.Lerp(Navy, .49f), Navy);
+        p.Quad(V(1882, 0), V(1920, 0), V(1920, 900), V(1540, 900),
+            Style.Body.A(.51f), Style.Body.A(.61f), Style.Body.A(.58f), Style.Body.A(.34f));
+        p.Quad(V(0, 0), V(895, 0), V(548, 890), V(0, 890),
+            Style.Paper, Style.Paper.Darkened(.22f), Style.Paper.Darkened(.08f), Style.Paper.Darkened(.36f));
+        p.Poly(Style.Paper.A(.15f), V(0, 202), V(842, 137), V(588, 789), V(0, 706));
+        DrawSetTransform(V(388, 470), .88f);
+        p.Image(_rail, new(-346, -386, 692, 772), White.A(.215f));
+        DrawSetTransform(V(566, 350), -.21f);
+        p.Image(_rail, new(-210, -298, 420, 596));
+        DrawSetTransformMatrix(Transform2D.Identity);
+        p.Cut(new(-51, 0, 745, 126), 51, Style.Paper.Lightened(.12f), Style.Paper, 3);
+        p.Type("结算", 83, 61, 48, Navy);
+        p.Type("TRACK RESULT", 233, 69, 20, Shadow, 297, Display);
+        p.Line(894, 0, 548, 889, Steel.A(.34f), 1.8f);
+    }
+    private void DrawGrade(Paint p)
+    {
+        if (!_reveal.GradeVisible) return;
+        var d = _data;
+        int frame = RevealComplete ? _grade.AmbientFrameIndex(_steady) : _reveal.GradeFrame;
+        var tex = Rich ? _grade.At(frame) : _grade.Still;
+        float opacity = Fade(1.4, 1.49);
+        if (Rich) opacity = 1;
+        p.Image(tex, new(142, 157, 562, 562), Colors.White.A(opacity));
+        if (d.Failure)
+        {
+            float a = Fade(1.96, 2.17);
+            p.Fill(new(143, 726, 559, 116), Navy.A(a * .94f));
+            p.Type(ProgressText(d), 179, 764, 27, White.A(a), 487);
+            p.Line(178, 807, 663, 807, Grey.A(a), 3);
+            if (d.Duration > 0) p.Beam(V(178, 807), V(178 + 485 * (float)Math.Clamp(d.Reached / d.Duration, 0, 1), 807), Warning.A(a), 3);
+        }
+        if (!Rich || d.Auto || _skipped || !RevealComplete) return;
+        if (d.Badge == ResultOutcomeKind.AllPerfect && _steady < .85f)
+        {
+            float k = _steady / .85f;
+            float u = Range(k, 0, .18f) * (1 - Range(k, .44f, .98f));
+            var at = V(288 + 254 * k, 505 - 217 * k);
+            p.Beam(at - V(82, 0) * u, at + V(82, 0) * u, White.A(.91f * u), 3.8f);
+            p.Beam(at - V(19, 48) * u, at + V(19, 48) * u, Gold.A(.75f * u), 4.1f);
+            for (int j = 6; j > 0; j--) p.Dot(at, (j * 9 + 3) * u, White.A(.045f * u));
+        }
+        if (d.Badge == ResultOutcomeKind.FullCombo && _steady < 1.42f)
+        {
+            float u = Range(_steady, 0, 1.42f);
+            p.Arc(V(416, 436), 245, -1.6f + Math.Max(0, 2 * u - 1) * Mathf.Tau, -1.6f + u * Mathf.Tau, Cyan.A(.91f), 3);
+        }
+    }
+    private void Statistics(Paint p)
+    {
+        var d = _data;
+        float title = Fade(1.53, 1.83);
+        p.Fill(new(844, 61, 147, 147), Style.Paper.A(title));
+        p.Image(_cover, new(849, 66, 137, 137), Colors.White.A(title), true);
+        p.Type(d.Track.SongTitle, 1017, 118, 51, White.A(title), 808);
+        p.Type(d.Track.Artist, 1019, 183, 25, Steel.A(title), 247);
+        p.Type(d.Track.DifficultyText, 1290, 183, 24, White.A(title), 210);
+        p.Type(d.Mode, 1521, 183, 24, Steel.A(title), 309);
+        p.Line(847, 245, 1831, 245, Steel.A(.38f * title), 1.5f);
+        float kind = Fade(1.71, 1.99);
+        p.Type(d.OutcomeText, 846, 317, 35, d.Accent.A(kind), 734);
+        float score = Fade(1.8, 2.11);
+        float count = Rich ? Out(((float)_reveal.Elapsed - 1.94f) / .55f) : 1;
+        var value = (count >= 1 ? d.Score.Score : Mathf.RoundToInt(d.Score.Score * count)).ToString("N0");
+        p.Type(value, 832, 460, 108, White.A(score), 987, Display, 0, .178f);
+        float lower = Fade(1.98, 2.28);
+        p.Type("CLEAR", 849, 627, 18, Steel.A(lower), 121, Display);
+        p.Type($"{d.Score.Acc:F2}%", 952, 616, 40, White.A(lower), 270);
+        var bestCombo = d.Score.MaxCombo.ToString("N0");
+        float digits = Math.Min(180, Bold.GetStringSize(bestCombo, fontSize: 42).X);
+        p.Type("MAX COMBO", 1796 - digits, 627, 18, Steel.A(lower), 151, Display, 1);
+        p.Type(bestCombo, 1818, 616, 42, White.A(lower), 180, align: 1);
+        if (!d.Auto)
+        {
+            float a = Fade(2.14, 2.35);
+            if (d.NewRecord && !d.Failure && d.Score.Score > 0)
             {
-                _lastFrame = _timeline.GradeFrame;
-                _grade.Texture = _art.At(_lastFrame);
+                float punch = Rich ? Math.Max(0, 1 - Math.Abs((float)_reveal.Elapsed - 2.395f) / .095f) : 0;
+                float bloom = 1 + punch * .14f;
+                Vector2 c = V(1578, 316);
+                var size = V(252, 54) * bloom;
+                p.Cut(new(c - size * .5f, size), 12, Gold.A(a));
+                p.Cut(new(c - size * .5f + V(3, 3), size - V(6, 6)), 10, Night.A(a));
+                p.Type("NEW RECORD", c.X, c.Y, Mathf.RoundToInt(21 * bloom), Gold.A(a), 221, Display, .5f, .15f);
+                p.Type(d.PreviousBest is { } prev ? $"+{d.Score.Score - prev:N0}" : "首次纪录", 1827, 316, 25, Gold.A(a), 121, align: 1);
             }
+            else if (d.PreviousBest is { } best) p.Type($"上次最佳    {best:N0}", 1821, 316, 28, Gold.A(a), 360, align: 1);
         }
-        else if (_motion.Mode == UiMotionMode.Full)
+        for (int i = 0; i < 4; i++)
         {
-            var ambientFrame = _art.AmbientFrameIndex(_ambientElapsed);
-            if (_lastAmbientFrame != ambientFrame)
-            {
-                _lastAmbientFrame = ambientFrame;
-                _grade.Texture = _art.At(ambientFrame);
-            }
-        }
-        else _grade.Texture = _art.Still;
-        _grade.Modulate = new Color(1, 1, 1, _motion.Mode == UiMotionMode.Reduced
-            ? (float)_timeline.Opacity(0, .26) : 1);
-        foreach (var (node, start, end) in _groups)
-        {
-            var alpha = (float)_timeline.Opacity(start, end);
-            node.Modulate = new Color(1, 1, 1, alpha);
-            node.Position = new Vector2(0, _motion.AllowDirectionalMotion ? 18 * (1 - alpha) : 0);
-        }
-        ApplyDataMotion();
-        var enabled = _timeline.IsComplete && !_actionInFlight &&
-            !ResultInputGuard.Blocks(Time.GetTicksMsec(), _unlockAt);
-        if (enabled != _actionsEnabled)
-        {
-            _actionsEnabled = enabled;
-            foreach (var b in _buttons) b.MouseFilter = enabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-        }
-        if (enabled && _motion.Mode != UiMotionMode.Full)
-            SetProcess(false); // Full keeps a low-intensity grade current after the reveal.
-    }
-
-    private void Build(ResultScreenData d, Action back, Action next, Action retry)
-    {
-        _page = Group(this, "ResultPage");
-        // Opaque base appears only once shutters are closed. Missing covers never expose gameplay.
-        Rect(_page, 0, 0, 1920, 1080, UiFonts.Bg);
-        var key = ScoreStoreCore.GradeAssetKey(d.Score.Grade);
-        Texture(_page, 0, 0, 1920, 1080, GD.Load<Texture2D>($"res://assets/results/background_{key}.svg"));
-        _grade = Texture(_page, 104, 204, 624, 624, _art.Still);
-        _grade.Name = "GradeV5Current";
-        var header = RevealGroup("TrackIdentity", 1.78, 2.00);
-        BuildHeader(header, d);
-        var clear = RevealGroup("Clear", 1.82, 2.04);
-        Label(clear, 104, 834, 624, "CLEAR", 17, UiFonts.Dim, align: HorizontalAlignment.Center);
-        Label(clear, 104, 882, 624, $"{d.Score.Acc:F2}%", 52, UiFonts.GradeColor(d.Score.Grade), align: HorizontalAlignment.Center);
-        var score = RevealGroup("Score", 1.94, 2.18);
-        Label(score, 900, 285, 220, "SCORE", 20, UiFonts.Dim);
-        _scoreFinal = d.Score.Score;
-        _scoreValue = Label(score, 890, 380, 956, $"{_scoreFinal:N0}",
-            d.Score.Score >= 1_000_000 ? 120 : 132, UiFonts.Text, bold: true);
-        if (d.PreviousBest is int best)
-            Label(score, 902, 446, 940, $"BEST {best:N0}", 18, UiFonts.Dim);
-        if (d.NewRecord && !d.Auto)
-        {
-            // 印章的 scale punch 需要以自身中心缩放，包一层 Control 设 PivotOffset。
-            _recordStamp = new Control { Position = new(1328, 265), Size = new(214, 40),
-                PivotOffset = new(107, 20), MouseFilter = MouseFilterEnum.Ignore };
-            score.AddChild(_recordStamp);
-            Panel(_recordStamp, 0, 0, 214, 40, UiFonts.Pink, UiFonts.Pink, 10);
-            Label(_recordStamp, 0, 20, 214, "NEW RECORD", 17, UiFonts.InkText, true, HorizontalAlignment.Center);
-            if (d.PreviousBest is int previous)
-                Label(score, 1558, 285, 290, $"+ {d.Score.Score - previous:N0}", 24, UiFonts.Pink, align: HorizontalAlignment.Right);
-        }
-        Rect(score, 900, 468, 948, 1, new Color(UiFonts.Line, .66f));
-        BuildAchievement(RevealGroup("Achievement", 2.08, 2.30), d);
-        BuildJudgments(RevealGroup("Judgments", 2.20, 2.42), d);
-        var actions = RevealGroup("Actions", 2.36, 2.60);
-        Rect(actions, 72, 940, 1776, 1, new Color(UiFonts.Line, .8f));
-        Button(actions, 72, 380, "返回选曲", back);
-        var nextButton = Button(actions, 1104, 324, "下一首", next);
-        nextButton.Disabled = !_canNext;
-        Button(actions, 1452, 396, "再来一次", retry, true);
-        Texture(actions, 111, 992, 26, 24, GD.Load<Texture2D>("res://assets/results/back.svg"));
-        Texture(actions, 1502, 990, 28, 28, GD.Load<Texture2D>("res://assets/results/retry.svg"));
-        if (d.Upload is { } upload)
-        {
-            _uploadControl = new ResultUploadControl(upload, () => _actionsEnabled);
-            actions.AddChild(_uploadControl);
-        }
-        _shutter = new ResultShutter { Name = "ResultShutter", Size = Size, MouseFilter = MouseFilterEnum.Ignore };
-        AddChild(_shutter);
-    }
-
-    private void BuildHeader(Control header, ResultScreenData d)
-    {
-        if (d.Cover is { } cover)
-        {
-            var art = Texture(header, 72, 64, 128, 128, cover);
-            art.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
-            art.ClipContents = true;
-        }
-        else
-        {
-            Texture(header, 72, 64, 128, 128, GD.Load<Texture2D>("res://assets/results/cover_placeholder.svg"));
-            Label(header, 72, 157, 128, "NO COVER", 12, UiFonts.Dim, align: HorizontalAlignment.Center);
-        }
-        Label(header, 234, 98, 1040, d.Track.SongTitle, 46, UiFonts.Text);
-        Label(header, 236, 145, 1040, d.Track.Artist, 22, UiFonts.Dim);
-        var diff = d.Track.DifficultyText;
-        var width = Math.Clamp(UiFonts.TechBold.GetStringSize(diff, fontSize: 18).X + 32, 142, 450);
-        Panel(header, 236, 176, width, 36, UiFonts.Pink, UiFonts.Pink, 9);
-        Label(header, 236, 194, width, diff, 18, UiFonts.InkText, true, HorizontalAlignment.Center);
-        Label(header, 257 + width, 194, 1010 - width, $"谱师 {d.Track.Charter}", 18, UiFonts.Dim);
-        Label(header, 1470, 97, 378, "RESULT", 28, UiFonts.Text, align: HorizontalAlignment.Right);
-        if (d.Auto)
-            Label(header, 1380, 132, 468, "AUTO · 不计成绩", 19, UiFonts.Dim, align: HorizontalAlignment.Right);
-        var modes = new List<(string Name, float Width, Color Color)>();
-        if (d.Hardcore) modes.Add(("HARDCORE", 172, UiFonts.Pink));
-        if (d.Bleed) modes.Add(("BLEED", 134, UiFonts.Pink));
-        if (d.Mirror) modes.Add(("MIRROR", 170, UiFonts.Cyan));
-        var x = 1848f - modes.Sum(m => m.Width) - Math.Max(0, modes.Count - 1) * 12;
-        foreach (var m in modes)
-        {
-            Panel(header, x, 163, m.Width, 38, new Color("141b33"), UiFonts.Line, 9);
-            Rect(header, x + 12, 177, 4, 10, m.Color);
-            Label(header, x + 12, 182, m.Width - 12, m.Name, 15, m.Color, align: HorizontalAlignment.Center);
-            x += m.Width + 12;
-        }
-        Rect(header, 72, 236, 1776, 1, new Color(UiFonts.Line, .68f));
-        Rect(header, 72, 235, 128, 3, UiFonts.Cyan);
-    }
-
-    private void BuildAchievement(Control parent, ResultScreenData d)
-    {
-        // 与结果字标同源：AP 优先，其次 FC；失败与专属字标不占徽章位，避免与刚播放的字标矛盾。
-        var badge = ResultOutcome.BadgeOf(d.Outcome);
-        if (badge != ResultOutcomeKind.None)
-        {
-            var all = badge == ResultOutcomeKind.AllPerfect;
-            var accent = all ? UiFonts.Pink : UiFonts.Cyan;
-            Panel(parent, 900, 506, 530, 104, new Color("141b33"), new Color(accent, .38f), 16);
-            Texture(parent, 924, 526, 64, 64, GD.Load<Texture2D>($"res://assets/results/{(all ? "ap" : "fc")}.svg"));
-            Label(parent, 1010, 549, 400, all ? "ALL PERFECT" : "FULL COMBO", 28, accent, true);
-            Label(parent, 1012, 584, 394, all ? "全部最高判定" : "全连达成", 17, UiFonts.Dim);
-        }
-        Label(parent, 1484, 523, 364, "MAX COMBO", 17, UiFonts.Dim);
-        var maxComboText = $"{d.Score.MaxCombo:N0}";
-        var maxComboWidth = UiFonts.Tech.GetStringSize(maxComboText, fontSize: 50).X;
-        const float maxComboX = 1480;
-        Label(parent, maxComboX, 575, maxComboWidth + 4, maxComboText, 50, UiFonts.Text);
-        var totalX = maxComboX + maxComboWidth + 12;
-        Label(parent, totalX, 586, MathF.Max(80f, 1848f - totalX), $"/ {d.TotalUnits:N0}", 20, UiFonts.Dim);
-    }
-
-    private void BuildJudgments(Control parent, ResultScreenData d)
-    {
-        int[] values = [d.Score.Perfect, d.Score.Great, d.Score.Good, d.Score.Miss];
-        string[] tags = ["PERFECT", "GREAT", "GOOD", "MISS"];
-        Color[] colors = [UiFonts.Cyan, new("ffcc59"), UiFonts.Casual, UiFonts.Dim];
-        var total = values.Sum();
-        const float distributionWidth = 860;
-        Label(parent, 900, 667, 300, "判定分布", 19, UiFonts.Dim);
-        Label(parent, JudgmentDistributionX, 667, distributionWidth, $"{total:N0} NOTES", 16, UiFonts.Dim, align: HorizontalAlignment.Right);
-        Rect(parent, JudgmentDistributionX, 702, distributionWidth, 10, UiFonts.Line);
-        var cursor = JudgmentDistributionX;
-        for (var i = 0; i < 4; i++)
-        {
-            var width = total > 0 ? distributionWidth * values[i] / total : 0;
-            if (width > 0)
-            {
-                // 分布条留句柄：ApplyDataMotion 按擦入系数逐帧重写宽度与位置。
-                var bar = new ColorRect
-                {
-                    Position = new Vector2(cursor, 702),
-                    Size = new Vector2(width, 10),
-                    Color = colors[i],
-                    MouseFilter = MouseFilterEnum.Ignore,
-                };
-                parent.AddChild(bar);
-                _judgeBars.Add((bar, cursor, width));
-            }
-            cursor += width;
-            var x = 900 + i * 246;
-            Rect(parent, x, 748, 5, 13, colors[i]);
-            Label(parent, x + 17, 755, 200, tags[i], 17, colors[i]);
-            var count = Label(parent, x + 14, 809, 196, $"{values[i]:N0}", 42, values[i] > 0 ? UiFonts.Text : UiFonts.Dim);
-            _judgeCounts.Add((count, values[i], JudgmentRevealStart + i * JudgeCountStagger));
-            if (i > 0) Rect(parent, x - 28, 748, 1, 84, new Color(UiFonts.Line, .45f));
+            float x = 839 + i * 245;
+            double t = 2.11 + .06 * i; float a = Fade(t, t + .25);
+            float k = Rich ? Out(((float)_reveal.Elapsed - (float)t - .09f) / .25f) : 1;
+            int n = k >= 1 ? d.Count(i) : Mathf.RoundToInt(d.Count(i) * k);
+            p.Cut(new(x, 704, 266, 126), 25, Shadow.A(.85f * a), Shadow.A(.32f * a));
+            p.Type(Grades[i], x + 46, 743, 20, Hues[i].A(a));
+            p.Type(n.ToString("N0"), x + 44, 788, 40, White.A(a), 187);
         }
     }
-
-    private CutButton Button(Control parent, float x, float width, string text, Action action, bool primary = false)
+    private void DrawAnalysis(Paint p)
     {
-        var b = new CutButton { Position = new(x, 964), Size = new(width, 80), Text = text,
-            FontSize = 26, Cut = 18, StyleKind = primary ? CutButton.ButtonStyle.Solid : CutButton.ButtonStyle.Outline,
-            MouseFilter = MouseFilterEnum.Ignore };
-        b.Pressed += () =>
+        float x = 795 * (_drawer.Panel - 1), a = _drawer.Opacity;
+        var d = _data;
+        p.Cut(new(x, 0, 795, 890), 0, Navy.A(a), Shadow.A(a));
+        p.Beam(V(x, 2), V(x + 795, 2), Cyan.A(a), 3);
+        a = _drawer.Content;
+        p.Type("详细分析", x + 76, 87, 43, White.A(a));
+        p.Type("BREAKDOWN", x + 302, 99, 19, Cyan.A(a), 283, Display);
+        p.Type("已判定", x + 76, 183, 26, White.A(a));
+        p.Type($"{d.Judged:N0} / {d.TotalUnits:N0}", x + 648, 185, 26, White.A(a), 376, align: 1);
+        for (int i = 0; i < 4; i++)
         {
-            if (!_actionsEnabled || _actionInFlight || b.Disabled || TransitionDirector.IsBusy || _uploadControl?.HasLoginDialog == true) return;
-            _actionInFlight = true;
-            ApplyFrame();
-            b.CommitPulse(_motion.FocusDuration);
-            if (!_motion.IsAnimated) { action(); return; }
-            var tween = CreateTween();
-            tween.TweenInterval(_motion.FocusDuration);
-            tween.TweenCallback(Callable.From(() => { if (IsInsideTree()) action(); }));
-        };
-        parent.AddChild(b);
-        _buttons.Add(b);
-        return b;
-    }
-
-    private Control RevealGroup(string name, double start, double end)
-    {
-        var c = Group(_page, name);
-        _groups.Add((c, start, end));
-        return c;
-    }
-
-    /// <summary>数据揭示动效：SCORE 计数、判定计数错峰、分布条擦入、NEW RECORD 盖印。
-    /// 全部是 <see cref="ResultRevealTimeline.Elapsed"/> 的纯函数——Skip 把 Elapsed 跳终值后
-    /// 所有数字自然落终值，不需要额外收尾。Reduced/Off 直接给终值：对"快速浮现"语义来说，
-    /// 半路停住的计数没有信息量。盖印缩放是 directional motion，仅 Full 播放。</summary>
-    private void ApplyDataMotion()
-    {
-        var full = _motion.Mode == UiMotionMode.Full;
-        var scoreT = full ? CubicOut(WindowProgress(ScoreRevealStart, ScoreCountDuration)) : 1f;
-        _scoreValue.Text = $"{(int)MathF.Round(_scoreFinal * scoreT):N0}";
-
-        var wipe = full ? UiEase.Standard(WindowProgress(JudgmentRevealStart, JudgeBarDuration)) : 1f;
-        foreach (var (bar, x, width) in _judgeBars)
-        {
-            // 段宽与段位同乘擦入系数：整条分布带从左缘一起长出，段间不会拉开口子。
-            bar.Size = new Vector2(width * wipe, bar.Size.Y);
-            bar.Position = new Vector2(JudgmentDistributionX + (x - JudgmentDistributionX) * wipe,
-                bar.Position.Y);
+            float y = 250 + i * 88;
+            int n = d.Count(i); float ratio = d.Judged > 0 ? (float)n / d.Judged : 0;
+            p.Type(Grades[i], x + 76, y, 24, Hues[i].A(a));
+            p.Type(n.ToString("N0"), x + 507, y, 26, White.A(a), 180, align: 1);
+            p.Type(d.Judged > 0 ? $"{ratio * 100:F2}%" : "—", x + 648, y, 25, White.A(a), 132, align: 1);
+            p.Line(x + 76, y + 34, x + 648, y + 34, Grey.A(a), 10);
+            p.Line(x + 76, y + 34, x + 76 + ratio * 572, y + 34, Hues[i].A(a), 10);
         }
-        foreach (var (label, final, start) in _judgeCounts)
+        void Stat(string label, string data, float y, Color tint)
         {
-            var t = full ? CubicOut(WindowProgress(start, JudgeCountDuration)) : 1f;
-            label.Text = $"{(int)MathF.Round(final * t):N0}";
+            p.Type(label, x + 76, y, 27, White.A(a));
+            p.Type(data, x + 648, y, 28, tint.A(a), 371, align: 1);
         }
-
-        if (_recordStamp != null)
+        Stat("最大连击", d.Score.MaxCombo.ToString("N0"), 633, White);
+        Stat("上次最佳", d.PreviousBest?.ToString("N0") ?? "—", 704, White);
+        var gap = d.Score.Score - d.PreviousBest;
+        Stat("分数变化", d.Auto ? "不计成绩" : gap?.ToString("+#,0;-#,0;0") ?? "—", 775, gap > 0 ? Gold : White);
+        p.Type("谱师    " + d.Track.Charter, x + 76, 842, 22, Steel.A(a), 576);
+    }
+    private void ActionsBar(Paint p, float a)
+    {
+        p.Fill(new(0, 889, 1920, 191), Navy.A(a));
+        p.Line(905, 889, 1837, 889, Steel.A(.45f * a), 1.6f);
+        var home = new Rect2(82, 925, 366, 121);
+        p.Cut(home, 25, Shadow.Lerp(Cyan, .26f * Heat("back")).A(a), Style.Alloy.Lerp(Shadow, .67f).A(a), 3);
+        p.Arrow(V(183, 984), 14, White.A(a), -1);
+        p.Type("返回选曲", 218, 984, 31, White.A(a));
+        var at = V(820, 984); var tint = White.Lerp(Cyan, Heat("save")).A(a);
+        p.Line(807, 974, 807, 998, tint, 3); p.Line(807, 998, 839, 998, tint, 3); p.Line(839, 998, 839, 974, tint, 3);
+        p.Line(823, 963, 823, 986, tint, 3); p.Line(813, 977, 823, 987, tint, 3); p.Line(823, 987, 833, 977, tint, 3);
+        p.Type(_saving ? "正在保存" : "保存成绩图", at.X + 38, 984, 29, tint);
+        var retry = new Rect2(1348, 915, 484, 136);
+        p.Cut(retry, 28, Cyan.Lerp(White, .32f * Heat("again")).A(a), new Color("55cfe9").A(a), 4);
+        p.Cut(new(1700, 915, 132, 136), 28, White.A(.14f * a));
+        p.Arc(V(1502, 984), 15, -2.32f, 2.92f, Navy.A(a), 3.2f);
+        p.Line(1487, 970, 1487, 983, Navy.A(a), 3); p.Line(1487, 983, 1500, 983, Navy.A(a), 3);
+        p.Type("再来一次", 1540, 983, 36, Navy.A(a));
+        if (a >= .95f) DrawerHandle(_drawer, "analysis", "分析", 0, 668, 437, 125,
+            _drawer.Open ? Style.Alloy : Style.Paper);
+        if (Actions)
         {
-            var punch = full && _motion.AllowDirectionalMotion
-                ? Mathf.Lerp(1f + StampPunchAmplitude, 1f,
-                    BackOut(WindowProgress(ScoreRevealStart, StampPunchDuration)))
-                : 1f;
-            _recordStamp.Scale = new Vector2(punch, punch);
+            Zone("back", home, 25); Zone("save", new(724, 910, 359, 150)); Zone("again", retry, 28);
         }
-    }
-
-    /// <summary>timeline Elapsed 在 [start, start+duration] 窗口内的 0..1 进度。</summary>
-    private float WindowProgress(double start, double duration) =>
-        (float)Math.Clamp((_timeline.Elapsed - start) / duration, 0.0, 1.0);
-
-    private static float CubicOut(float t) => 1f - MathF.Pow(1f - t, 3f);
-
-    /// <summary>带回弹的落点曲线（easeOutBack）：冲过 1 再收回，给盖印那一下"砸到位"的回弹。
-    /// UiEase.CubicBezier 输出钳在 [0,1] 给不出过冲，所以这里是独立实现。</summary>
-    private static float BackOut(float t)
-    {
-        const float c1 = 1.70158f;
-        const float c3 = c1 + 1f;
-        var u = t - 1f;
-        return 1f + c3 * u * u * u + c1 * u * u;
-    }
-
-    private static Control Group(Node parent, string name)
-    {
-        var c = new Control { Name = name, Size = new(1920, 1080), MouseFilter = MouseFilterEnum.Ignore };
-        parent.AddChild(c);
-        return c;
-    }
-
-    private static void Rect(Node parent, float x, float y, float w, float h, Color color) =>
-        parent.AddChild(new ColorRect { Position = new(x, y), Size = new(w, h), Color = color, MouseFilter = MouseFilterEnum.Ignore });
-
-    private static void Panel(Node parent, float x, float y, float w, float h, Color fill, Color border, float cut) =>
-        parent.AddChild(new CutPanel { Position = new(x, y), Size = new(w, h), Fill = fill, Border = border,
-            Cut = cut, BorderWidth = 1, MouseFilter = MouseFilterEnum.Ignore });
-
-    private static TextureRect Texture(Node parent, float x, float y, float w, float h, Texture2D texture)
-    {
-        var c = new TextureRect { Position = new(x, y), Size = new(w, h), Texture = texture,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
-            TextureFilter = TextureFilterEnum.Linear, MouseFilter = MouseFilterEnum.Ignore };
-        parent.AddChild(c);
-        return c;
-    }
-
-    private static Label Label(Node parent, float x, float cy, float width, string text, int size, Color color,
-        bool bold = false, HorizontalAlignment align = HorizontalAlignment.Left)
-    {
-        var label = new Label { Text = text, Position = new(x, cy - size * .75f), Size = new(width, size * 1.5f),
-            HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, ClipText = true,
-            MouseFilter = MouseFilterEnum.Ignore };
-        label.AddThemeFontOverride("font", text.Any(c => c > 0x2E80) ? UiFonts.Cjk : bold ? UiFonts.TechBold : UiFonts.Tech);
-        label.AddThemeFontSizeOverride("font_size", size);
-        label.AddThemeColorOverride("font_color", color);
-        parent.AddChild(label);
-        return label;
     }
 }

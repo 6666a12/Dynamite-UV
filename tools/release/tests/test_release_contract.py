@@ -49,14 +49,16 @@ class ReleaseContractTests(unittest.TestCase):
             "res://scenes/note_colors.tscn",
             "res://shaders/note_material.gdshader",
             "res://shaders/note_surface.gdshader",
-            "res://shaders/home_diffuse.gdshader",
+            "res://shaders/bleed_hud.gdshader",
+            "res://shaders/menu_header_flow.gdshader",
             "res://shaders/catalogue_drum.gdshader",
             "res://assets/fonts/SpaceGrotesk-Regular.woff2",
             "res://assets/fonts/SpaceGrotesk-Bold.woff2",
             "res://assets/fonts/UiRegular.tres",
             "res://assets/fonts/SourceHanSansCN-VF.woff2",
             "res://assets/licenses/SourceHanSans-OFL-1.1.txt",
-            "res://assets/models/detonation-orrery-mk6.glb",
+            "res://assets/fonts/Orbitron.woff2",
+            "res://assets/licenses/Orbitron-OFL-1.1.txt",
             "res://assets/licenses/SpaceGrotesk-OFL-1.1.txt",
             "res://assets/licenses/Godot-LICENSE.txt",
             "res://assets/licenses/DotNet-LICENSE.txt",
@@ -74,6 +76,35 @@ class ReleaseContractTests(unittest.TestCase):
             self.assertEqual(options[key], "false")
         self.assertEqual(options["dotnet/include_scripts_content"], "false")
         self.assertEqual(options["dotnet/include_debug_symbols"], "false")
+
+    def test_client_ui_export_resources(self) -> None:
+        client = REPO_ROOT / "client"
+        raw = {path.relative_to(client).as_posix() for path in (client / "assets/ui/core").iterdir()
+               if path.suffix in (".json", ".glslinc", ".meshgz")}
+        self.assertEqual(len(raw), 6)
+        required = {path.relative_to(client).as_posix() for base in ("assets/ui", "shaders/ui")
+                    for path in (client / base).rglob("*") if path.suffix in (".gdshader", ".png", ".webp")}
+        self.assertEqual(len(required), 29)
+        approved = {entry["path"] for entry in json.loads(PROVENANCE.read_text(encoding="utf-8"))["assets"]}
+        for path in required | raw:
+            self.assertIn("client/" + path, approved)
+        for i in range(4):
+            preset = self.presets[f"preset.{i}"]
+            self.assertEqual(set(preset["include_filter"].strip('"').split(",")), raw)
+            if i != 1:
+                self.assertIn("testdata/*", preset["exclude_filter"])
+            if i in (1, 2):
+                excludes = preset["exclude_filter"].strip('"').split(",")
+                for legacy in ("assets/models/detonation-orrery-mk2.glb",
+                               "assets/models/detonation-orrery-mk2_*.png",
+                               "assets/models/detonation-orrery-mk6.glb", "shaders/home_diffuse.gdshader"):
+                    self.assertIn(legacy, excludes)
+            if i in (0, 3):
+                self.assertNotIn("detonation-orrery-", preset["export_files"])
+                self.assertNotIn("home_diffuse.gdshader", preset["export_files"])
+                for path in required:
+                    self.assertIn(f'"res://{path}"', preset["export_files"])
+                self.assertNotIn("testdata/", preset["export_files"])
 
     def test_online_account_resources_and_permissions(self) -> None:
         exports = self.presets["preset.0"]["export_files"]

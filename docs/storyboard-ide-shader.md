@@ -18,4 +18,4 @@
 3. 可预先烘焙静态噪声、遮罩、距离场或查色表。保留随歌曲变化的参数轨。烘焙整段会固定视角和部分参数，增加存储及解码成本。制作端需展示实际交付效果，作者确认后采用。
 4. [Web 路线](<storyboard-ide-library.md#web-preview>)尚未证明自定义 Godot 材质兼容。作者无需同时维护 GLSL。
 
-[平台调研](<verification.md#storyboard-shader-platforms>)未包含真机测试。移动端性能后续结合密集谱面、音频、冷启动和缓存重用，分别测 CPU、GPU、驱动与加载开销。
+[平台调研](<archive/reports/2026-11-27-12-15-storyboard-verification.md#storyboard-shader-platforms>)未包含真机测试。移动端性能后续结合密集谱面、音频、冷启动和缓存重用，分别测 CPU、GPU、驱动与加载开销。

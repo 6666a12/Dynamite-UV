@@ -1,57 +1,61 @@
 using Godot;
+using DynamiteUniverse.Game;
+using DynamiteUniverse.Shared.Score;
 
 namespace DynamiteUniverse.Ui;
 
-/// <summary>
-/// 一次结算的展示顺序：结果字标前奏 → 现有屏风/评级揭晓 → 结算页。
-/// 成绩计算、纪录读取与写盘仍由 <c>GameplayMain.ShowResults</c> 在进入这里之前完成一次，
-/// 本对象只消费同一份 <see cref="ResultScreenData"/>，不重复判定也不改成绩身份。
-/// Motion Off 不创建前奏帧，直接交付稳定结算页。
-/// </summary>
+internal sealed record ResultScreenData(GameplayRunContext Track, ScoreRecord Score,
+    int TotalUnits, int? PreviousBest, bool NewRecord, bool Auto,
+    bool Hardcore, bool Bleed, bool Mirror, Texture2D? Cover, ResultOutcomeKind Outcome,
+    Network.PlayUpload? Upload = null)
+{
+    public double Reached { get; init; }
+    public double Duration { get; init; }
+    public bool Failure => Outcome == ResultOutcomeKind.StageFailure;
+    public ResultOutcomeKind Badge => ResultOutcome.BadgeOf(Outcome);
+    public bool Special => NewRecord || Outcome is not (ResultOutcomeKind.None or ResultOutcomeKind.TrackComplete);
+    public int Judged => Score.Perfect + Score.Great + Score.Good + Score.Miss;
+    public string Mode => (Hardcore ? "Hardcore" : "Standard") + (Bleed ? " · BLEED" : "") + (Mirror ? " · Mirror" : "");
+    public string OutcomeText => Auto ? "AUTO · 自动演示 · 不计成绩" : Failure ? "挑战失败" : Badge switch
+    {
+        ResultOutcomeKind.AllPerfect => "ALL PERFECT",
+        ResultOutcomeKind.FullCombo => "FULL COMBO",
+        _ => "演奏完成"
+    };
+    public Color Accent => Auto ? Ink.Cyan : Failure ? Ink.Warning : Badge == ResultOutcomeKind.AllPerfect ? Ink.Gold :
+        Badge == ResultOutcomeKind.FullCombo ? Ink.Cyan : Ink.White;
+    public int Count(int n) => n switch { 0 => Score.Perfect, 1 => Score.Great, 2 => Score.Good, _ => Score.Miss };
+    public static string Clock(double s) => !double.IsFinite(s) || s < 0 ? "—" : $"{(int)s / 60:00}:{(int)s % 60:00}";
+}
+
+// GameplayMain computes and persists the score before handing its immutable display data here.
 internal sealed class ResultFlow
 {
     private readonly Func<UiMotionProfile> _motion;
-    private readonly ResultOutcomePrelude _prelude;
-    private readonly ResultScreen _screen;
+    private readonly ResultOutcomePrelude _prelude = new();
+    private readonly ResultScreen _screen = new() { Name = "ResultV2", Visible = false, ZIndex = 100 };
     private readonly ResultRunSequence _sequence = new();
-
     internal bool PreludeVisible => _prelude.IsVisibleInTree();
     internal bool RevealComplete => _screen.RevealComplete;
-
     internal ResultFlow(Node host, Func<UiMotionProfile> motion)
     {
         _motion = motion;
-        _screen = new ResultScreen { Name = "ResultV2", Visible = false, ZIndex = 100 };
-        host.AddChild(_screen);
-        // 前奏必须是后加入的兄弟节点：_Input 由树中靠后的节点先收到，跳过才不会被结算页抢先处理。
-        _prelude = new ResultOutcomePrelude();
-        host.AddChild(_prelude);
+        host.AddChild(_screen); host.AddChild(_prelude);
     }
-
-    internal void Begin(ResultScreenData data, Action covered, Action back, Action next,
-        Action retry, bool canNext)
+    internal void Begin(ResultScreenData data, Action covered, Action back, Action retry)
     {
-        if (!_sequence.TryBegin())
-            return;
-        var motion = _motion();
-
-        void PresentScreen()
+        if (!_sequence.TryBegin()) return;
+        var profile = _motion();
+        int pref = MenuRuntime.Current.Pref.ResultStyle;
+        bool compact = pref == 2 || pref == 1 && !data.Special;
+        if (compact && profile.Mode == UiMotionMode.Full) profile = UiMotionProfile.For(UiMotionMode.Reduced);
+        void Present()
         {
-            if (!_sequence.TryCompletePrelude())
-                return;
-            _screen.Present(data, motion, () =>
-            {
-                // 屏风已经完全遮住游玩画面，前奏可以退场，舞台仍在结算背景之下隐藏。
-                _prelude.Dismiss();
-                covered();
-            }, back, next, retry, canNext);
+            if (_sequence.TryCompletePrelude())
+                _screen.Present(data, profile.Mode, () => { _prelude.Dismiss(); covered(); }, back, retry);
         }
-
-        if (!ResultPreludeTimeline.RunsFor(motion.Mode))
-        {
-            PresentScreen();
-            return;
-        }
-        _prelude.Present(data.Outcome, motion, PresentScreen);
+        if (!compact && ResultPreludeTimeline.RunsFor(profile.Mode))
+            _prelude.Present(data.Outcome, profile, Present);
+        else Present();
     }
 }

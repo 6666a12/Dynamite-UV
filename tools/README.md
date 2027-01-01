@@ -5,6 +5,7 @@
 | 要做什么 | 优先用哪个入口 | 边界 |
 | --- | --- | --- |
 | 验证本次代码改动 | `python -B tools/verify.py --no-restore` → [构建与回归](<docs/build-release-and-site.md#日常验证与结构门禁>) | 已恢复依赖时使用 `--no-restore`；不会打开 Godot 窗口或出包。 |
+| 复验正式客户端菜单 | [菜单测试](<client-menu-qa/README.md>) | 用正式 Debug 程序集、临时玩家目录和回环服务，详见[验证记录](<../docs/verification.md#client-ui-integration>)。 |
 | 查看还缺哪项验收、如何运行专项 | [验证状态与操作](<../docs/verification.md>) · [谱面、编辑器与测试档案](<docs/authoring-and-tests.md>) | 区分纯模型、隔离 Godot、真实窗口、设备和正式包。 |
 | 验证 strict v2、比 Digest、迁移已有 legacy 包 | [ChartTool 命令](<docs/authoring-and-tests.md#谱包命令>) | 使用新输出目录，不改原始输入。新建谱包用 [DynaMaker UV](<../docs/dyna-maker-uv.md>)。 |
 | 写、检查或演示 UVSB | [Storyboard CLI、SDK、示例与性能工具](<docs/authoring-and-tests.md#uvsb-工具与作者-sdk>) | 编译器/SDK 源码不是 CLI；样例或性能脚本不作为发行验证。 |

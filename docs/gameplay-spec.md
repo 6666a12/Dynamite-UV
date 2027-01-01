@@ -1,13 +1,6 @@
 # Dynamite Universe 当前客户端玩法与 Legacy 格式
 
-> 本文描述 Godot 客户端的 legacy 兼容路径、判定、计分和布局规则，不是 v2
-> 序列化合同。正式 v2 合同见 `chart-format-v2.md`；客户端已通过 strict loader、shared runtime
-> adapter 和 legacy→v2 默认转换接入 v2，同时保留 legacy-direct 兼容与 Internal 等价性验证。
-> 原版方法体证据见
-> `original-judgement-analysis.md`，几何测量见 `video-geometry-analysis.md`。
-> 文中不包含任何原版素材或可发布原版谱面。
-> 2026-10-13 静态同步当前实现；本轮没有重跑构建/测试。历史原文见 [整理前快照](<archive/2026-10-07-cleanup/gameplay-spec.before.md>)。EX-Tap 二值判定与窗口倍率 1.0 已与冻结 v2 §12.1 对齐。
-> 2026-10-17 用户实机反馈：多指输入、短 Hold 手感、对象池修复及侧轨 `691/790` 距离比例均基本通过，侧轨保留该比例；仅同步文档，未重新构建或测试。验收范围与剩余专项见 [当前交接 §4](<handoff.md#4-仍需处理>)。
+本文说明客户端的 legacy 读取、判定、计分和演奏布局。格式以[冻结 v2](<chart-format-v2.md>)、[v2.1](<chart-format-v2.1.md>) 和 [v3](<chart-format-v3.md>) 为准。默认读取 legacy 时先尝试转换，显式声明的严格格式失败即拒绝。参见[加载边界](<runtime-architecture.md#3-谱面加载与格式边界>)、[原版研究](<original-judgement-analysis.md>)和[几何测量](<video-geometry-analysis.md>)。
 
 ## 1. 当前 Legacy 谱面数据
 
@@ -30,7 +23,7 @@
 | --- | --- | --- |
 | `Id` | int | 谱内唯一 id |
 | `SubNoteId` | int | 同轨下一路径节点；`-1` 表示结束 |
-| `Type` | 1..9 | 见 §3 |
+| `Type` | 1..9 | 见 [音符类型](<#3-type-19-权威语义>) |
 | `Baked_SyncNote` | int | 多押视觉标记；运行时只判断是否非零 |
 | `BarTime` | float | 小节时间，1 bar = 4 拍 |
 | `Position` | float | 条的左缘 P |
@@ -55,19 +48,18 @@ chart_<diff>.json
 
 <a id="local-zip"></a>
 
-**本地 ZIP 导入**　从[选曲页](<../client/scripts/ui/song_select/SongSelect.ZipImport.cs>)打开系统文件选择器。一个 ZIP 最多 128 MiB，包含一个 legacy 或 v2 谱包，`meta.json` 位于根目录或唯一的顶层文件夹。验证后安装到应用私有的 `user://charts`，保留原 ZIP。重复 ID 拒绝导入，成功后清空搜索并选中新曲。Android 无需共享存储权限，[真机验证待做](<verification.md#android-真机集中回归待安排>)。
+**本地 ZIP 导入**　[选曲页](<../client/scripts/ui/song_select/SongSelect.cs>)顶部点「导入 ZIP」，用系统选择器打开一个不超过 128 MiB 的 legacy 或 v2 谱包。`meta.json` 须在根目录或唯一顶层文件夹。[导入器](<../client/scripts/game/charts/LocalZipChartImporter.cs>)检查全部差分和音频后安装到 `user://charts`，保留原 ZIP，拒绝重复 ID。成功后清空搜索与筛选并定位到新曲。Android 使用系统授予的文件访问权限，[真机验证待做](<verification.md#android-真机集中回归待安排>)。[v3](<chart-format-v3.md>)仅限 Editor / Internal 扫描合规的本地目录。
 
 ### 1.4 与正式 v2 的边界
 
-正式 Dynamite Universe Chart Format v2 见 `chart-format-v2.md`。它使用 `dynamite-uv-pack` /
+正式格式见 [v2 规格](<chart-format-v2.md>)。它使用 `dynamite-uv-pack` /
 `dynamite-uv-chart`、精确有理 BarTime、`center+width`、内嵌 Hold/Mixer nodes、Hold `judge`、
 严格正向 Scroll 和 Gameplay Digest。v2 为无损迁移既有谱面允许三轨 Mixer 和超出推荐 `[0,5]`
 安全区的有限 center/正 width；消费者不得擅自 clamp。同步 Tap 金框由精确时间与异轨按下型
 父 Note 派生，不保存 `Baked_SyncNote`。本节的 float BarTime、左缘 Position、`SubNoteId` 与烘焙字段只描述 legacy-direct 输入。
 当前客户端已支持 strict v2，并默认尝试 legacy→v2 转换；适配器在内部保留兼容 Note 图，同时携带精确时间、路径 evaluator 和判定元数据。
 
-D4-C 首次失联冻结 grace deadline 与 D5-A 四档 Mixer 头/后续 Perfect-Miss tick 已接入。
-v2 Hold 的 `judge:false` 节点只塑形，legacy 路径节点保留兼容主判定口径。成绩身份见 §10，不再统一为旧键。
+Hold 首次失联时冻结宽限截止时间。Mixer 头按四档判定，后续点按 Perfect / Miss 结算。v2 Hold 的 `judge:false` 节点只塑形，legacy 路径节点保留原主判定口径。成绩身份见[本机数据与成绩](<#本机数据与成绩>)。
 
 ## 2. 时间、BPM 与变速
 
@@ -166,16 +158,12 @@ Perfect，落在输入窗内但超出 Good 窗（早侧或晚侧）立即按输�
 
 | 模式 | 判定预设 | 说明 |
 | --- | --- | --- |
-| Standard（缺省） | 按难度映射（§4.1） | 与既有行为一致 |
+| Standard（缺省） | 按难度映射（[预设映射](<#41-预设映射>)） | 与既有行为一致 |
 | Hardcore | 强制 Hardcore 实例 | Hard 窗口 ×0.5：Perfect ±31.25ms / Great ±56.25ms / Good ±81.25ms / Miss ±125ms（`barTime` = Hard × 0.5，×240/150 换算）。对**任何难度**生效；Holding 断触宽限沿用 Hard 值 0.125 bar |
 
-模式持久化在 `user://settings.json` 的 `gameplayMode` 字段，缺省 `standard`。
-选曲页 QUICK SETTINGS 的 MODE 只在这两档之间二选一（互斥），不再有平级的 Bleed 档。
+在选曲「游玩配置」或设置中的「游玩设置」选择模式，存入 `user://settings.json` 的 `gameplayMode` 字段，默认 `standard`。
 
-`GameSettings.BleedEnabled`（`bleedEnabled`，默认 false，选曲页的 `BLEED` 开关）是**游玩修饰
-而非档位**：Standard 下自由开关，Hardcore 下强制开启并锁定（开关压暗、方块停右侧 60%、挂锁、
-副文案 `HARDCORE 下强制开启`）；锁定期**不改写**持久化值，切回 Standard 恢复用户此前的选择。
-机制已生效：BLEED 血量初始/上限 **100**，按每次真实判定结算（`shared/Judge/BleedHealth.cs`）：
+BLEED 是独立修饰项，`bleedEnabled` 默认关闭。Standard 下可自行切换，Hardcore 下强制开启并锁定，切回 Standard 恢复原选择。血量初始值与上限均为 100，按[真实判定](<../shared/Judge/BleedHealth.cs>)结算。
 
 | 判定 | Standard（`BleedEnabled`） | Hardcore（强制开启） |
 | --- | --- | --- |
@@ -184,18 +172,17 @@ Perfect，落在输入窗内但超出 Good 窗（早侧或晚侧）立即按输�
 | Great / Good | +0.05 | 不回血 |
 | Mine | 不参与 | 不参与 |
 
-血量钳制在 `[0, 100]`；降到 0 的当帧暂停音乐，立即显示 `STAGE FAILURE` 字标，随后复用普通结算页，不等待曲终。专用失败页与结果音效未实现；失败局不上传。见[结果前奏](result-v2-design.md#2-bleed-耗尽已实现)。
-自然完成结算仍保留既有音乐尾奏，不套用耗尽的暂停行为。
-Bleed 血条及 HUD v8 已接入本体，显示/动效边界见 [游戏 HUD](<gameplay-hud-v8.md>)。Mine 走 `_engine.ApplyMine`，不经 `ApplyUnit`，不参与 BLEED 扣血。
+血量钳制在 [0,100]。降到 0 时在当帧暂停音乐并进入[失败结算](<result-v2-design.md#2-bleed-耗尽已实现>)。分类为 STAGE FAILURE，是否播放字标取决于展示设置。正常完成则等待谱末、音频和已挂载演出结束。
+血条与反馈见[游戏 HUD](<gameplay-hud-v8.md>)。Mine 走 `_engine.ApplyMine`，不经 `ApplyUnit`，不参与 BLEED 扣血。
 Hold 中途断触/头 Miss 的批量结算在 shared 规则内部落判定，客户端在两处批量结果上同样各计一次。
 
-`GameSettings.MirrorEnabled`（`mirrorEnabled`，默认 false，选曲页的 `MIRROR` 开关）开启后游玩
+`GameSettings.MirrorEnabled`（`mirrorEnabled`，默认 false，选曲页的 `Mirror` 开关）开启后游玩
 画面左右镜像。它只改**屏幕映射**，判定窗口、Position、Note 数据一律不变：侧轨 Left↔Right 互换
 （含输入触点归属、判定线侧轨、note 视觉与粒子朝向），中轨水平坐标关于**面板中轴 2.5** 反射、
 宽度不变。中轨 note 中心的实际范围是 `[0,5]`（全部发行谱面实测），故中轴 `x=963` 而不取
 `[0,4]` 左缘带的中点 2.0（`x=826.4`，会让中轨镜像整体左移 136.6px）。映射本体是 shared 的
 `GameplayStageGeometry.MirroredDisplay` / `MirroredTrack`，自反，
-因此屏幕 → 谱面的输入触点反查复用同一函数（`client/scripts/game/GameplayMirror` 只负责读设置）。
+因此屏幕 → 谱面的输入触点反查复用同一函数（`GameplayMirror` 只负责读设置）。
 判定侧的逆映射有且只有一个入口：`GameplayMain.ChartTouchOf` / `ChartPointOf`——先
 `DisplayPositionOf`（屏幕 → 显示空间，不镜像）再 `GameplayMirror.Display`（显示 → 谱面）镜像
 一次；在别处再镜像一次会因自反抵消，触点会退回显示坐标而判不上镜像后的 note。
@@ -203,7 +190,7 @@ Hold 中途断触/头 Miss 的批量结算在 shared 规则内部落判定，客
 所有窗口都从当前难度的 JudgeSettings 实例读取，客户端不再硬编码扫描窗或接触窗。
 判定预设统一由客户端在加载时按「难度 + 游玩模式」解析（`V2Integration.PresetFor`），
 v2 包/转换产物里的 `entry.JudgePreset` 只反映语义难度、不含运行时模式；legacy→v2 转换时
-Hardcore 按 Hard、Tutorial 按 Casual 归档。切换模式后，缓存读取与游玩入口都会核对当前 Preset，不匹配就重新加载。判定预设与成绩分区是两回事：本机 BEST 在内容身份之外按运行模式分区，不靠改变 Digest 区分模式（见 §10）。
+Hardcore 按 Hard、Tutorial 按 Casual 归档。切换模式后，缓存读取与游玩入口都会核对当前 Preset，不匹配就重新加载。判定预设与成绩分区是两回事：本机 BEST 在内容身份之外按运行模式分区，不靠改变 Digest 区分模式（见 [本机数据](<#本机数据与成绩>)）。
 
 Hold 的断触宽限为：
 
@@ -212,7 +199,7 @@ Hold 的断触宽限为：
 ```
 
 因此 BPM≤120 时为 250ms，BPM=150 时为 200ms，BPM≥200 时为 150ms。首次失去全部覆盖时计算一次并冻结 deadline；此后 BPM 改变不移动 deadline，接回清除此状态。
-该数值只用于确认 Hold 断触，不生成 Hold 判定点。Mixer 判定网格见 §6.3。
+该数值只用于确认 Hold 断触，不生成 Hold 判定点。Mixer 判定网格见 [Mixer](<#63-mixer>)。
 
 ## 5. 输入与候选选择
 
@@ -254,7 +241,7 @@ Side:   (880 - y) / 115
 普通 note、持续音符的开始头判及 Hold 接触使用 `[P,P+W]`，并在两侧各扩展一半
 `CommunityTouchWidth=0.40`（每侧扩边 `0.20`）。每颗 Note 独立扫描本帧触点；同轨同刻且空间重叠的普通 Note 可以共享同一触点，触点不会被消费。Mine 使用精确范围，
 不应用触摸宽度扩边。
-Mixer 放置和持续接收单独使用 §6.3 的接收头范围，不复用普通触摸扩边。
+Mixer 放置和持续接收单独使用 [Mixer](<#63-mixer>) 的接收头范围，不复用普通触摸扩边。
 
 ### 5.4 Drag 与 Mine phase
 
@@ -276,7 +263,7 @@ Hold 判定来自实际判定节点，Mixer 从头部相位按 `1/8 chart bar` �
   若合法接头时尾已经过去，头按实际偏差评级，尾直接 Perfect；头 Miss/超时仍一次性批量 Miss，
   不扩大既有判定窗，也不能复活已经失败的 Hold。
 - Hold 的判定与 Body 裁剪相互独立：头时刻过后但仍在有效 Late 窗口内时，玩家仍可按
-  实际时间差正常判定并接起；Body 过判定线的部分始终裁掉，未判定头部按 §9.1 下穿。
+  实际时间差正常判定并接起；Body 过判定线的部分始终裁掉，未判定头部按 [判定反馈](<#91-note-材质与判定反馈>) 下穿。
 - 成功判定无论 Early、Exact 或 Late，Hold 头、瞬时爆发和持续接触效果都锚定判定线。
   已接起的头部沿线位置和宽度每帧随当前路径插值更新，不再使用起点的固定几何。
   Early 接起时，第一段 Body 的近端提前连接到判定线，直到谱面头实际到线后再恢复常规
@@ -314,7 +301,7 @@ Hold 判定来自实际判定节点，Mixer 从头部相位按 `1/8 chart bar` �
 - 判定点为 `head + k * 1/8 chart bar`，从 `k=0` 的 Mixer 头开始，只保留不晚于路径尾的
   点。非网格尾不补判；持续 1 bar 时共有 9 次判定。
 - 每个八分点都是独立主判定，依据该时刻接收/宽限状态结算，也不再
-  汇总命中率生成额外尾判（原版另有 100%/70%/50% 尾判，见原版判定分析 §5.5；社区是否
+  汇总命中率生成额外尾判（原版另有 100%/70%/50% 尾判，见[原版 Mixer 分析](<original-judgement-analysis.md#55-mixer放置宽限解释已据用户实测修正>)；社区是否
   对齐待拍板）。
 
 ## 7. 判定单元与统计口径
@@ -370,12 +357,12 @@ Boost 按 `floor(value*100/HeadlineUnitCount)` 缩放并钳制到 0..3000。
 
 ## 9. 1920×1080 布局
 
-Godot viewport 固定 1920×1080，stretch mode 为 `canvas_items`，比例不符时保留黑边；游玩布局不做自适应重排。当前判定线、行程、偏移和旧 Mixer 装饰边界统一见 [像素标定](<pixel-calibration.md#三轨判定几何>)。输入到判定空间的投影仍以 [§5.1](#51-屏幕区域) 为准。
+Godot viewport 固定 1920×1080，stretch mode 为 `canvas_items`，比例不符时保留黑边；游玩布局不做自适应重排。当前判定线、行程、偏移和旧 Mixer 装饰边界统一见 [像素标定](<pixel-calibration.md#三轨判定几何>)。输入到判定空间的投影仍以 [屏幕区域](#51-屏幕区域) 为准。
 
 连接体作为刚性形状整体下落，过判定线部分被连续裁剪。远端允许出屏，不钳制；侧轨
 Hold 不做远端缩窄，只按接近判定线的距离提高填充和描边 alpha。
 
-HUD、背景和命中辉光均为程序化 UI。游玩与制谱器预览共用静态「离子余辉」背景：单层程序化 shader 用低频扭曲塑造静态弥散云团，中央读谱区保留暗色与冷青；左右判定线外和底线下方仅略偏紫，沿原判定线宽幅渐变，不另铺紫色底或提高亮度。背景不裁切越界音符，也不画几何舱框、网格、假判定线或发光中心。不随歌曲、判定、血量或模式改变，不参与布局和触控。Full 结算先合拢不透明屏风，完全遮住后才隐藏舞台/音符/HUD，并在屏风背后铺结果背景；Reduced/Off 直接不透明接管。不能在屏风未闭合时先隐藏游玩层造成跳变，详见 [结算 v2](<result-v2-design.md>)。
+游玩与制谱器预览共用程序化舞台背景。默认「离子余辉」在中央保留暗色与冷青，判定线外略偏紫，不裁切越界音符，不参与布局和触控。内部版可叠加[谱面演出](<storyboard-runtime.md>)。完整结算等屏风完全遮住后再隐藏舞台、音符和 HUD。减弱或关闭动效时由结果页直接接管，详见[结算时间线](<result-v2-design.md#结果前奏>)。
 
 ### 9.1 Note 材质与判定反馈
 
@@ -387,23 +374,22 @@ HUD、背景和命中辉光均为程序化 UI。游玩与制谱器预览共用�
 - 尺寸：Center 的 Tap/EX/Drag/Mine/Mixer 为 24px、Hold 26px、BarLine 6px，侧轨厚 17px。
   Mixer 本体由 40px 改为 24px，使 38px 徽章按 `u_size.y/24` 只外扩 7px。
 - 成功判定按 Note 类型生成 12 帧式程序化爆发，并按 Note 宽度和轨道方向适配；统一亮度
-  系数为 1.55，并叠加 GPU 火花/余烬层，参数见 [动效规格 §9.5](<ui-motion.md#95-已接入游戏的打击粒子规格编辑器复用目标>)。
+  系数为 1.55，并叠加 GPU 火花/余烬层，参数见 [命中粒子规格](<ui-motion.md#95-已接入游戏的打击粒子规格编辑器复用目标>)。
 - Hold 与侧轨 Mixer 接通时使用 12 帧循环接触效果。亮度仅在接通后的 0.28 秒内从零爬升
   到亮度系数 0.72，随后保持不变，只有内部纹理继续循环；松开后立即消失。中心轨 Mixer 不显示
   这层侧面接触效果。
 
-玩家可在设置页 EFFECTS 调整以下表现参数（只影响视觉，不参与判定与计分，全部持久化到
-`user://settings.json`）：
+「音符与特效」控制下列表现，不参与判定或计分。
 
 | 设置 | 行为 |
 | --- | --- |
-| `HIT EFFECTS` | FULL：爆发 + 火花 + 余烬 + Hold/Mixer 接触；REDUCED：爆发 + 半量火花（无余烬）+ 接触；OFF：只保留命中残影与判定浮字。粒子密度只由该档位决定，`motionMode` 只负责界面动效 |
-| `NOTE BRIGHTNESS` | 80–140%（5 步进），默认 130；100% 即本节三个 energy 设计原值 0.72 / 1.28 / 2.57，百分比同比例缩放下落、接触与残影峰值 |
-| `FLASH INTENSITY` | 60–150%（5 步进），默认 100；按比例缩放爆发的半径与展开范围（`GameplayHitBloom.Intensity`） |
-| `HIT RESIDUAL` | OFF / 0.20s / 0.30s / 0.45s，默认 0.30s；控制判定线上命中光斑的停留时长，0 即关闭残影（`hitResidualMs`） |
-| `JUDGE TEXT` | 开/关（GAMEPLAY 页），关闭后不再显示 PERFECT / GREAT / GOOD / MISS 浮字 |
+| 命中效果 | 完整档含爆发、火花、余烬和接触效果。减弱档减少火花并去掉余烬。关闭档停用爆发和持续效果。与界面动效独立。 |
+| 音符亮度 | 80–140%，步长 5%，默认 130%。同比缩放下落、接触和残影峰值。 |
+| 爆发尺度 | 60–150%，步长 5%，默认 100%。按比例调整爆发半径与展开范围。 |
+| 闪光 | 默认开启，关闭时隐藏 `GameplayHitBloom` 闪光层。 |
+| 命中残影 | 关闭、0.20、0.30 或 0.45 秒，默认 0.30 秒。 |
 
-视觉运动与逻辑判定窗口相互独立，当前生命周期如下：
+「游玩界面」另设判定浮字与早晚提示，条件见 [HUD](<gameplay-hud-v8.md#判定反馈>)。视觉生命周期与逻辑判定窗口独立。
 
 | 类型 | 到线及越线 | 判定反馈 |
 | --- | --- | --- |
@@ -415,18 +401,11 @@ HUD、背景和命中辉光均为程序化 UI。游玩与制谱器预览共用�
 
 ## 10. 设置、音频与持久化
 
-| 设置 | 范围/行为 |
-| --- | --- |
-| 判定偏移 | −300..+300ms，5ms 步进，接入 `SongClock.UserOffsetMs`；设置页步进器与校准向导均可写入，校准建议值为绝对偏移 |
-| 落速 | 1..20，默认 10，倍率 `level/10`；校准试打台沿用同一倍率，保证测量条件与实战一致 |
-| 打击特效 | `hitEffectLevel`（full/reduced/off，默认 full）；旧存档缺该字段时由 `gameplayEffectsEnabled` 迁移（false → off），新存档仍写该布尔以兼容旧客户端 |
-| 音符亮度 / 爆发尺度 | 80..140 / 60..150，5 步进，默认 130 / 100；100 即设计原值，见 §9.1 |
-| 命中残影 | 0 / 200 / 300 / 450 ms，默认 300；0 = 关闭 |
-| 判定浮字 | 开/关，默认开；关闭后 `FlashJudge` 不再出字 |
-| Music/Hit/UI 音量 | 0..100，写入对应 Audio Bus |
-| 校准目标样本 | 8..32、4 拍一档、默认 16（`calibrationTargetSamples`）；采样途中步进器锁定 |
+「游玩设置」中的判定偏移范围为 ±300 ms，手调步长为 ±10 或 ±100 ms。落速范围为 1–20，默认 10，倍率为 `level / 10`。音乐、打击音和界面音量范围均为 0–100，写入对应音频总线。完整打击音与界面音效资源仍待补齐。
 
-`SongClock` 的窗口模式时间为：
+[节拍校准](<../client/scripts/ui/calibration/CalibrationSampling.cs>)先热身两拍，再收集 8–32 个有效样本，每档 4 个，默认 16。采样中锁定目标数，偏差绝对值超过 150 ms 的样本不计入。[建议值](<../client/scripts/ui/calibration/CalibrationStats.cs>)与当前读数分别显示。
+
+正常音频播放时，`SongClock` 使用以下时间。
 
 ```text
 player.GetPlaybackPosition()
@@ -436,37 +415,22 @@ player.GetPlaybackPosition()
 ```
 
 headless 模式改用系统计时器。暂停会记录当前位置并停止流，恢复时从记录位置重新播放。
-判定偏差的方向约定：`JudgeEngine` 的 delta = inputTime − noteTime（正 = 晚），游玩时的 inputTime 含
+判定偏差按 `inputTime − noteTime` 计算，正值表示晚按。游玩时的 inputTime 含
 `+userOffset`。校准采样用同一时钟公式但不叠加 `userOffset`，得到的是原始偏差。
 建议偏移 = **−原始偏差中位数** → 5ms 步进（半档远离零）→ ±300 钳制。当前设置只用于对照显示，
 不参与有效样本的建议计算；相同样本重复校准不会累加修正。
 
-本机 BEST 写 `user://scores.json`，外层按 Standard/Hardcore 分区。区内 strict v2/成功转换仍使用 `(packId, chartId, rulesetId, gameplayDigest)`；legacy-direct 仍使用 `packId:diff`。迁移前备份原文件，旧记录留在未分类历史，不推测模式或账号。Auto、录制、验证和用过调试跳转的本局不写 BEST，也不上报。非零起点和 F12 跳转只对 Editor/Internal 的非录制游玩开放；重开是独立新局。BLEED/Mirror 不另拆 BEST。联网结算上传的是符合条件的本局记录，不是同步本机 BEST，见[交接：网络服务](handoff.md#24-网络服务)。
-Music/Hit/UI 音量总线已接，但完整 Hit/UI 资产链路仍未完成。
+### 本机数据与成绩
 
-## 11. 仍未确认的边界
+- [设置](<../client/scripts/game/settings/GameSettings.cs>)与配色写入 `user://settings.json`。[菜单偏好](<../client/scripts/ui/settings/MenuPreferences.cs>)单独使用 `user://menu.json`。界面主题、画质、试听、HUD、闪光等的操作入口见[本体设置](<game-ui.md#settings>)。
+- [本机 BEST](<../client/scripts/game/session/ScoreStore.cs>)写入 `user://scores.json`，按 Standard / Hardcore 分区。严格格式和成功转换的成绩以 `(packId, chartId, rulesetId, gameplayDigest)` 为键，legacy-direct 沿用 `packId:diff`。BLEED 和 Mirror 不另拆分区。
+- 开发期不新增旧存档兼容、迁移或隔离档导入。[设置解码](<../client/scripts/game/settings/GameSettingsCodec.cs>)仍有旧特效字段回退。[成绩分区](<../shared/Score/ModeScoreStore.cs>)仍会在改写旧格式前备份，旧记录保留为未分类历史，不推测模式或账号。
+- AUTO、录制、验证和发生调试跳转的局不写 BEST，也不上报。非零起点和 F12 跳转只对 Editor / Internal 非录制游玩开放。重开是独立新局。BLEED 失败可按本机规则比较成绩，不能上传。[联网结算](<network-services-phase1.md#本机最佳成绩与结算上传>)只上报符合条件的单局，不同步 BEST。
 
-以下项目不阻塞当前主体玩法，但不得写成原版定论：
+## 11. 验证边界
 
-- 设备 `NSTouchWidth` 的真实值及缩放规则。
-- 同帧多个触点各自扫描候选 Note；同一触点可独立命中多颗同刻空间重叠 Note，不存在全局消费顺序。
-- 真机三指以上同时输入时，Godot/OS 触点 id 的稳定性与事件完整性。
-- 窗口失焦已接 `NotificationWMWindowFocusOut → ClearPointerState()`（2026-10）；触摸取消事件的平台投递差异与端到端 pointer 序列回归仍待验证。
-- 原版 BPM 切段同帧调度仍有研究未知；社区宽限固定为首次断触冻结，不是当前未实现项。
-- 模式/角色提供的真实 MaxHealth。
-- 当前版本序列化 Type 到内部 judge dispatch 的最终映射。
-- Buff/EX Boost 来源、持续时间、等级和叠加规则。
-- 空 BPM 时间线正式谱的原始 BPM；当前 loader 依靠 `Baked_Second` 可正常游玩。
+多指输入、短 Hold、对象池和侧轨距离比例有[历史用户反馈](<verification.md#用户反馈与验收边界>)。仍需在真机确认三指以上的触点 ID、事件完整性、系统取消、失焦与恢复。当前触点批次和同刻命中规则见 [输入与候选选择](<#5-输入与候选选择>)。
 
-## 12. 复验入口（非本次通过声明）
+[原版研究](<original-judgement-analysis.md>)仍保留设备触宽、BPM 切段调度、角色 MaxHealth、类型分派、Buff / EX Boost 和空 BPM 时间线的未知项。社区版断触宽限已按首次失联冻结。空 BPM 的旧谱可按 `Baked_Second` 读取。
 
-从 **community 根目录**执行：
-
-```powershell
-python -B tools/verify.py
-# 依赖已还原可加 --no-restore
-```
-
-分项命令与最近实际执行/历史验证统一见 [验证状态与操作](<verification.md>)；两套核心/编辑器回归使用 `dotnet run`。
-现有核心回归包括谱面加载/精确时间、几何/镜像、Auto、窗口/EX-Tap/Mine、精确 double 同刻批次锁（含早/晚侧结算）、触点缓冲、Hold/Mixer 时间重放、归一化计分/成绩身份和界面纯状态。
-测试存在或历史通过不等于本次重新执行，也不能证明全设备触控、音频或性能通过。
+复验见[非图形命令](<verification.md#非图形复验命令>)和[真机清单](<verification.md#android-真机集中回归待安排>)。核心用例覆盖加载与精确时间、镜像、Auto、输入窗口与批次锁、Hold / Mixer、归一化计分与成绩身份。

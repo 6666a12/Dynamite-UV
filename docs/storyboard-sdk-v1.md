@@ -191,7 +191,7 @@ sb.particle_template("ember-ring", {.blend = blend_mode::add, .look = particle_l
 - 发射器和模板共用 `Origin`、`AreaPoint`／`AreaRect`／`AreaCircle`、`Velocity`、`Lifetime`、`Size`、`Physics`、`Life`、`Spin`、`Stretch`、`Glow`、`Field` 和 `OnDeath`，C++ 用对应的小写下划线命名。`OnDeath` 可引用稍后定义的模板；分支声明顺序会写入 UVSB。字段范围、公式、引用关系及共享工作量由同一个 UVSB 预检器校验，见[脚本规范](<storyboard-script-spec.md#26-v1-二维粒子发射器>)。
 - `asset`（同一构建的整图或裁口）与 `look` 二选一；缺省为柔边圆点。`seed` 与作者侧的构建随机数种子独立。交付文件仍包括模板引用的素材，以保证定义完整；运行时只为从发射器可达的模板计入纹理需求。
 
-实现入口见 [C# 构建器](<../tools/storyboard-sdk/Scene/EmitterBuilder.cs>)和 [C++ 头文件](<../tools/storyboard-sdk-cpp/include/storyboard/emitter.hpp>)；双语言示例见 [C#](<../tools/storyboard-sdk-cpp/examples/managed/Program.cs#L118-L135>)／[C++](<../tools/storyboard-sdk-cpp/examples/parity_worker.cpp#L138-L153>)，完整效果见 [AFTERLIGHT 粒子样片](<../tools/storyboard-demo/particles/README.md>)。
+实现入口见 [C# 构建器](<../tools/storyboard-sdk/Scene/EmitterBuilder.cs>)和 [C++ 头文件](<../tools/storyboard-sdk-cpp/include/storyboard/emitter.hpp>)；双语言示例见 [C#](<../tools/storyboard-sdk-cpp/examples/managed/Program.cs#L143-L164>)／[C++](<../tools/storyboard-sdk-cpp/examples/parity_worker.cpp#L181-L201>)，完整效果见 [AFTERLIGHT 粒子样片](<../tools/storyboard-demo/particles/README.md>)。
 
 ### 原生游玩界面
 
@@ -419,4 +419,4 @@ static void AddTitle(SceneBuilder scene, ImageRef image)
 | **独立 GUI：单项覆写／分离** | 覆写挂在「生成完成、规范化写出前」的作者数据上，不反写源码。普通对象用稳定 ID；`Place` 中的对象用原始 `(放置 ID, 从零起的重复索引, 局部对象 ID)`。编辑某轮时，可把该放置分为前段、单轮、后段，保留各轮原起点和兄弟绘制顺序；拆出的 UVSB ID 不回写作者身份。身份缺失或对象类型变化则标为孤立。不对内联 `Clip(...).Repeat(...)` 提供逐轮覆写：现有播放身份不区分它的重复轮次。 | 重生成、删目标、改类型和分离可重开复验；逐轮改动不重排兄弟绘制或改变未编辑轮次，不为此引入运行时覆盖字段。 |
 | **库级效果与离线分析** | 网格、圆环、粒子可以用普通函数返回位置／生成普通轨道；音频分析作为作者侧输入产生有时刻的频带值，由效果函数决定映射到高度、位置还是颜色。最终只提交普通 `Track` 或区间助手可表达的键。 | 音频分析与渲染分离；稠密键简化只能显式选择，按同一时刻的属性误差检查，保护阶跃、事件和片段边界。玩家端不运行分析。首版不公开频谱方法或采样格式。 |
 
-首版验收使用原创 Motion Study、Fragment Study 和一套计划 Note 生成场景。比较手写／生成版本在 BPM 切点、重复边界、序列换帧及正倒跳转的取样，检查确定性输出、错误诊断、取消和不覆盖；只改演出不改变 Gameplay Digest。已执行的自动回归和未覆盖边界分别见[接线审计](<storyboard-wiring-audit.md>)与[验证记录](<verification.md>)；这不代表独立 GUI、正式录制或公开发布已经验收。
+首版验收使用原创 Motion Study、Fragment Study 和一套计划 Note 生成场景。比较手写／生成版本在 BPM 切点、重复边界、序列换帧及正倒跳转的取样，检查确定性输出、错误诊断、取消和不覆盖；只改演出不改变 Gameplay Digest。已执行的自动回归和未覆盖边界分别见[接线审计](<archive/reports/2026-12-03-15-storyboard-wiring-audit.md>)与[验证记录](<verification.md>)；这不代表独立 GUI、正式录制或公开发布已经验收。

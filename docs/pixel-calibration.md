@@ -1,21 +1,19 @@
 # 玩法场景布局标定
 
-> 本文记录社区客户端当前采用的 1920×1080 设计坐标。数值与
-> `client/scripts/game/GameplayMain.cs` 顶部常量一致；测量依据见
-> `video-geometry-analysis.md`。
+本文记录社区客户端采用的 1920×1080 设计坐标。演奏常量见 [GameplayMain](<../client/scripts/game/GameplayMain.cs>)，测量依据见[视频几何分析](<video-geometry-analysis.md>)。菜单、暂停和结算的触控与安全区另见[本体界面](<game-ui.md>)。
 
 ## 画布
 
 - viewport：1920×1080。
 - stretch mode：`canvas_items`。
 - 非 16:9 窗口保持比例并留黑边。
-- 所有游玩、HUD 和结算坐标均直接使用 1920×1080 设计坐标。
+- 演奏舞台与 HUD 使用固定设计坐标。
 
 ## 三轨判定几何
 
 共享基准仍为 Center `y=861`、Side `y=840`。客户端游玩舞台与下方 HUD 整体下移 40px，
 顶部统计与暂停按钮独立下移 8px；判定栏位于 `y=20..60`，顶部模式色细线为 `y=72`。
-[制谱舞台](<../editor/scripts/stage/EditorStagePreview.cs#L102-L119>)同样以共享基准 +40px 显示，并使用延伸判定线；它不复刻游戏顶部 HUD 的 8px 偏移。校准页是独立试打布局。
+制谱器的[全特效舞台](<../editor/scripts/stage/EditorStagePreview.cs#L162-L180>)也使用共享基准 +40 px 和延伸判定线。四个线性编辑视图见[工作台说明](<dyna-maker-uv.md#3-预览与快捷键>)。校准页使用独立试打布局。
 
 | 项目 | 客户端当前值 |
 | --- | --- |
@@ -62,15 +60,12 @@ y = 880 - 115 * (P + W/2)
 
 ## 固定舞台元素
 
-- 原 Mixer 粉色条是静态装饰，不是判定线。游戏和制谱舞台均使用 [延伸判定线](<../presentation/game/GameplayStageRenderer.cs#L85-L104>)，不绘制该装饰；游戏真实血条见 [HUD v8](<gameplay-hud-v8.md>)。
-- Center 判定反馈基准：`y=736`，命中后轻微上浮并淡出。
-- Combo 数字：`y=912`；`COMBO` 小字：`y=984`。
-- 左下曲名/难度：基准 `y=960`。
-- 右下分数：基准 `y=919`。
+- 原 Mixer 粉色条是静态装饰，不是判定线。游戏和制谱舞台均使用 [延伸判定线](<../presentation/game/GameplayStageRenderer.cs#L52-L65>)，不绘制该装饰；游戏真实血条见 [HUD v8](<gameplay-hud-v8.md>)。
+- 本体的[判定反馈](<../client/scripts/game/gameplay/GameplayHudFeedback.cs#L106-L116>)以 x=960 居中，判定文字中心 y=674，早晚读数 y=724。共享 HUD 的旧标签顶边 y=736 在本体隐藏，仅保留文字与显示时序。
+- [下方 HUD](<../presentation/game/hud/GameplayHud.cs>) 计入 +40 px 后，Combo 数字框顶边 y=912，`COMBO` 小字 y=984，右下分数 y=919。左下曲名卡顶边 y=924，曲名和状态行顶边分别为 936 和 984。
 - 侧判定线从 `y=72` 延伸到 Center 判定线（游戏端接顶部模式色线）；底线跨 `x=0..1920`。仅改变线条绘制范围，不改判定或输入映射。
-- 前景地板和透视参照线随舞台下移，超出画面的部分正常裁剪。
 
-## 音符视觉
+## 默认音符视觉
 
 | Type | 颜色/形态 |
 | --- | --- |
@@ -87,7 +82,4 @@ alpha，不缩窄、不钳制远端。本文只规定几何；材质、残影/�
 
 ## HUD 与结果层
 
-- 顶部 pill 行显示 P/GR/GD/M、实时 ACC、M.COMBO；结算 CLEAR 是不同的统计分母，见 [计分规格](<gameplay-spec.md#82-clear-与评级>)。
-- 暂停按钮位于 pill 行下方中央。
-- 左下显示曲名与难度，右下显示百万分数。
-- Full 结算先合拢不透明屏风，完全遮住后才隐藏舞台/音符/HUD，再揭示结果；Reduced/Off 不透明接管。封面是顶端小图，不是整屏背景，见 [结算 v2](<result-v2-design.md>)。
+[完整 HUD 与极简 HUD](<gameplay-hud-v8.md>)共用暂停入口、标题和分数。完整档额外显示四项判定、实时 ACC 和最大连击。实时 ACC 与结算 CLEAR 的分母见[计分规格](<gameplay-spec.md#82-clear-与评级>)。结算布局和屏风交接见[结算页](<result-v2-design.md#结果前奏>)。

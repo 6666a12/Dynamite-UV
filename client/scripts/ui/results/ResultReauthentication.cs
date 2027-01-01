@@ -29,6 +29,21 @@ internal sealed partial class ResultReauthentication : Control
         _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         OnlineWidgets.Link(this, "返回结果", new(560, 788, 240, 52), 23, () => QueueFree());
     }
+    private void Dismiss()
+    {
+        if (GetViewport().GuiGetFocusOwner() is LineEdit field) field.ReleaseFocus();
+        else QueueFree();
+    }
+    public override void _UnhandledInput(InputEvent input)
+    {
+        if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
+        GetViewport().SetInputAsHandled();
+        Dismiss();
+    }
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMGoBackRequest && IsInsideTree()) Dismiss();
+    }
     private void Login()
     {
         if (_pending is { IsCompleted: false }) return;

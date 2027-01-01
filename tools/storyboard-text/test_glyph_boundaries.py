@@ -65,7 +65,7 @@ class GlyphBoundaryTests(unittest.TestCase):
     def setUpClass(cls):
         scratch = tempfile.TemporaryDirectory(prefix='storyboard-glyph-boundaries-')
         cls.addClassCleanup(scratch.cleanup)
-        cls.root = Path(scratch.name)
+        cls.root = bake.abs_path(scratch.name, 'project')
         cls.path = cls.root / 'test.ttf'
         make_font(cls.path)
 

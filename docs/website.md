@@ -21,27 +21,18 @@ python -m http.server 8765 --bind 127.0.0.1 --directory site
 
 ## GitHub Pages 上线
 
-仓库为 `6666a12/Dynamite-UV`，默认项目网页地址将是：
+[双语站点](<https://6666a12.github.io/Dynamite-UV/>)由 [Project website](<../.github/workflows/pages.yml>) 部署。最近一次核对的提交、部署结果及在线页面见[验证记录](<verification.md#最近验证记录>)。2026 年 11 月的[换行问题](<archive/reports/2026-11-09-25-verification.md#pages-2026-11-15>)保留供排障。
 
-`https://6666a12.github.io/Dynamite-UV/`
-
-这是**预期地址，不代表已经上线**。[Pages 验证归档](<archive/reports/2026-11-09-25-verification.md#pages-2026-11-15>)区分了本地站点检查、远端 Pages 构建失败，以及换行修复后的本地复验；没有修复后部署成功的记录。需要上线时，由维护者：
-
-1. 确认 `main` 包含要发布的网页内容和通过本地检查的资产清单。
-2. 在 GitHub 仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
-3. 在 **Actions → Project website → Run workflow** 手动运行；以后 `main` 上网页相关改动会触发部署。
-4. 首次部署若受环境审批保护，按仓库要求批准 `github-pages` 环境。完成后检查首页、游戏入门、制谱手册、图片和字体。
-
-网页部署不创建游戏或制谱器 Release。发行按钮只指向 Releases 列表；是否有可下载版本以实际页面为准。不要为了补一个下载按钮公开尚未获准发行的本地测试 ZIP。
+工作流支持手动运行。当 `main` 更新 `site/`、`tools/site/` 或工作流自身时，也会先运行 `tools/site/check.py`，再发布 `site/`。维护者可在 GitHub 的 Settings → Pages 确认来源为 GitHub Actions，在 Actions 核查构建和部署两个任务。部署后核对中英文页面、图片和字体。网页部署不创建产品 Release，下载入口只链接发行列表。
 
 所有资源链接使用相对路径，可在项目子路径部署；不依赖自定义域名。不加入含 token 的 URL、开发机绝对路径、客户端测试数据或内部设计源。
 
 ## 资产来源
 
-- 色彩沿用 `client/scripts/ui/home/HomePalette.cs` 的深色底、青色、粉色与字色；布局为网页重新排版。
+- 网页的深色底、青色和粉色由 [site.css](<../site/assets/site.css>) 定义，与游戏主题独立。
 - 西文和数字优先使用 Space Grotesk Regular/Bold（仓库既有字体的原样副本），许可见 [Space Grotesk OFL](<../site/assets/licenses/SpaceGrotesk-OFL.txt>)。汉字与中文标点使用本地 [Dyna UV CJK](<../site/assets/fonts/DynaUVCJK.woff2>)；CSS 的 `unicode-range` 不包含西文和数字，子集外的字继续使用系统字体。网页不访问第三方字体服务。
 - Dyna UV CJK 是 Adobe [思源黑体 2.005R 中国区域版可变字体](https://github.com/adobe-fonts/source-han-sans/blob/2.005R/Variable/WOFF2/TTF/Subset/SourceHanSansCN-VF.ttf.woff2)的网页子集。保留原有字重轴、版权和许可记录；Adobe OFL 保留字体名称 `Source`，因此替换了子集的字体家族和 PostScript 等名称。网页随字体提供原版 [SIL OFL 1.1](<../site/assets/licenses/SourceHanSans-OFL.txt>)。
-- `assets/mark.svg` 为本轮网页绘制的简单几何字标，不是音乐封面。
+- `assets/mark.svg` 是网页的原创几何字标。
 - 三张 WebP 使用 2026-12-13 英文工作台的合成测试谱截图，来自本机 `.tmp/uv-local-desktop-aligned-1213/` 下的 `05-authoring.png`、`05-placement-ghost.png`、`05-hold-before-path.png`，对应工作台、放置预览、Hold 路径编辑前的状态。原图不随站点发布。
 - 公开载荷资产 hash 与来源记录在 `tools/site/assets.json`。许可证 `.txt` 在计算哈希和比对源文件时仅将 CRLF 统一为 LF，避免 Windows/Git/Linux 检出换行差异；字体和图片仍严格逐字节校验。图片替换后必须重新核对其公开适用性并更新 hash；白名单不意味着未来任意截图均适合发布。
 

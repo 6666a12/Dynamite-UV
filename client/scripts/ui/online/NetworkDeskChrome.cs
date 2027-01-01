@@ -10,8 +10,9 @@ internal sealed partial class NetworkDeskChrome : Control
     private static readonly Rect2 BackFace = new(60, 27, 88, 57);
     private bool _store;
 
-    internal static Button Install(Node parent, string section, string backName, Action back, bool store = false)
+    internal static Button Install(Node2D parent, string section, string backName, Action back, bool store = false)
     {
+        MenuFrame.Follow(parent);
         var chrome = new NetworkDeskChrome { Name = "NetworkDeskChrome", Size = UiLayout.DesignSize,
             MouseFilter = MouseFilterEnum.Ignore, _store = store };
         parent.AddChild(chrome);

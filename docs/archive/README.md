@@ -1,7 +1,27 @@
 # 历史文档归档
 
-> 本目录保存阶段报告、制作记录、未排期提案和原文快照，**不是当前能力、待办、验收或实施授权**。
-> 当前工作从 [交接](<../handoff.md>) → [模块地图](<../module-map.md>) → [验证记录](<../verification.md>) 开始；专题见 [文档导航](<../README.md>)。
+> 本目录保存阶段报告、制作记录、调研和原文快照。记录中的“当前”、待办与验收只适用于当时的版本。接手请读[交接](<../handoff.md>)、[文档索引](<../README.md>)和[验证记录](<../verification.md>)。
+
+## 2027-01-02 文档整理
+
+| 追溯主题 | 记录 |
+| --- | --- |
+| 本体 UI | [v4.1–4.6 设计决策](<art/2026-12-27-2027-01-01-game-ui-decisions.md>) · [原型与隔离评审](<reports/2026-12-27-2027-01-01-ui-review.md>) · [正式工程迁入与清理](<reports/2027-01-02-client-ui-integration.md>) |
+| 早期游戏界面 | [Penpot 画板与迁移](<art/2026-11-game-penpot-boards.md>) · [动效与网页演示](<art/2026-10-11-game-motion.md>) · [旧结算版式与配色验收](<art/2026-10-11-result-and-palette.md>) |
+| 包身份与验收 | [10 至 12 月本地候选和用户反馈](<reports/2026-10-12-builds-and-acceptance.md>) · [游戏、构建、网络与网站](<reports/2026-11-26-12-13-product-verification.md>) |
+| 工作台与基础工程 | [候选包与交互参考](<reports/2027-01-02-editor-reference.md>) · [制谱器和格式验证](<reports/2026-11-26-12-13-editor-verification.md>) · [架构反例、作者数据与长谱测量](<reports/2026-11-28-29-architecture-verification.md>) |
+| Storyboard | [接线审查](<reports/2026-12-03-15-storyboard-wiring-audit.md#review-20261215>) · [运行、生成与渲染](<reports/2026-11-27-12-15-storyboard-verification.md>) · [Ensemble 实绘](<reports/2026-11-27-12-15-storyboard-verification.md#storyboard-ensemble>) |
+| Storyboard IDE | [宿主和提示词实验](<reports/2026-12-14-storyboard-probes.md>) · [开发版验证](<reports/2026-12-15-16-storyboard-ide.md>) · [宿主、预览与框架对照](<reports/2026-12-storyboard-platform-research.md>) · [提示词调研](<reports/2026-12-14-storyboard-prompt-research.md>) · [插件调研](<reports/2026-12-15-16-storyboard-plugin-research.md>) |
+
+### 旧源码路径对照
+
+既有归档保留原路径与行号。直接打开旧链接找不到文件时，按职责查现行代码。
+
+| 历史引用 | 现行入口 |
+| --- | --- |
+| `tools/chart-editor-core/EditorDocument.cs` | [Documents/EditorDocument.cs](<../../tools/chart-editor-core/Documents/EditorDocument.cs>) |
+| `SongSelect.Loading.cs`、`SongPreviewPlayer.cs` | [选曲与开局](<../../client/scripts/ui/song_select/SongSelect.cs>)、[试听](<../../client/scripts/ui/song_select/Audition.cs>) |
+| `HomeUtilityRow.cs`、`HomeActions.cs` | [首页](<../../client/scripts/Main.cs>)、[商店续转](<../../client/scripts/ui/home/HomeStoreRoute.cs>) |
 
 ## 2026-11-28 文档整理
 
@@ -58,7 +78,7 @@
 | 2026-10-07 | [说明](<2026-10-07-cleanup/README.md>) / [manifest](<2026-10-07-cleanup/manifest.json>)：旧交接、美术比较、编辑器旧能力宣告和历史构建流水 |
 | 2026-10-26 | [说明](<2026-10-26-cleanup/README.md>) / [manifest](<2026-10-26-cleanup/manifest.json>) / [迁移清单](<2026-10-26-cleanup/relocations.json>)：本次整理前 31 份文档字节快照及 7 项迁移的哈希 |
 
-原文快照**不回写**，其链接以清单中的 originalPath 解释；不保证在归档位置直接可点。新迁移的可读报告只添加历史标识并重定向 Markdown 链接，原字节可由快照复核。
+原文快照**不回写**，其链接以清单中的 originalPath 解释；不保证在归档位置直接可点。可读报告按专题摘录或迁移，添加历史标识，重定向可用链接。仅有快照的批次可按清单逐字节复核。
 
 ## 没有归档的有效依据
 

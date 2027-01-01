@@ -18,6 +18,20 @@ func _initialize():
     }
     var failed = false
     if args.size() == 2:
+        required["res://assets/fonts/Orbitron.woff2"] = "Font"
+        required["res://assets/ui/cover-sample.png"] = "Texture2D"
+        for shader in ["chassis", "core_filter", "straight", "frost"]:
+            required["res://shaders/ui/%s.gdshader" % shader] = "Shader"
+        for theme in ["glacier", "celadon", "dawn", "vesper"]:
+            for suffix in ["rail.png", "seed.png", "glyph.webp", "home-fallback.webp", "lock-fallback.webp", "mode-fallback.webp"]:
+                required["res://assets/ui/core/%s-%s" % [theme, suffix]] = "Texture2D"
+            if FileAccess.get_file_as_bytes("res://assets/ui/core/%s.meshgz" % theme).size() < 1024:
+                push_error("Missing menu mesh " + theme)
+                failed = true
+        for data in ["themes.json", "optics.glslinc"]:
+            if FileAccess.get_file_as_string("res://assets/ui/core/" + data).is_empty():
+                push_error("Missing menu resource " + data)
+                failed = true
         var descriptor = "res://" + args[1]
         var list = FileAccess.get_file_as_string("res://.godot/extension_list.cfg").strip_edges().split("\n")
         if list != PackedStringArray([descriptor]) or not FileAccess.file_exists(descriptor):
@@ -40,7 +54,9 @@ func _initialize():
         elif resource is Shader:
             var material = ShaderMaterial.new()
             material.shader = resource
-            if resource.code.is_empty() or resource.get_shader_uniform_list().is_empty():
+            # The core downsampler only reads built-in canvas inputs.
+            var builtin_filter = path == "res://shaders/ui/core_filter.gdshader"
+            if resource.code.is_empty() or (not builtin_filter and resource.get_shader_uniform_list().is_empty()):
                 push_error("Invalid exported shader: " + path)
                 failed = true
             else:

@@ -1,6 +1,6 @@
 # Storyboard IDE · 会话、任务与作品历史
 
-每个工程同时只有一个用户主会话，允许子代理。见[产品决策](<storyboard-ide-decisions.md>)。下文是实现建议。
+以下是[产品决策](<storyboard-ide-decisions.md>)下的会话和交付提案。Agent 尚未接入。首批范围见[路线总览](<storyboard-ide-roadmap.md>)。
 
 ## 任务怎样延续
 
@@ -71,14 +71,4 @@ Song.storyboard/               可移动、可交给合作者的作者工程
 
 当前明确要求优先于常用偏好。Agent 主动保存个人记忆、效果或 Skill 前先 Ask。明确收藏指令是否二次确认、如何批量选择及只存参考片段仍待定。提取、预览与复用见[个人库](<storyboard-ide-library.md>)。
 
-## DeepSeek Harness 源码依据
-
-下面均指 [deepseek-ai/deepseek-harness 固定提交](https://github.com/deepseek-ai/deepseek-harness/tree/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87)。本表依据上游源码、测试和文档。另在[临时探针](<verification.md#harness-probe>)单独运行日志缓冲和中断恢复函数，未启动完整 DSH 运行时。
-
-| 主题 | 本次核实的行为 | 对我们的意义 |
-| --- | --- | --- |
-| 前台转后台 | [本地 Bash 实现](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/packages/shell/tool-bash/src/index.ts#L405-L475)及[测试](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/packages/shell/tool-bash/tests/background.spec.ts#L210-L270)在启用相应支持时先登记任务。前台等待超时且进程已启动，返回原任务 ID 和此前输出，后续可从相同位置继续读取。准备阶段超时另行处理。 | 手动「转后台」可复用同样的等待机制。此处核实的是超时转后台，手动按钮属于我们的提案。 |
-| 后台并发 | [本地注册表](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/packages/jobs/jobs-local/src/index.ts#L220-L240)按所有者限制活跃数，[默认值为 10](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/packages/jobs/jobs-local/src/index.ts#L35)。 | 本项目不采用这个上限。工具自身占用设备或外部服务排队，应如实报告。 |
-| 结果交付 | [任务生命周期与输出](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/docs/subsystems/jobs.zh.md)将登记与完成事件归给原会话，任务可以晚于该轮结束。用户查看日志与模型读取增量输出互不干扰。 | 切换聊天后仍能追溯结果，不会因用户展开日志导致模型漏读。 |
-| 长会话 | [会话](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/docs/subsystems/session.zh.md)保存按顺序追加的事件，按需生成模型消息。[压缩](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/docs/subsystems/compaction.zh.md)和[崩溃恢复](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/docs/subsystems/persistence.zh.md)有明确的开始、结束与中断记录。 | 压缩后的模型输入和用户可回看的历史可以不同。重开后能区分“上次中断”和“已完成”。 |
-| 工作区、跨会话引用 | [工作区](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/docs/subsystems/workspace.zh.md)将稳定 ID 与目录路径分开并记录会话归属。[会话引用](https://github.com/deepseek-ai/deepseek-harness/blob/bb6cdc38265d7e445b9ae6e18ff025cc918a9b87/docs/subsystems/session-reference.zh.md)提供结构化跨会话引用。 | 项目可以有多个会话。把另一段对话的结论带过来，应能追溯来源。 |
+相关任务生命周期与长会话处理见[上游源码对照](<archive/reports/2026-12-storyboard-platform-research.md#deepseek-harness-源码依据>)。

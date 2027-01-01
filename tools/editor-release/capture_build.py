@@ -81,9 +81,14 @@ def capture_inputs(root: Path) -> tuple[str, set[str], dict[str, str]]:
     presets = (client / 'export_presets.cfg').read_text(encoding='utf-8')
     public, _ = _preset(presets, 'public_release')
     capture, options = _preset(presets, 'uv_video_capture')
-    roots = _roots(capture)
-    if (roots != _roots(public) | {'shaders/bleed_hud.gdshader', CAPTURE_EXTENSION}
-            or _string(capture, 'include_filter') or _string(capture, 'exclude_filter') != 'testdata/*,build/*,builds/*'):
+    # Godot only discovers imported resources in export_files. The optical renderer
+    # reads these six raw files via the VFS. Admit exact names only, never wildcards.
+    core_data = {'assets/ui/core/' + name for name in (
+        'celadon.meshgz', 'dawn.meshgz', 'glacier.meshgz', 'vesper.meshgz', 'optics.glslinc', 'themes.json')}
+    roots = _roots(capture) | core_data
+    if (roots != _roots(public) | core_data | {CAPTURE_EXTENSION}
+            or any(set(_string(preset, 'include_filter').split(',')) != core_data for preset in (public, capture))
+            or _string(capture, 'exclude_filter') != 'testdata/*,build/*,builds/*'):
         raise ValueError('Capture resource allowlist drifted from the public roots and required capture files')
     if (_string(options, 'custom_template/release') or _string(options, 'custom_template/debug')
             or _string(options, 'binary_format/architecture') != 'x86_64'

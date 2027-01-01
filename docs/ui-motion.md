@@ -1,271 +1,62 @@
-# UI 动效规格
+# 界面动效与打击反馈
 
-> 游戏动效基线与 token 日期：2026-10-08；2026-10-26 仅静态校正 §9 的编辑器能力注记，未调整时序或重做视觉验收。原生客户端已接入游戏 UI 动效；[网页参考](<ui-mock/motion-preview.html>)不是现有功能完成清单。
-> 本文保留有效 token、三种运动策略、场景约束及两端共用命中粒子；旧编辑器扩展目标单独归档。
-> 2026-10-08 增补：`--t-hover` 独立 token（§3.1）、结算组内数据动效（§2.3 第 6 条）、选曲 v2 局部动效（§2.4）。
-> 2026-10-28 增补：屏风前的结果字标前奏（§2.3.0）与 `--t-outcome` token；只做过纯逻辑回归，未做视觉验收。
-> 2026-11-09 已把旧 Editor 目标单独归档；HUD v8 分档见 §2.6。
-> 不改变固定 UI/游玩布局；历史原文见 [归档快照](<archive/2026-10-07-cleanup/ui-motion.before.md>)。
+[本体界面](<game-ui.md>)说明页面操作与画质。本页列出正式工程各阶段的时长和输入规则。旧 Signal Lock、曲卡展开、网页演示参数见[历史动效稿](<archive/art/2026-10-11-game-motion.md>)。
 
-## 1. 范围与基线
+## 菜单动效
 
-- 预览舞台固定为 **1920×1080**，按窗口等比缩放并保留黑边；不得把预览实现改成自适应游戏布局。
-- 页面是独立、纯前端预览，不连接 Godot，不读取客户端资源、开发谱、玩家谱或成绩文件。
-- 除现有 `ui-mock/fonts/Orbitron.woff2` 外不加载任何文件；禁止网络字体、图片、音频、视频、CDN 和运行时请求。
-- 全部曲名、封面、轨道和数字均为 clean-room 合成占位内容，不代表可发布曲目或最终美术。
-- 动效不得改变最终布局、按钮命中区、选中项、导航目标、谱面时序、判定时刻或暂停语义。动画只表达已经确定的状态变化。
-- 同一演示从同一初始场景开始；再次点击会先取消旧定时器和临时 class，再从头播放，不能依赖上一次播放的中间状态。
+「设置 → 界面与动效 → 界面动效」控制完整、减弱、关闭三档。完整档允许方向位移、依次出现和待机循环。减弱档以淡入淡出为主。关闭档直接显示稳定状态。画质、进歌展示、结算展示和命中效果各有独立设置。
 
-## 2. 视觉语言
+下表单位为秒，列出完整行程。反向切换会按剩余距离调整。加载、等候就绪和输入保护另计。
 
-### 2.1 Signal Lock
-
-Signal Lock 是跨页面进入、导航确认和局部加载的基础语言：
-
-1. 输入先被确认并冻结，旧内容不再响应。
-2. 青色扫描线沿主阅读方向通过。
-3. 切角分片短暂覆盖，而不是整屏长时间闪白。
-4. 新页面从扫描后的“已锁定”区域出现，结束后移除遮罩并恢复输入。
-
-约束：
-
-- 主色固定为 cyan `#35e0ff`；白色只用于扫描线核心，不做整屏白闪。
-- 全屏 Signal Lock 只用于页面级状态变化；详情加载只能在详情卡内部扫描。
-- 扫描期间不使用随机噪声、随机 glitch、无限循环或逐帧抖动。
-- 页面离场和入场可以重叠，但最终只保留一个可交互场景。
-- `Motion Off` 下不播放扫描插值；常规目标状态立即提交。Select → Gameplay 仍需先提交一个稳定不透明的 Handoff 安全帧，避免同步场景构建暴露半成品。
-
-### 2.2 Track Relay
-
-Track Relay 专用于“已选曲目 → 游玩上下文”的连续传递，也用于 Replay：
-
-1. 选中行和 START（或结算 Replay）先做一次短促确认。
-2. 曲目、难度等必要上下文压缩为一张青色信号卡。
-3. 信号卡沿单一路径移向独立的 **TRACK HANDOFF** 场景；该飞行卡保持纯文本，只显示曲名、难度和等级，禁止携带封面像素。
-4. TRACK HANDOFF 是 Select 与 Gameplay 之间真实、独立且不透明的状态，不是覆盖在两页之上的装饰层。它可静态显示 clean-room 合成封面，以及占位 path/state、标题、难度、Lv、status 和 core。
-5. START 确认后先进入 TRACK HANDOFF；等待/校验态结束并显示 READY 后，才分层揭示地平线、轨道参照线、判定线与 HUD。
-
-约束：
-
-- Relay 只表达同一曲目/难度上下文的延续，不伪装实际资源加载进度。
-- 移动信号卡只保留文字识别上下文，不携带曲绘像素，不把整张选曲 UI 缩放进游玩场景；静态、不透明的 TRACK HANDOFF 场景可以显示 clean-room 合成封面。
-- TRACK HANDOFF 的上下文展示在 Full 下至少约 `650ms`；等待态仅在真实 Gameplay ready 尚未到达时维持约 `1200ms` 的低强度循环扫描，不能把扫描周期当成强制 READY 延迟。
-- 同一次转场只有一条主运动路径；禁止多个对象无关飞散。
-- 游玩输入只能在 Relay 完成并锁定舞台后开放。
-- Replay 使用相同语言，但源头是结算确认；不得先返回选曲再进入游玩。
-
-### 2.3 Result v2 屏风与评级
-
-结算的 [两阶段时钟、三档动效及输入防穿透](<result-v2-design.md#结果前奏>)统一在结算规格维护。屏风从字标前奏交付时起算，不从最后一颗 Note 起算。旧 HTML demo 的 Result 段仅作历史预览；本机 `design/result-v2/timing-preview.mp4` 保留屏风设计。
-
-约束：
-
-- Echo 只强调等级、分数或新纪录等关键结果，不应用到每个普通按钮和每一行文本。
-- 每个关键结果最多一组主命中和两层轮廓回声；不无限呼吸，不循环闪烁。
-- 回声不改变最终字号和布局，不遮挡数字可读性。
-- 入场可点击/触摸或 Enter/Space/Escape 跳过；消费当前事件并留 120ms 防穿透间隔。
-
-### 2.4 校准向导
-
-校准页（Game — Calibration 两板，行为口径见 editor-ui-design.md §2.2）的动效服务于
-状态机 Ready → Sampling → Complete：
-
-1. 进场沿用分组交错 fade + shift（头部/相位块/试打台/统计板/条带）；路由转场是标准
-   Signal Lock（`OPEN CHANNEL / CALIBRATION`），返回用 Back 类转场。
-2. 状态切换时相位块与右板内容交叉淡换（0.18s），Complete 的轨道冻结压暗 0.2s，
-   条带 MEDIAN 线 0.18s 淡入。
-3. note 下落与拍点脉冲是**测量本体**，三档 MOTION 下都不降级；Reduced 只保留透明度类
-   过渡，Off 全部瞬时。
-
-约束：
-
-- 击打反馈只显示毫秒读数（早粉晚青），不使用 Hit Echo 与判定字——校准页不评价
-  「准不准」，只呈现「差多少」。
-- Complete 是冻结帧，击打不再产生读数；采样中目标样本步进器锁定为禁用态，不另做动画。
-- 数据计数是**时长驱动**的纯函数，终值必须精确等于真实成绩，不按数值密度变速。
-
-### 2.4 选曲 v2 局部动效
-
-2026-10-08 接入；几何与交互口径见 `editor-ui-design.md` §2.1。
-
-1. 本地曲卡展开、收起与切歌使用 200ms `cubic-bezier(.28,.60,.26,1)`。展开/收起的高度为 96↔354；已展开后切歌从画面当前位置滑向新曲目，受影响的行同时重排，卡片不先收再开。收起落点交还原曲行，途中可反向。Reduced/Off 不做几何过渡。商店发行卡仍使用原 96↔392 高度过渡。
-2. 展开过程中先保留紧凑曲名；封面、详情和试听控件能完整放下时整体淡入归位。切歌立即绑定新曲名，不带旧文字和封面到新位置；同曲切难度仍走 80ms 文字淡出 → 换文 → 120ms 淡入（代际守卫）。封面就绪后淡入 150ms；Off 不做淡变。
-3. 选曲在最终卡位放不下时，按同曲线滚动刚好够用的距离；若已放得下，不挪视口。主动滚轮/触摸板或拖动可接管自动滚动。滚轮/触摸板保留 τ = 112ms 的惯性，触摸和滚动条拖动 1:1。详见[选曲滚动合同](editor-ui-design.md#选曲滚动合同)。
-4. Hover 全量覆盖 `--t-hover`（曲库行、模式行、全部设置行、按钮、预览传输键），
-   端点色与原瞬时 hover 一致，只平滑中间过程。
-
-#### 正式曲库及商店的浅弧与接触反馈
-
-选曲与商店沿用同一 8° 左缘固定列表投影、紫色卡面与刻线。作用域只在列表内，滚动条保留原生位置；单击/触摸命中需逆投影，拖动超过死区不提交。弧度不改上面的展开、换文、封面时序。普通菜单仍用原 Signal Lock，游玩、重开、结算的交接均不叠加原型的截屏揭幕。
-
-首页、设置、选曲和商店共用弧轨边界回弹。触屏或鼠标拖到顶端、底端后继续拉，只增大已有行间距；真实滚动值、裁切窗口和条目尺寸不变。松手回到正常间距，滚轮抵边只有短促反馈，失焦或隐藏直接复位。命中和可见位置共用反算；Reduced 减小幅度，Off 保留原生滚动、不变形。
-
-悬停沿用原效果，不激发触点。Full 按下时才出现克制的传播；使用外框反馈的控件在按下波结束后保留原触点归属，允许原触点在控件内有效松手时再发一波；取消、隐藏或失焦只清理，不触发提交。模式变更、音量修改、有效校准采样可以向对应接收端短暂传电。Reduced 不传播，只作局部明暗反馈；Off 无新装饰。仅作对照时可传 `-- --no-contact-fx`：它不改玩家设置，也不关闭弧度、原版悬停、卡片/开关、滚动或场景转场。
-
-试听条仍只读：解码开播、按钮暂停/继续或重播成功后，亮头从播放键经下方折线传到当前游标，Full 全程 760ms；播放中游标有稳定灯芯，不循环发射。校准的成功电流走击打板端口→分布条→本次偏差刻度，Full 400ms，早粉晚青；热身、落窗外或同拍重复不重发。两者参考 V3 的白色亮头、窄色芯和局部光晕，Reduced 只亮接收端，Off 保留静态读数。
-
-### 2.5 音符配色 v2
-
-2026-10-20 接入：页面仍走 TransitionDirector 的场景导航，内容进场按当前 UiMotionProfile 做整组淡入，Off 直接落终态。
-主态/观察态切换保持即时、同一草稿，不加入游玩轨道或循环落 note。按住比较为直接状态切换，松手/失焦立即恢复。
-“测试命中”是用户主动触发的材质/特效预览，按 HIT EFFECTS / 残影设置走真实效果，不把 UI Motion Off 误当关闭玩法特效。
-模态期间禁用背景输入，关闭恢复；预设、RGB 与确认弹窗不使用长时间动画。实机验收见 [配色 v2](<note-colors-v2.md>)。
-
-### 2.6 游戏 HUD v8
-
-已接真实 BLEED 血量、判定统计和暂停事件；用户2026-11-09确认本体实际效果满意。Full 保留残条/局部切口/低血端标呼吸与封顶点亮；Reduced 降低点亮和柔光、去掉残条/冲击/呼吸；Off 直接显示状态，无插值/事件点亮/外溢光。暂停不为动效延迟，血量动画在暂停冻结；具体参数与职责见 [HUD v8](gameplay-hud-v8.md)。不以 UI Motion 改写命中规则或 HIT EFFECTS。
-
-## 3. Motion token
-
-### 3.1 时间
-
-| Token | Full | Reduced | Off | 用途 |
+| 动作 | 完整 | 减弱 | 关闭 | 实现 |
 | --- | ---: | ---: | ---: | --- |
-| `--t-micro` | 90ms | 70ms | 0ms | 按下确认、光点和状态 ping |
-| `--t-hover` | 100ms | 100ms | 0ms | Hover 颜色过渡（client `UiHoverFade`；旧 Editor 同源实现已归档，推进只在过渡期跑 `_Process`，「值变了才重绘」与「到终值才停表」是两个独立条件） |
-| `--t-control` | 160ms | 100ms | 0ms | 按钮亮度、开关方块和输入反馈（hover 已拆出到 `--t-hover`） |
-| `--t-focus` | 260ms | 140ms | 0ms | 数值替换、选择确认、局部聚焦 |
-| `--t-enter` | 420ms | 180ms | 0ms | 面板、列表、HUD 内容进入 |
-| `--t-route` | 620ms | 220ms | 0ms | Signal Lock 页面切换 |
-| `--t-relay` | 760ms | 220ms | 0ms | Track Relay 与 Gameplay 分层揭示 |
-| `--t-result` | 2650ms | 260ms | 0ms | 双屏风 → v5 评级 → 信息浮现（原生客户端；钟从屏风开始算） |
-| `--t-outcome` | 1550ms | 260ms | 0ms | 屏风前的结果字标前奏（普通完成也用 TRACK COMPLETE；仅无效成绩保护路径 Full 为 680ms） |
-| `--stagger` | 60ms | 0ms | 0ms | 相邻同级信息的固定错峰 |
+| 首页首次入场 | 1.20 | 0.18 | 0 | [Main](<../client/scripts/Main.cs>) |
+| 核心展开或收回 | 0.60 | 0.20 | 0 | [Main](<../client/scripts/Main.cs>) |
+| 触屏页入场 | 0.42 | 0.18 | 0 | [TouchPage](<../client/scripts/ui/common/TouchPage.cs>) |
+| 配置、预览、分析抽屉 | 0.32 | 0.18 | 0 | [Drawer](<../client/scripts/ui/common/Slide.cs>) |
+| 普通换页遮挡 / 揭开 | 0.31 / 0.31 | 0.11 / 0.11 | 0 | [TransitionDirector](<../client/scripts/ui/transitions/TransitionDirector.cs>) |
+| 暂停面板进入 / 退出 | 0.29 / 0.26 | 0.16 / 0.16 | 0 | [GameplayPauseOverlay](<../client/scripts/game/gameplay/GameplayPauseOverlay.cs>) |
 
-TRACK HANDOFF 另有状态门槛：Full 的上下文可读状态最少约 `650ms`，若真实 Gameplay 尚未 ready，则以约 `1200ms` 的周期维持低强度等待扫描；ready 和最短驻留同时满足后立即揭示，不额外等待整轮扫描。Reduced 使用 `180ms` 最短静态 handoff 与其后的 `180ms` Gameplay alpha reveal，不扫描；两段顺序执行至少 360ms，覆盖/加载另计。`220ms` 是 route/relay token，不是整个 handoff 的总预算。Off 为 `0ms`，但仍须先绘制稳定不透明 handoff 状态再提交 Gameplay。游戏以 `UiMotionProfile`、`ResultRevealTimeline` 和当前转场代码为实现来源；网页 demo 只在自身 JS/CSS 内保持 token 同源，不能覆盖原生结算 v2。
+- **按压**　触屏页区分轻点、拖动和取消。按住抽屉把手时暂停移动，松开后继续。减弱档等待旧控件淡出再切换锚点。失焦取消当前操作，不把原触点交给新页。
+- **滚动**　[Rail](<../client/scripts/ui/common/Slide.cs>)独立保存滚动位置与惯性。拖动打断定位，取消停止惯性，难度条按格吸附。选曲页不依赖悬停或展开曲卡。
+- **换页**　[转场层](<../client/scripts/ui/transitions/TransitionOverlay.cs>)在完整档用对称屏风遮挡，减弱档用遮罩。切场景前保留全遮挡帧，收到目标页就绪信号后才能揭开。重复导航被拦截，场景未报告就绪时由导演在 15 秒后尝试安全返回。
+- **暂停**　面板退完再显示 3、2、1，每个数字一秒。完整档在每秒首尾各 0.20 秒移动和淡变，减弱档只淡变，关闭档原位换数字。三档都保留三秒准备时间。
 
-hover 的统一实现档是 **100ms**（client `UiHoverMotion.Seconds`；旧 Editor 实现不代表现行工作台），比 `--t-control` 的 160ms 更轻，专用于指针悬停的颜色/亮度过渡；
-160ms 继续留给按下确认与输入反馈。选曲页的实现值：展开卡高度动画 200ms（`--t-focus` 档语义）、
-卡内文字淡切 80ms 出 / 120ms 入、封面就绪淡入 150ms（`--t-micro`/`--t-control` 档语义），
-明细见 [UI 设计施工约定](<editor-ui-design.md>) §2.1。
+<a id="22-track-relay"></a>
 
-### 3.2 距离
+## 进歌与重开
 
-| Token | Full | Reduced | Off | 用途 |
-| --- | ---: | ---: | ---: | --- |
-| `--move-xs` | 8px | 0px | 0px | 标签、数值替换、微型状态 |
-| `--move-sm` | 20px | 0px | 0px | 面板内容和常规页面进入 |
-| `--move-md` | 28px | 0px | 0px | Track Relay 和结算分组方向提示 |
+[进歌交接](<../client/scripts/ui/transitions/TransitionOverlay.cs>)使用当前主题的折梁、晶体和曲目信息。完整进歌与普通换页共用遮挡规则，展示时长由 [UiMotionProfile](<../client/scripts/ui/common/UiMotionProfile.cs>) 控制。
 
-距离是最大参考值，不要求每个对象都移动。Reduced 只采用不带方向的淡入和亮度锁定，避免任何方向位移与大范围穿越；Off 不保留任何空间插值。
+| 界面动效 | 遮挡 | 曲目信息最短停留 | 就绪后最短保持 | 揭开 |
+| --- | ---: | ---: | ---: | ---: |
+| 完整 | 0.31 s | 0.65 s | 0.20 s | 0.42 s |
+| 减弱 | 0.11 s | 0.18 s | 0 | 0.18 s |
+| 关闭 | 0 | 0 | 0 | 0 |
 
-### 3.3 缓动
+停留与就绪保持分别计时，两项条件都满足才揭开。选择精简、同曲重开或在交接中轻点会[缩短展示](<../client/scripts/ui/transitions/TransitionDirector.Timing.cs>)，保留必要的遮挡、加载检查和失败反馈。缩短展示不会让尚未加载的谱面开始判定。
 
-| Token | 精确值 | 语义 |
-| --- | --- | --- |
-| `--e-standard` | `cubic-bezier(.2,.8,.2,1)` | 常规控件反馈，快速响应、平稳收束 |
-| `--e-enter` | `cubic-bezier(.16,1,.3,1)` | 页面和内容进入，末端柔和 |
-| `--e-exit` | `cubic-bezier(.4,0,1,1)` | 离场，立即让出视觉焦点 |
-| `--e-signal` | `cubic-bezier(.65,0,.15,1)` | 扫描、裁切与 Relay 传递 |
-| `--e-echo` | `cubic-bezier(.22,1,.36,1)` | 命中后回声扩散 |
+## 结算
 
-禁止为同一语义随意新增近似曲线。若运行时实现受框架限制，优先保留总时长、开始响应和结束收束的相对关系。
-
-## 4. 运动策略
-
-### Full
-
-- 使用完整 Signal Lock 分片、全程扫描、Track Relay 文字卡路径；等待真实 ready 时以约 `1200ms` 周期扫描，并使用 Hit Echo 双层轮廓。
-- TRACK HANDOFF 的静态上下文保持至少约 `650ms`，可以显示合成封面；移动信号卡保持纯文本。
-- 常规控件和网页 demo 不做无意义循环，业务信息稳定；原生首页 Mk VI 核心（2026-10-29 起替代 Mk II）保持 4 秒模型循环与弥散呼吸，Full 结算评级保留约 7fps 末尾电流循环。它们是采用的氛围效果，不受旧网页“完全静止”表述覆盖。
-
-### Reduced
-
-- `prefers-reduced-motion: reduce` 且 URL 未显式指定 `motion` 时自动采用。
-- 页面使用 `70/100/140/180/220/220/260ms` token，`stagger=0`。
-- 路由/控件去掉方向位移、跨屏运动、长轨道绘制、循环扫描/状态 ping 或 Echo；原生首页 Mk VI 在 Reduced 下把模型降到 0.45 倍速、弥散脉动幅度从 0.16 收到 0.06，Off 才停动画并把弥散能量固定在 1.0。Reduced 结算评级为静态。
-- Signal Lock 收束为不透明状态接管和短淡入；Track Relay 不显示飞行卡或 beam。
-- TRACK HANDOFF 仍是独立不透明页；使用 `180ms` 最短静态状态确认，ready 后接 `180ms` alpha reveal，覆盖/实际加载另计，不承诺 220ms 内完成全流程。
-- Result 先以 260ms 静态短淡入显示结果字标（压暗+斜纹区+字标，无位移/砸入/强闪），
-  再以不透明背景接管，静态评级与信息在 260ms 内淡入，无屏风或 Echo。
-- 不移除状态信息，不改变演示顺序，不以“减少动效”为由跳过必要页面。
-
-### Off
-
-- 所有 CSS animation 与 transition 关闭，时间和位移 token 都为零。
-- 所有插值立即完成，但 Select → Gameplay 仍先绘制一个独立、稳定、不透明的 TRACK HANDOFF READY 状态，避免暴露同步构建中的半成品界面；该状态无运动、扫描、循环或 Echo，不要求人为停留。
-- Result 没有前奏帧，直接显示完整稳定结果，不播放 Echo；不得短暂透出 Gameplay。
-
-## 5. 演示行为
-
-| Demo | 确定性起点 | 目标与顺序 |
-| --- | --- | --- |
-| `MAIN ENTER` | MAIN 初始状态 | Signal Lock → 标题 → 副标题 → 三个菜单项 → 状态卡 |
-| `MAIN→SETTINGS` | MAIN 稳定状态 | 输入确认 → MAIN 冻结/离场 → Signal Lock → SETTINGS 行项目 → 详情卡单次局部扫描；**进场错峰只排当前 tab 的可见条目，总预算 0.3s**（隐藏 tab 不占序号；旧实现按全表 60ms/条累加，落在最后构建的 EFFECTS 时要 1.7s 才轮到页脚入口） |
-| `SONG SELECT ENTER` | SONG SELECT 初始状态 | 详情卡锁定 → 列表自上而下进入 → 底部难度/BEST/START |
-| `DETAIL LOADING` | SONG SELECT 稳定状态 | 只压暗详情卡 → 卡内单次扫描 → 元数据就绪；列表不移动 |
-| `START→GAMEPLAY` | SONG SELECT 稳定状态 | START 确认 → 独立不透明 TRACK HANDOFF（静态合成封面、path/state/title/difficulty/Lv/status/core）→ WAITING → READY → 地平线/轨道/判定线 → HUD |
-| `PAUSE/RESUME` | GAMEPLAY 稳定状态 | 冻结输入 → 舞台压暗 → 暂停面板 → RESUME → 恢复舞台 |
-| `RESULT REVEAL` | GAMEPLAY 稳定状态 | 原生客户端：结果字标前奏（压暗/斜纹区/字标，1.55s）→ 双屏风合拢/停顿/拉开 → v5 评级 → 信息 → 按钮；Reduced 前奏 260ms 静态、Off 无前奏且直接完整页。旧 HTML 段未同步 |
-| `REPLAY` | RESULT 稳定状态 | Replay 确认 → Track Relay → 同一曲目/难度 GAMEPLAY |
-
-## 6. 网页参考的交互、可访问性与自动化接口
-
-- 控制按钮必须能用键盘聚焦，使用可见 `:focus-visible` 描边。
-- 动画遮罩使用 `pointer-events:none`；可见场景之外的场景使用 `aria-hidden="true"` 且不能接收输入。
-- 进入新演示时取消旧定时器；异步回调通过 generation 检查，旧回调不能污染新状态。
-- 预览提供稳定入口：
-  - 舞台：`#motionStage` / `data-testid="motion-stage"`
-  - 模式：`#motionFull`、`#motionReduced`、`#motionOff`
-  - 演示：`#demoMainEnter`、`#demoMainSettings`、`#demoSelectEnter`、`#demoDetailLoading`、`#demoStartGameplay`、`#demoPauseResume`、`#demoResultReveal`、`#demoReplay`
-  - 场景：`#sceneMain`、`#sceneSettings`、`#sceneSelect`、`#sceneHandoff`、`#sceneGameplay`、`#sceneResult`
-  - TRACK HANDOFF testids：`scene-track-handoff`、`handoff-cover`、`handoff-status`、`handoff-core`
-  - 关键层：`#signalLock`、`#trackRelay`、`#pauseOverlay`、`[data-testid="result-pre-signal-lock"]`
-- 全局测试接口：
-  - `MotionPreview.runDemo(name)`
-  - `MotionPreview.setMotion("full" | "reduced" | "off")`
-  - `MotionPreview.showScene(scene)`
-  - `MotionPreview.getState()`
-
-## 7. 网页参考的 URL 参数
-
-预览支持直接定位，参数不区分大小写的场景别名由页面归一化：
-
-```text
-motion-preview.html?motion=full&scene=main
-motion-preview.html?motion=reduced&scene=select
-motion-preview.html?motion=off&scene=handoff
-motion-preview.html?motion=off&scene=gameplay
-motion-preview.html?scene=result
-```
-
-- `motion`：`full`、`reduced`、`off`。合法显式参数优先于系统偏好。
-- `scene`：`main`、`settings`、`select`/`song-select`、`handoff`/`track-handoff`、`gameplay`/`play`、`result`。
-- 未提供合法 `motion` 时使用 `prefers-reduced-motion`；未提供合法 `scene` 时使用 `main`。
-- 在控制台切换模式或完成演示后，页面尽可能通过 `history.replaceState` 更新参数；`file://` 或受限预览器禁止改写地址时不影响交互。
-
-## 8. 实现边界
-
-- 本文是动效规格，不授权修改 `GameplayMain.cs` 顶部的固定游玩布局常量。
-- 客户端接入时不得把页面的合成轨道、封面或曲名当成产品资产。
-- 不以 CSS `backdrop-filter`、`clip-path` 等网页表现细节强制约束 Godot 实现；必须保留的是时长层级、状态顺序、运动策略、clean-room 边界与 Reduced/Off 行为。
-- 动效完成后控件必须处于唯一、可预测的最终状态；不得用动画结束事件承载存档、选曲提交、谱面加载或输入判定等业务事实。
-- 会被转场揭示的页面，入场元素必须在 `TransitionDirector.ReportSceneReady` **之前**就置为隐藏起点
-  （alpha 0，Full 再左移 `ContentShift`），由揭示完成回调再播放入场；否则转场覆盖层退场时会先露出
-  完整页面，随后又归零重播入场，表现为“先显示一下再渐入”。现有实现见各页 `PrepareEnterAnimation`。
-
-## 9. 共享命中特效与编辑器边界
-
-旧编辑器 §9.1–§9.4 的扩展目标已移至 [历史目标](archive/art/2026-10-editor-motion-targets.md)，不作为现行 Avalonia 工作台的接线清单。编辑器 Auto 播放/滚轮预览现已复用游戏音符与命中/持续视觉，实际能力见 [制谱器说明](dyna-maker-uv.md)。放置提交 Strength≈0.4 的爆发仍只是旧设计目标，不据 Auto 复用宣称已完成。
+结算有独立的前奏、屏风和评级时间线。完整、仅特殊成绩、精简与全局动效的组合、资源等待及跳过保护见[结算流程](<result-v2-design.md#结果前奏>)。
 
 <a id="95-已接入游戏的打击粒子规格编辑器复用目标"></a>
-### 9.5 两端共用的打击粒子规格
 
-命中反馈 = 程序化核心爆发（`GameplayHitBloom`，12 帧式，不变）+ GPU 粒子质感层
-（`GameplayHitParticles`，火花/余烬两个发射器，加法混合）。粒子纹理全部运行时合成
-（clean-room）；材质按 (accent, 层, 宽度桶) 静态缓存；进游玩时 Prewarm 预编译 shader。
+## 两端共用的打击粒子
 
-**命中爆发层**（一次性，ZIndex 2，加法混合）：
+[命中粒子](<../presentation/game/GameplayHitParticles.cs>)叠加在程序化核心爆发之上。火花和余烬使用运行时生成的纹理、加法混合及缓存材质。预热在游玩前进行。判定色与类型色混合，侧轨按左 +π/2、右 −π/2 旋转。
+
+**命中爆发层**（一次性，ZIndex 2，加法混合）
 
 | 参数 | 火花 | 余烬（仅 Full） |
 | --- | --- | --- |
-| 数量 | 14 × Strength × 类型系数（Hold/Mixer 0.75、ExTap 1.10） | 6 × Strength |
+| 数量 | 基数 14，按强度和类型调整，至少 4 | 基数 6，按强度调整，至少 3 |
 | 寿命 | 0.42s | 0.62s |
 | 初速 / 阻尼 / 重力 | 200–440 / 500 / 无 | 40–120 / 40 / (0,−55) 上飘 |
 | 形状 | 16×64 软条，AlignY 对齐速度，scale 0.55–0.78→0.22 | 32×32 软点，scale 0.60–0.95→0.22 |
 | 颜色 | 白 → 判定色 lerp 类型色 0.60 → 透明（加法混合下峰值 ~0.80） | 同左 |
 
-**持续层**（Hold/Mixer 接触保持中，ZIndex 2，加法混合）：
+**持续层**（Hold/Mixer 接触保持中，ZIndex 2，加法混合）
 
 | 参数 | 火花 | 余烬（仅 Full） |
 | --- | --- | --- |
@@ -276,9 +67,6 @@ motion-preview.html?scene=result
 | 初速 / 阻尼 / 重力 | 60–140 / 260 / 无 | 25–70 / 30 / (0,−40) |
 | 并发折算 | 第 1 条 ×1.0、第 2 条 ×0.85、第 3 条起 ×0.72 | 同左 |
 
-共同规则：Mine 不出粒子；断触/结束即停发、排空后自回收、宽限内接回重新发射；
-`HIT EFFECTS = REDUCED` 时火花半量、无余烬（拖尾与加法混合保留），`OFF` 时两层都不生成，
-爆发与接触效果同时关闭，只留判定残影与判定浮字；
-侧轨发射方向随带符号 Rotation（左 +π/2、右 −π/2）转向面板外侧。
+Mine 不发射这两层粒子。Hold / Mixer 断触或结束时停发，剩余粒子排空后回收，宽限内接回可重新发射。命中效果选「减弱」时火花减量、去掉余烬，选「关闭」时停用爆发和持续效果。判定残影与浮字另行控制，见 [HUD](<gameplay-hud-v8.md>)。
 
-**编辑器边界**：Auto 预览已经复用完整命中与持续视觉；放置提交缩小爆发未接入。命中特效档位与 UI Motion 独立，不能混作同一个设置。
+制谱器 Auto 预览复用命中与持续视觉。[放置提交爆发](<archive/art/2026-10-editor-motion-targets.md>)仅为旧提案。

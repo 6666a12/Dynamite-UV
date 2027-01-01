@@ -675,12 +675,15 @@ internal static class StoryboardSdkTests
             var a = File.ReadAllBytes(Path.Combine(unbound.RootDirectory, unbound.ScriptRelativePath));
             var b = File.ReadAllBytes(Path.Combine(bound.RootDirectory, bound.ScriptRelativePath));
             var validated = StoryboardValidation.CheckPack(bound.RootDirectory);
-            check(a.SequenceEqual(Encoding.UTF8.GetBytes(shape + windows + "\n")) && a.SequenceEqual(b) &&
-                  unbound is { Scope: OutputScope.AttachmentPreflight, Assets.Count: 0 } &&
+            var expected = shape + windows.ReplaceLineEndings("\n") + "\n";
+            check(a.SequenceEqual(Encoding.UTF8.GetBytes(expected)),
+                "UV SDK HUD: canonical dual-clock UVSB uses UTF-8 and LF");
+            check(a.SequenceEqual(b), "UV SDK HUD: script bytes are identical across authoring order and scope");
+            check(unbound is { Scope: OutputScope.AttachmentPreflight, Assets.Count: 0 } &&
                   bound is { Scope: OutputScope.BoundChartPreflight, Assets.Count: 0 } && validated.IsValid &&
                   validated.Charts[0] is { ChartId: ChartId, Status: StoryboardChartCheckStatus.Valid } &&
                   !Directory.Exists(Path.Combine(pack, "storyboard")),
-                "UV SDK HUD: canonical dual-clock UVSB is identical across authoring order and scope; touching mixed-clock windows bind without assets");
+                "UV SDK HUD: touching mixed-clock windows bind without assets");
 
             var sampler = StoryboardTests.Compile(StoryboardTests.Parse(Encoding.UTF8.GetString(a)), null, Timeline(0.0625));
             var later = sampler.SampleHud(Stats, 0.5);

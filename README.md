@@ -1,65 +1,30 @@
 # Dynamite Universe
 
-Dynamix 风格的 **clean-room 社区音游重实现**。游戏可离线游玩；独立 Windows 制谱器 DynaMaker UV 用于制作谱面，联网账号、曲库与成绩服务由仓内的独立后端提供。公开包不得包含原版素材/谱面；内部测试数据仅限受控开发/Internal。
+面向横屏触屏的三轨社区音游，采用 clean-room 方式实现。离线游玩无需账号。另有独立的 Windows 制谱器 DynaMaker UV、Storyboard 创作工具和可自建的账号与曲库服务。
 
-> 无项目级 LICENSE，原创代码与资产保留所有权利。公开可见不等于获得复制/修改/再分发授权；第三方见 [通知](<THIRD_PARTY_NOTICES.md>)。
+[项目主页](<https://6666a12.github.io/Dynamite-UV/>) · [游戏入门](<https://6666a12.github.io/Dynamite-UV/play.html>) · [制谱手册](<https://6666a12.github.io/Dynamite-UV/guide.html>) · [English](<https://6666a12.github.io/Dynamite-UV/en/>) · [本地预览](<docs/website.md>)
 
-## 项目网页、游戏入门与制谱手册
+## 从哪里开始
 
-- 项目首页 [中文](site/index.html) / [English](site/en/index.html) · 游戏入门 [中文](site/play.html) / [English](site/en/play.html) · DynaMaker UV 制谱手册 [中文](site/guide.html) / [English](site/en/guide.html)。
-- 本地预览：`python -m http.server 8765 --bind 127.0.0.1 --directory site`，然后打开 `http://127.0.0.1:8765/`。
-- [网页维护与 GitHub Pages 部署](docs/website.md)。部署工作流只发布 `site/`，不将内部文档、开发数据或本地测试软件包公开；配置完成前不视为已上线。
-
-## 接手从这里开始
-
-接手先读[当前交接](<docs/handoff.md>)。定位代码查[模块地图](<docs/module-map.md>)；分项命令、现行合同和验收证据从[文档索引](<docs/README.md>)查。
-
-## 当前状态
-
-| 模块 | 已可使用 | 边界 |
+| 目标 | 当前范围 | 入口 |
 | --- | --- | --- |
-| [游戏](docs/handoff.md#21-游戏) | 首页 → 选曲/试听 → 三轨游玩 → 结算；支持 Hold/Mixer、校准、Mirror/Auto、BLEED 血条。Standard 与 Hardcore 分开保存本机最佳成绩。 | 选曲筛选/排序仍是占位，Hit/UI 与结果音效不完整；BLEED 失败仍复用普通结算页。低端性能未验收，专项暂缓。 |
-| [Windows 制谱器](docs/dyna-maker-uv.md) | Avalonia 工作台嵌入 Godot 舞台；可新建、打开、保存和预览本地目录工作包，编辑 Note、路径及 BPM/Scroll；支持 [v2.1 自定义缓动](docs/chart-format-v2.1.md)与 [v3 本地运动轨道](docs/chart-format-v3.md)。 | 保存不等于通过严格游玩校验，不直接读写 ZIP；[Windows 测试包基线](docs/verification.md#当前-windows-编辑器测试包基线)不是公开发行批准。 |
-| [网络服务](server/README.md) | 游戏可注册/登录、从谱面商店首次下载安装、上传符合条件的本局成绩；管理员可发布/下架谱包。离线游玩不要求账号。 | 属于开发阶段，生产部署未验收；暂无更新/删除已安装谱包、排行榜、段位或多人联机。 |
-| [项目网站](docs/website.md) | 提供双语首页、游戏入门和可搜索的制谱手册。 | Pages 工作流只发布网页；本地检查不证明网站已经上线，也不代表游戏或制谱器已公开发行。 |
+| 运行游戏 | 四主题菜单、曲库搜索、等级和未游玩筛选、试听与 ZIP 导入。Standard 与 Hardcore 分别记录最佳成绩，Auto 不记成绩。 | [运行](<docs/verification.md#运行截图和录屏>) · [界面](<docs/game-ui.md>) · [玩法](<docs/gameplay-spec.md>) |
+| 制作谱面 | Windows 工作台可编辑本地 v2 / v3 目录包、切换五种视图和校验可玩性。v3 目前限本地开发工作流。 | [构建与启动](<editor/README.md#构建与启动>) · [操作和文件规则](<docs/dyna-maker-uv.md>) |
+| 制作演出 | 独立 Windows IDE 开发版支持 UVSB 草稿、C# 生成器与原生舞台预览。游戏演出限 Editor / Internal。 | [IDE](<storyboard-ide/README.md>) · [运行条件](<docs/storyboard-runtime.md>) |
+| 自建服务 | 账号、谱包发布与首次安装、符合条件的本局成绩上传。生产部署仍需单独验证。 | [服务端](<server/README.md>) · [API](<server/API.md>) |
 
-[交接 §4](docs/handoff.md#4-仍需处理) 区分真实缺口、暂缓项和未覆盖的设备场景，不是排期。构建、真实窗口操作、用户反馈与产物身份分别查[验证记录](docs/verification.md)。
+## 参与开发
 
-## 技术与目录
+先读[当前交接](<docs/handoff.md>)，再按任务查[文档索引](<docs/README.md>)、[模块地图](<docs/module-map.md>)和[工具索引](<tools/README.md>)。测试包、自动检查和用户验收的范围见[验证记录](<docs/verification.md>)。
 
-游戏与编辑器原生舞台使用 Godot **4.7.1 Mono** / C# / .NET 9；Windows 工作台外壳和 ASP.NET Core 服务端使用 .NET 10。游玩固定 1920×1080、`canvas_items` 等比黑边，不采用自适应游玩布局。
-
-| 目录 | 职责 |
-| --- | --- |
-| [client](<client/>) | 游戏 Godot 场景、UI、输入/音频/游玩适配 |
-| [editor](<editor/>) | 独立 Windows DynaMaker UV shell，与游戏互不启动，不进入 Android APK |
-| [presentation](<presentation/>) | 公共 Godot 字体、基础 UI、音符外观和舞台，不读取应用会话 |
-| [shared](<shared/>) | Godot-free 格式、精确时间、判定、计分和安全包读写 |
-| [chart-editor-core](<tools/chart-editor-core/>) | 文档、命令、会话、画布投影和草稿模型 |
-| [server](server/) | 独立账号、曲库和成绩 API；[接口合同](server/API.md) |
-| [site](site/) | 可独立部署的静态首页、游戏入门和制谱手册，无游戏运行时依赖 |
-| [core-tests](tools/core-tests/) / [chart-editor-tests](tools/chart-editor-tests/) / [server-tests](tools/server-tests/) | 规则、编辑器和网络回归；真实数据库另跑专项 |
-| [工具索引](<tools/README.md>) | 测试、构建、发布和资产工具的命令、依赖与输出；工具不进入 APK |
-| [release](<release/>) / [schemas](<schemas/chart-format-v2/>) | 内容/签名/身份策略、资产来源和 v2 机器合同 |
-| [design](<design/>) | 忽略的本地美术源与预览，不随克隆取得，需单独备份 |
-| [docs](<docs/README.md>) | 当前说明、有效规格与历史归档 |
-
-## 构建与验证
-
-从 community 根目录执行，以下是复验命令，不是本轮全部通过的声明：
+游戏和原生舞台使用 Godot 4.7.1 Mono 与 .NET 9，Avalonia Shell 和 ASP.NET Core 服务使用 .NET 10。安装 Git、Python 3 和对应 SDK 后，在仓库根目录执行非图形验证。
 
 ```powershell
 python -B tools/verify.py
-# 依赖已还原时可加 --no-restore
 ```
 
-[统一脚本](tools/verify.py)运行结构检查、游戏及制谱器构建、核心/编辑器/网络回归、Shell 无窗口回归、发布工具测试与差异检查。真实 PostgreSQL、Godot 窗口与导出验包不在默认流程内；分项操作见[验证说明](docs/verification.md#非图形复验命令)。
-[Product verification](<.github/workflows/product-verification.yml>)在 GitHub 托管 Windows 上复用同一脚本，支持推送到 `main`、目标为 `main` 的 PR 和手动运行，结果见仓库的 **Actions** 页。它不出包、不部署；已有一次托管运行失败，修复后本机复验通过，尚无[修复后托管通过记录](docs/verification.md#2026-11-26--windows-ci-的便携版卸载回归)。
+依赖已还原时可加 `--no-restore`。[统一脚本](<tools/verify.py>)不打开游戏窗口、不连接真实 PostgreSQL、不出包。独立 IDE 有[单独的回归入口](<storyboard-ide/README.md#回归>)。
 
-普通修改后不代替用户启动游戏目测；确需运行时使用 Mono 版并先结束残留 Godot。
+## 内容与分发
 
-## 发布边界
-
-手工导入的谱面放在 `user://charts/`；商店谱面由安装器独立登记，不要求玩家手动搬运。本机设置和成绩在 Godot `user://`。
-整个 `client/testdata/` 仅用于开发/Internal；Public APK 必须从 clean worktree 导出并通过最终验包，不能直接从带内部数据和导入缓存的开发目录分发。
-研究材料、原版 APK、参考内容、设计源工程、工具环境和签名材料都不进入发行内容。详见 [发布流程](<docs/releasing.md>)。
+仓库没有项目级 LICENSE，原创代码和资产保留所有权利。第三方许可见[归属通知](<THIRD_PARTY_NOTICES.md>)。Public 不得含原版谱面、音乐或美术，`client/testdata/` 仅限受控开发和 Internal。公开分发前须按[发布流程](<docs/releasing.md>)从干净工作树导出并验包。网站部署仅发布 `site/`。

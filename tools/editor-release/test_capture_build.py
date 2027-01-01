@@ -114,6 +114,41 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'provenance-approved'):
             build.capture_inputs(self.root)
 
+    def test_mesh_filters_admit_only_the_declared_files(self) -> None:
+        self.put('client/project.godot', (ROOT / 'client/project.godot').read_bytes())
+        presets = (ROOT / 'client/export_presets.cfg').read_bytes()
+        for entry in (b'assets/ui/core/*', b'*.meshgz', b'testdata/*', b'assets/ui/core/stale.meshgz'):
+            with self.subTest(filter=entry):
+                self.put('client/export_presets.cfg',
+                         presets.replace(b'include_filter="assets/ui/core/celadon.meshgz', b'include_filter="' + entry))
+                with self.assertRaisesRegex(ValueError, 'allowlist drifted'):
+                    build.capture_inputs(self.root)
+
+    def test_font_remap_requires_its_own_compiled_resource(self) -> None:
+        original = 'assets/fonts/UiRegular.tres'
+        digest = hashlib.md5(('res://' + original).encode(), usedforsecurity=False).hexdigest()
+        target = f'.godot/exported/123/export-{digest}-UiRegular.res'
+        self.put(target, b'compiled font resource')
+        extension = build.CAPTURE_EXTENSION
+        self.put(extension, b'descriptor')
+        sources = {extension, original}
+        pack = self.root / 'capture.pck'
+        fixed = [(n, b'meta') for n in pck.PACK_META] + [
+            (pck.REGISTRY, f'res://{extension}\n'.encode()), (extension, b'descriptor')]
+
+        def check(path: str, data: bytes) -> None:
+            remap = (original + '.remap', f'[remap]\npath="res://{path}"\n'.encode())
+            pck_fixture(pack, fixed + [remap, (path, data)])
+            pck.verify_capture_pck(pack, self.root, sources, sources, extension)
+
+        check(target, b'compiled font resource')
+        for path in (target.replace('.res', '.scn'), target.replace(digest, 'a' * 32),
+                     target.replace('UiRegular', 'OtherFont'), 'testdata/font.res'):
+            with self.subTest(target=path), self.assertRaisesRegex(ValueError, 'unexpected resource remap'):
+                check(path, b'compiled font resource')
+        with self.assertRaisesRegex(ValueError, 'staged generated resource'):
+            check(target, b'substitution')
+
     def test_final_pck_rejects_unknown_members_and_substituted_import(self) -> None:
         extension = build.CAPTURE_EXTENSION
         raw = self.put(extension, b'descriptor')

@@ -74,6 +74,7 @@ public partial class GameplayMain
 		_noteRoot = sharedStage.NoteLayer;
 
 		BuildHud();
+		MountHudFeedback();
 		BuildPauseMenu();
 		BuildResultLayer();
 	}
@@ -89,7 +90,7 @@ public partial class GameplayMain
 		};
 	}
 	private void BuildPauseMenu() =>
-		_pause = new GameplayPauseOverlay(this, PresentationMotionProfile, () => _finished,
+		_pause = new GameplayPauseOverlay(this, () => AllowMenuPause, () => _finished,
 			SuspendForPause, ResumeFromPause, Restart, ExitToSelect);
 	// Pause order is a contract: contacts are cleared before the clock stops, and the overlay
 	// only flips its paused flag before calling back into these two host hooks.
@@ -167,28 +168,6 @@ public partial class GameplayMain
 			_pause.ResetPausedForNavigation();
 			TransitionDirector.Navigate(UiRoutes.SongSelect, TransitionKind.Back);
 		}
-		private void NextSong()
-		{
-			if (!GameSession.SelectNextSong())
-				return;
-			_playback.Pause();
-			var selection = GameSession.CurrentSelection;
-			var texture = CoverTextureCache.Load(selection?.Pack.CoverPath);
-			var level = selection?.Diff.Level is { } value ? $"Lv {value}" : "UNRATED";
-			var difficulty = selection is null
-				? "NEXT TRACK"
-				: $"{selection.Diff.Display.ToUpperInvariant()} · {level}";
-			TransitionDirector.Navigate(
-				UiRoutes.Gameplay,
-				TransitionKind.Gameplay,
-				"PREPARING NEXT SESSION",
-				selection is null ? null : $"{selection.Pack.Title} · {difficulty}",
-				relay: new TrackRelayPresentation(
-					selection?.Pack.Title ?? "NEXT TRACK",
-					difficulty,
-					texture,
-					RelaySource.NextSong));
-		}
 	/// <summary>结算唯一入口：成绩只算/存一次，再把同一份快照交给前奏与结算页。</summary>
 	private void ShowResults(bool stageFailure = false)
 	{
@@ -231,21 +210,17 @@ public partial class GameplayMain
 		// Force-close only hides the pause layer and keeps its paused flag untouched. Natural
 		// completion retains the song tail; BLEED depletion pauses playback before entering here.
 		_pause.ForceCloseForResult();
-		var selection = GameSession.CurrentSelection;
-		var packs = GameSession.Packs;
-		var canNext = selection != null && packs.Count > 0 &&
-			packs[(packs.IndexOf(selection.Pack) + 1) % packs.Count].Charts.Count > 0;
 		_results.Begin(new ResultScreenData(_run, record, _plan.HeadlineUnitCount,
 			previousBest, isNewRecord, _auto,
 			_onlineRun.Mode == "hardcore", _onlineRun.Bleed, _onlineRun.Mirror, texture, outcome,
-			_onlineRun.Finish(record, _engine.Score, _plan.TheoreticalMax, stageFailure, _scoreEligibility)),
+			_onlineRun.Finish(record, _engine.Score, _plan.TheoreticalMax, stageFailure, _scoreEligibility))
+			{ Reached = MediaReached, Duration = TrackDuration },
 			() =>
 			{
 				_stageRoot.Visible = false;
 				_noteRoot.Visible = false;
 				_hudRoot.Visible = false;
-			}, ExitToSelect, NextSong, Restart,
-			canNext);
+			}, ExitToSelect, Restart);
 		GD.Print($"=== RESULT === {_run.SongTitle} [{_run.LegacyScoreKey} Lv{_run.DifficultyLevel}] " +
 			$"score={normalizedScore} rawScore={_engine.Score} clear={pct:F2}% grade={grade} " +
 			$"P={_engine.CountPerfect} Gr={_engine.CountGreat} Gd={_engine.CountGood} M={_engine.CountMiss} " +

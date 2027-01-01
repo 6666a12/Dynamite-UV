@@ -90,13 +90,13 @@ class RunChecks(unittest.TestCase):
             with self.subTest(evidence=evidence), tempfile.TemporaryDirectory() as tmp:
                 self.run_with_recording(Path(tmp), True, self.avi_bytes(65537), 'Client test failed', **evidence)
 
-    def test_headless_only_ignores_the_known_halo_diagnostic(self):
+    def test_rendering_errors_fail_for_both_headless_and_recorded_suites(self):
         halo = 'ERROR: Condition "!actions.custom_samplers.has(function->arguments[j].tex_builtin)" is true. Continuing.'
         log = f'MIGRATION QA PASS home\n{halo}'
         for record in (False, True):
             with self.subTest(record=record), tempfile.TemporaryDirectory() as tmp:
                 self.run_with_recording(Path(tmp), record, self.avi_bytes(65537) if record else None,
-                                        'Client test failed' if record else None, suite='home', player_log=log)
+                                        'Client test failed', suite='home', player_log=log)
 
     def test_store_requires_successful_requests_in_order(self):
         def event(method, path, authenticated=False, status=200):

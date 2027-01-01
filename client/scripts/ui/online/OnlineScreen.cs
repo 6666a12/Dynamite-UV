@@ -200,18 +200,24 @@ public partial class OnlineScreen : Node2D
         }
         catch (OnlineException ex) { _localMessage = ex.Code == "server_not_saved" ? "请先确认并保存当前服务器" : StatusText(ex.Code); return false; }
     }
+    private void Dismiss()
+    {
+        if (_picker.Visible) _picker.Close();
+        else if (GetViewport().GuiGetFocusOwner() is LineEdit field) field.ReleaseFocus();
+        else Back();
+    }
     public override void _UnhandledInput(InputEvent e)
     {
         if (!TransitionDirector.IsBusy && e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
         {
             GetViewport().SetInputAsHandled();
-            if (_picker.Visible) _picker.Close(); else Back();
+            Dismiss();
         }
     }
     public override void _Notification(int what)
     {
         if (what != NotificationWMGoBackRequest || _picker is null || !IsInsideTree() || TransitionDirector.IsBusy) return;
-        if (_picker.Visible) _picker.Close(); else Back();
+        Dismiss();
     }
     public override void _ExitTree()
     {

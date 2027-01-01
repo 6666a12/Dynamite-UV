@@ -13,11 +13,12 @@ internal sealed partial class ResultUploadControl : Button
     private ResultReauthentication? _login;
     internal ResultUploadControl(PlayUpload upload, Func<bool> enabled)
     {
-        _upload = upload; _enabled = enabled; Size = new(76, 64); Position = new(960, 972);
+        _upload = upload; _enabled = enabled;
+        AccessibilityName = "成绩上传";
         foreach (var state in new[] { "normal", "hover", "pressed", "disabled" }) AddThemeStyleboxOverride(state, new StyleBoxEmpty());
         Pressed += Click;
     }
-    internal bool HasLoginDialog => _login is not null && GodotObject.IsInstanceValid(_login) && !_login.IsQueuedForDeletion();
+    internal bool HasLoginDialog => _login is not null && GodotObject.IsInstanceValid(_login) && _login.IsInsideTree();
     private void Click()
     {
         if (!_enabled()) return;
@@ -29,7 +30,7 @@ internal sealed partial class ResultUploadControl : Button
             if (_upload.State.Code != "reauthenticate") return;
             if (_login is not null && GodotObject.IsInstanceValid(_login)) return;
             _login = new ResultReauthentication(_upload.Origin) { ZIndex = 200 };
-            GetTree().CurrentScene.AddChild(_login);
+            GetParent().AddChild(_login);
         }
         else if (code is "retryable" or "ready") _ = _upload.AttemptAsync(GameplayOnlineRun.CurrentAccess());
         else Explain();
@@ -65,6 +66,7 @@ internal sealed partial class ResultUploadControl : Button
     {
         var code = _upload.State.Code;
         var color = code == "uploaded" ? UiFonts.Casual : code is "retryable" or "reauthenticate" ? UiFonts.Hard : UiFonts.Dim;
+        DrawSetTransform((Size - new Vector2(76, 64)) / 2);
         var cloud = new Vector2[] { new(12, 39), new(8, 32), new(12, 23), new(23, 21), new(27, 12),
             new(42, 10), new(52, 21), new(62, 22), new(67, 31), new(62, 39) };
         DrawPolyline(cloud, color, 2, true);
@@ -76,6 +78,7 @@ internal sealed partial class ResultUploadControl : Button
             if (code == "retryable") DrawCircle(new(60, 49), 3, color);
         }
         else DrawLine(new(23, 50), new(53, 24), color, 3, true);
+        DrawSetTransform(Vector2.Zero);
     }
     public override void _ExitTree() { _upload.Dispose(); if (_login is not null && GodotObject.IsInstanceValid(_login)) _login.QueueFree(); }
 }

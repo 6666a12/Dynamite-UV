@@ -52,6 +52,7 @@ internal static class OnlineWidgets
     {
         var input = new LineEdit { Position = rect.Position, Size = rect.Size, PlaceholderText = placeholder,
             MaxLength = max, Secret = secret };
+        TextFieldTouch.Attach(input);
         input.AddThemeFontOverride("font", UiFonts.Cjk); input.AddThemeFontSizeOverride("font_size", 26);
         input.AddThemeColorOverride("font_color", MenuStyle.Text);
         input.AddThemeColorOverride("font_placeholder_color", MenuStyle.Secondary);
